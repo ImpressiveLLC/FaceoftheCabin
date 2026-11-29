@@ -314,8 +314,8 @@ electrical averages there show up to two or three decimals.
 
 The upstairs Kidde unit's Monitoring tiles always show when the unit's source last reported, as
 `Source reported <age> ago (<UTC time>)`, for example `Source reported 5 min ago (2026-11-28 04:23 UTC)`.
-The age rounds down, refreshes every minute and is relative; the exact UTC time stays beside it. It is
-not a device reporting SLA or an alarm threshold. A missing, ambiguous, invalid or future source
+The age rounds down, refreshes every minute and is relative; the UTC time, to the minute, stays beside it. A source time up to 5 minutes ahead of the browser clock counts as just reported (clock skew). It is
+not a device reporting SLA or an alarm threshold. A missing, ambiguous, invalid or more-than-5-minutes-future source
 timestamp shows `Source freshness unknown`. The cue says when the source reported, not that an
 individual measurement is current.
 

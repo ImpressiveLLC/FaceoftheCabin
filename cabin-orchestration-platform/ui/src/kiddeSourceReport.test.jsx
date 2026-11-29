@@ -31,6 +31,13 @@ describe("Kidde source timestamp presentation", () => {
     expect(kiddeSourceCues([sibling(), source("2026-11-27T00:00:00Z")], now).voc)
       .toBe("Source reported 1 day ago (2026-11-27 00:00 UTC)");
   });
+  it("tolerates a browser clock a few minutes behind the source, but not further", () => {
+    expect(kiddeSourceCues([sibling(), source("2026-11-28T00:00:20Z")], now).voc)
+      .toBe("Source reported under a minute ago (2026-11-28 00:00 UTC)");
+    expect(kiddeSourceCues([sibling(), source("2026-11-28T00:05:00Z")], now).voc)
+      .toBe("Source reported under a minute ago (2026-11-28 00:05 UTC)");
+    expect(kiddeSourceCues([sibling(), source("2026-11-28T00:05:01Z")], now).voc).toBe("Source freshness unknown");
+  });
   it("rounds the relative age down at every boundary", () => {
     const m = 60000;
     expect([0, 59999, m, 59 * m + 59999, 60 * m, 24 * 60 * m - 1, 24 * 60 * m, 48 * 60 * m].map(relativeAge)).toEqual([
@@ -95,12 +102,17 @@ describe("Monitoring source cue", () => {
   });
   it("re-renders the relative age every minute so it cannot freeze", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    let container;
-    await act(async () => { ({ container } = render(view([sibling(), source("2026-11-27T23:00:00Z")]))); });
+    let container, rerender;
+    await act(async () => { ({ container, rerender } = render(view([sibling(), source("2026-11-27T23:00:00Z")]))); });
     expect(container.querySelector(".kpi-source-cue").textContent).toContain("1 h ago");
     Date.now.mockReturnValue(now + 60 * 60 * 1000);
     await act(async () => { vi.advanceTimersByTime(60000); });
     expect(container.querySelector(".kpi-source-cue").textContent).toContain("2 h ago");
+    // A report that lands after the last tick is judged against the current clock, never an old tick.
+    await act(async () => { vi.advanceTimersByTime(30000); });
+    Date.now.mockReturnValue(now + 60 * 60 * 1000 + 50000);
+    await act(async () => { rerender(view([sibling(), source(new Date(now + 60 * 60 * 1000 + 40000).toISOString())])); });
+    expect(container.querySelector(".kpi-source-cue").textContent).toMatch(/^Source reported under a minute ago/);
     vi.useRealTimers();
   });
 });

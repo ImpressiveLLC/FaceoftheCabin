@@ -7625,9 +7625,10 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
 export function MnSeeView({ devices, activeLocation, active, reorderMode, auth,
     sharedPreferencesEnabled = import.meta.env.VITE_MONITORING_PREFERENCES === "true" }) { // default-off C1 read-through
   // Use source records before card projection/visibility can remove the timestamp sibling.
-  const [cueNow, setCueNow] = useState(() => Date.now());
-  useEffect(() => { const id = setInterval(() => setCueNow(Date.now()), 60000); return () => clearInterval(id); }, []);
-  const sourceCues = kiddeSourceCues(devices, cueNow);
+  // The clock is read on every render; the interval only forces a re-render each minute so the age cannot freeze.
+  const [, setCueTick] = useState(0);
+  useEffect(() => { const id = setInterval(() => setCueTick(n => n + 1), 60000); return () => clearInterval(id); }, []);
+  const sourceCues = kiddeSourceCues(devices, Date.now());
   const [dragIdx, setDragIdx] = useState(null);
   const [overIdx, setOverIdx] = useState(null);
 

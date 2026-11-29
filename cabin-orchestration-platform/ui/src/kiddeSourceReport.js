@@ -4,8 +4,9 @@ const PARENT = "ha-cabin-binary-sensor-living-room-kidde-co-temp-and-humidity-ca
 const SOURCE = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-last-seen";
 const ENTITY = "sensor.living_room_kidde_co_temp_and_humidity_cabin_upstairs_last_seen";
 // Nate ruling (2026-11-27 22:31 CST, #244 7234105101): always show the source age, no cutoff.
-// Relative age is primary, the exact UTC time stays in the text and in the title. The age says when the
+// Relative age is primary, the exact UTC time (to the minute) stays in the text. The age says when the
 // source last reported, never that the reading is current.
+const SKEW_TOLERANCE_MS = 5 * 60 * 1000; // browser clock a little behind Home Assistant: still a fresh report
 
 export function relativeAge(ms) {
   const m = Math.floor(ms / 60000);
@@ -32,9 +33,9 @@ export function kiddeSourceCues(devices, now = Date.now()) {
   const parsed = typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
     ? Date.parse(value) : NaN;
   // Date.parse normalizes impossible days such as February 30; reject those too.
-  const valid = Number.isFinite(parsed) && parsed <= now &&
+  const valid = Number.isFinite(parsed) && parsed <= now + SKEW_TOLERANCE_MS &&
     new Date(`${value.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) === value.slice(0, 10);
   const cue = !valid ? "Source freshness unknown"
-    : `Source reported ${relativeAge(now - parsed)} (${utcStamp(parsed)})`;
+    : `Source reported ${relativeAge(Math.max(0, now - parsed))} (${utcStamp(parsed)})`;
   return Object.fromEntries(siblings.map(d => [d.deviceId, cue]));
 }

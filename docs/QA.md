@@ -330,7 +330,7 @@ Signed out, choose 5 minutes: the panel asks you to sign in. Choose 1 day: uncha
 ## Kidde source-report cue (W-171 bounded follow-up)
 
 Automated: `ui/src/kiddeSourceReport.test.jsx` covers the actual source offset,
-recent poll versus old source time, the always-shown relative age and its minute, hour and day boundaries, the one-minute refresh, missing/invalid/
+recent poll versus old source time, the always-shown relative age and its minute, hour and day boundaries, the one-minute refresh, a report landing after the last tick, 5 minute clock-skew tolerance, missing/invalid/
 future/ambiguous timestamps, wrong parent/entity/class/location, raw values, and
 rendered ALARM badge/style preservation in both shared and legacy Monitoring.
 The timestamp sibling need not have a visible tile. The age is always shown (no cutoff) and
