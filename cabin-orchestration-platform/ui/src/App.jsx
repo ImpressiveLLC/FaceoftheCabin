@@ -6,6 +6,7 @@ import { ExpandableList, COLLAPSED_LIMIT } from "./ExpandableList";
 import { DEVICE_KIND_OPTIONS, batteryLevel, makeKindOf } from "./deviceKinds";
 import { BatteryMaintenanceCard } from "./BatteryMaintenanceCard";
 import { kiddeSourceCues } from "./kiddeSourceReport";
+import { isAuroraPercentDevice, auroraPercentText, AURORA_FRESHNESS_NOTE } from "./auroraTile";
 import { buildDeviceIndex, matchesDeviceQuery, parseDeviceQuery } from "./deviceSearch";
 /**
  * Cabin Orchestration Platform — Shell UI
@@ -6004,6 +6005,12 @@ export function kpiTileFor(device, tempUnit, reportingRelationships = {}, { sign
         value: !known ? "—" : (leak ? "Wet" : "Dry"),
         state: leak === true ? "ALARM" : device.state };
     }
+    case "HOME_ASSISTANT_ENTITY": {
+      // C2 aurora (bounded): only the verified Cabin percentage entity; every other HA entity has no tile.
+      if (!isAuroraPercentDevice(device)) return null;
+      return { icon: CloudSun, label: "Aurora visibility", deviceId: device.deviceId,
+        value: auroraPercentText(device.attributes?.value), state: device.state, footnote: AURORA_FRESHNESS_NOTE };
+    }
     default:
       return null;
   }
@@ -7618,7 +7625,9 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
 export function MnSeeView({ devices, activeLocation, active, reorderMode, auth,
     sharedPreferencesEnabled = import.meta.env.VITE_MONITORING_PREFERENCES === "true" }) { // default-off C1 read-through
   // Use source records before card projection/visibility can remove the timestamp sibling.
-  const sourceCues = kiddeSourceCues(devices);
+  const [cueNow, setCueNow] = useState(() => Date.now());
+  useEffect(() => { const id = setInterval(() => setCueNow(Date.now()), 60000); return () => clearInterval(id); }, []);
+  const sourceCues = kiddeSourceCues(devices, cueNow);
   const [dragIdx, setDragIdx] = useState(null);
   const [overIdx, setOverIdx] = useState(null);
 
@@ -7868,7 +7877,7 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, isOver,
-    onDragStart, onDragOver, onDrop, onDragEnd, sourceCue }) {
+    onDragStart, onDragOver, onDrop, onDragEnd, sourceCue, footnote }) {
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
   const canOpen = !reorderMode && deviceId && setActivePanel && setPendingDeviceFocus;
   const openDevice = () => {
@@ -7909,6 +7918,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       </div>
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
+      {footnote && <div className="kpi-footnote">{footnote}</div>}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>
     </div>
   );

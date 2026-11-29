@@ -3,7 +3,23 @@
 const PARENT = "ha-cabin-binary-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co-alarm";
 const SOURCE = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-last-seen";
 const ENTITY = "sensor.living_room_kidde_co_temp_and_humidity_cabin_upstairs_last_seen";
-const CUE_AFTER_MS = 24 * 60 * 60 * 1000; // Proposed presentation cutoff; Nate ratification is a merge gate.
+// Nate ruling (2026-11-27 22:31 CST, #244 7234105101): always show the source age, no cutoff.
+// Relative age is primary, the exact UTC time stays in the text and in the title. The age says when the
+// source last reported, never that the reading is current.
+
+export function relativeAge(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "under a minute ago";
+  if (m < 60) return `${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  return `${d} ${d === 1 ? "day" : "days"} ago`;
+}
+
+export function utcStamp(ms) {
+  return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
 
 export function kiddeSourceCues(devices, now = Date.now()) {
   const siblings = devices.filter(d => d.location === "cabin" &&
@@ -19,8 +35,6 @@ export function kiddeSourceCues(devices, now = Date.now()) {
   const valid = Number.isFinite(parsed) && parsed <= now &&
     new Date(`${value.slice(0, 10)}T00:00:00Z`).toISOString().slice(0, 10) === value.slice(0, 10);
   const cue = !valid ? "Source freshness unknown"
-    : now - parsed > CUE_AFTER_MS
-      ? `Source last reported ${new Date(parsed).toISOString().replace("T", " ").replace(".000Z", "Z").replace("Z", " UTC")}`
-      : null;
+    : `Source reported ${relativeAge(now - parsed)} (${utcStamp(parsed)})`;
   return Object.fromEntries(siblings.map(d => [d.deviceId, cue]));
 }

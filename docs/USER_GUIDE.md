@@ -312,12 +312,12 @@ electrical averages there show up to two or three decimals.
 
 ## Kidde source-report cue (W-171 bounded follow-up)
 
-The upstairs Kidde unit's Monitoring tiles show `Source last reported <UTC time>`
-when its source timestamp is over 24 hours old. This proposed presentation cutoff
-requires Nate's confirmation before merge; it is not a device reporting SLA or an
-alarm threshold. A missing, ambiguous, invalid or future source timestamp shows
-`Source freshness unknown`. A recent source timestamp adds no cue and makes no
-claim that an individual measurement is fresh.
+The upstairs Kidde unit's Monitoring tiles always show when the unit's source last reported, as
+`Source reported <age> ago (<UTC time>)`, for example `Source reported 5 min ago (2026-11-28 04:23 UTC)`.
+The age rounds down, refreshes every minute and is relative; the exact UTC time stays beside it. It is
+not a device reporting SLA or an alarm threshold. A missing, ambiguous, invalid or future source
+timestamp shows `Source freshness unknown`. The cue says when the source reported, not that an
+individual measurement is current.
 
 The cue comes from the unit's separate Last Seen sensor, linked by the recorded
 parent ID. It never uses the registry's poll timestamp. Readings, ONLINE/OFFLINE

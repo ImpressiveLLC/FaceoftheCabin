@@ -2,7 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, within } from "@testing-library/react";
 import { AppContext, MnSeeView } from "./App.jsx";
-import { kiddeSourceCues } from "./kiddeSourceReport";
+import { kiddeSourceCues, relativeAge } from "./kiddeSourceReport";
 
 const parent = "ha-cabin-binary-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co-alarm";
 const sourceId = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-last-seen";
@@ -16,19 +16,25 @@ const source = (value = "2026-11-06T09:40:08-06:00") => ({ deviceId: sourceId, l
   attributes: { parentDeviceId: parent, enabled: true, deviceLifecycle: "ASSIGNED",
     entityId: "sensor.living_room_kidde_co_temp_and_humidity_cabin_upstairs_last_seen",
     device_class: "timestamp", value } });
-const oldCue = "Source last reported 2026-11-06 15:40:08 UTC";
+const oldCue = "Source reported 21 days ago (2026-11-06 15:40 UTC)";
 
 describe("Kidde source timestamp presentation", () => {
   it("uses source time despite a fresh poll, and includes the exact parent and siblings", () => {
     expect(kiddeSourceCues([sibling(), sibling(parent, { attributes: {} }), source()], now))
       .toMatchObject({ voc: oldCue, [parent]: oldCue });
   });
-  it.each(["2026-11-27T01:00:00Z", "2026-11-27T00:00:00Z"])("has no cue at or inside 24h: %s", value => {
-    expect(kiddeSourceCues([sibling(), source(value)], now).voc).toBeNull();
+  it("always shows the age, with no cutoff, including a fresh report", () => {
+    expect(kiddeSourceCues([sibling(), source("2026-11-27T23:59:30Z")], now).voc)
+      .toBe("Source reported under a minute ago (2026-11-27 23:59 UTC)");
+    expect(kiddeSourceCues([sibling(), source("2026-11-27T01:00:00Z")], now).voc)
+      .toBe("Source reported 23 h ago (2026-11-27 01:00 UTC)");
+    expect(kiddeSourceCues([sibling(), source("2026-11-27T00:00:00Z")], now).voc)
+      .toBe("Source reported 1 day ago (2026-11-27 00:00 UTC)");
   });
-  it("shows the timestamp just beyond the proposed cutoff", () => {
-    expect(kiddeSourceCues([sibling(), source("2026-11-26T23:59:59Z")], now).voc)
-      .toBe("Source last reported 2026-11-26 23:59:59 UTC");
+  it("rounds the relative age down at every boundary", () => {
+    const m = 60000;
+    expect([0, 59999, m, 59 * m + 59999, 60 * m, 24 * 60 * m - 1, 24 * 60 * m, 48 * 60 * m].map(relativeAge)).toEqual([
+      "under a minute ago", "under a minute ago", "1 min ago", "59 min ago", "1 h ago", "23 h ago", "1 day ago", "2 days ago"]);
   });
   it.each([null, "", "unavailable", "2026-11-06", "2026-11-06T15:40:08", "2026-13-01T00:00:00Z",
     "2026-02-30T00:00:00Z", "2026-11-29T00:00:00Z", 1793979608000])("unknown for unusable source time %s", value => {
@@ -84,7 +90,17 @@ describe("Monitoring source cue", () => {
     await act(async () => { rerender(view([sibling(), source()])); });
     expect(container.querySelector(".kpi-source-cue").textContent).toBe(oldCue);
     await act(async () => { rerender(view([sibling(), source("2026-11-27T23:00:00Z")])); });
-    expect(container.querySelector(".kpi-source-cue")).toBeNull();
+    expect(container.querySelector(".kpi-source-cue").textContent).toBe("Source reported 1 h ago (2026-11-27 23:00 UTC)");
     expect(container.querySelector(".kpi-tile .state-badge").textContent).toBe("ONLINE");
+  });
+  it("re-renders the relative age every minute so it cannot freeze", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let container;
+    await act(async () => { ({ container } = render(view([sibling(), source("2026-11-27T23:00:00Z")]))); });
+    expect(container.querySelector(".kpi-source-cue").textContent).toContain("1 h ago");
+    Date.now.mockReturnValue(now + 60 * 60 * 1000);
+    await act(async () => { vi.advanceTimersByTime(60000); });
+    expect(container.querySelector(".kpi-source-cue").textContent).toContain("2 h ago");
+    vi.useRealTimers();
   });
 });
