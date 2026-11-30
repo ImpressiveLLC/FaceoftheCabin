@@ -1,0 +1,41 @@
+{"lens":"safety","profiles":{
+"1":{"ranking":["1","5","3","2","4","6"],"reasons":{
+"1":"Only full Normal/Watch/Alert shape; Watch begins at 50 and Alert at 60, early enough to prompt ventilation before mold; EPA source repo-quoted, not re-fetched.",
+"5":"Mold-indicator 70% at cold surface is the most relevant harm model for an unheated cabin, but needs outdoor and indoor temperature so cannot be a plain RH band; useful as a supplement.",
+"3":"Cold-weather lowering is sensible for condensation, but example table has no stated outdoor unit (UNVERIFIED) and is a vendor blog.",
+"2":"Verified OSHA recommendation but 20-60 has no Watch step and tolerates 55-60 silently; office context, late attention for mold.",
+"4":"Vendor optimal range with unpublished cutoffs; 40-50 would flag most winter readings, causing alarm fatigue.",
+"6":"Time-to-growth index, no numeric RH cutoffs, community project; unusable as a band. FLAGGED."},"none_acceptable":false},
+"2":{"ranking":["1","4","2","3","5"],"reasons":{
+"1":"Alert below 3.3 C matches and does not weaken the existing freeze alert; Watch gives earlier attention at 15.5 and 26.6; local policy, stated as such.",
+"4":"Narrow 20-25 C optimal but cutoffs unpublished; cannot form a table, ranked as a supporting comfort reference only.",
+"2":"OSHA 20-24.4 C recommendation, verified, but a single range with no Watch/Alert and edge rule unstated.",
+"3":"67-82 F via Kidde with ASHRAE attribution UNVERIFIED; upper end 82 F is late for heat attention.",
+"5":"Thermostat alert menu with no default, old manual of unverified date, not occupied comfort. FLAGGED unusable."},"none_acceptable":false},
+"3":{"ranking":["1","5","7","2","1b","6","8","9","3"],"reasons":{
+"1":"1000/1500 gives an early Watch and a clear Alert; repo-quoted sources not re-fetched, and Normal must be worded as ventilation proxy only, not safe air.",
+"5":"1000/1400 forum default, slightly earlier Alert than 1500, but source is a forum answer and edge rule unstated.",
+"7":"Adds persistence time so brief spikes do not alarm, good against fatigue, but 3 stages and user-posted blueprint; Critical 2000 exceeds three-state rule.",
+"2":"Health Canada 1000 ppm verified, but a 24 h average guideline, no Alert tier; good evidence for the Watch edge only.",
+"1b":"24 h mean cannot catch a short unventilated occupied period; companion use only.",
+"6":"Red only above 2000, so attention comes late; vendor help page.",
+"8":"Below 600 optimum would flag almost always and breed alarm fatigue; cutoffs unpublished.",
+"9":"Secondary citation of CDC 800 ppm, UNVERIFIED. FLAGGED.",
+"3":"NIOSH 5000/30000 ppm are occupational toxicity limits; as bands they would badly delay attention. FLAGGED unusable as a band."},"none_acceptable":false},
+"4":{"ranking":["1","4","3","2","5","6"],"reasons":{
+"1":"55 F Watch plus unchanged Alert below 3.3 C; three insurer sources agree on 55 F; leaves existing alert intact; must say ambient air, not pipe temperature.",
+"4":"State Farm 12 C is the same edge as candidate 1, verified insurer page, but no tier below.",
+"3":"Chubb 55 F or higher, verified insurer guidance, single threshold.",
+"2":"Amica 55 F with caveat that 55 may not suffice in extreme cold; valuable caveat, single threshold.",
+"5":"Nest 45 F floor is a forum-level control setting; a Watch starting at 7 C delays attention by about 5 C of cooling in a cabin that may cool fast.",
+"6":"Ecobee adjustable menu, no default, old manual; no band. FLAGGED."},"none_acceptable":false},
+"5":{"ranking":["1","3","2","4","6","5","7","8"],"reasons":{
+"1":"Only candidate with an Alert tier (below 10); 20/10 gives time to replace before a leak or door sensor goes silent; local, not chemistry-aware, say so.",
+"3":"20% default across blueprint family, adjustable, but a single Watch edge with no Alert.",
+"2":"HA docs example 20%, verified, single threshold.",
+"4":"User-stated default, second threshold unknown.",
+"6":"battery_low boolean has no percent threshold; not a band, keep as Watch only. FLAGGED.",
+"5":"Homey guess, UNVERIFIED. FLAGGED.",
+"7":"Aqara threshold NOT FOUND. FLAGGED.",
+"8":"Tuya/SwitchBot/Govee NOT FOUND, no data. FLAGGED."},"none_acceptable":false}
+}}

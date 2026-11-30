@@ -1,0 +1,42 @@
+{"lens":"hvac","profiles":{
+"1":{"ranking":["1","3","2","5","4","6"],"reasons":{
+"1":"30-50 normal with 60 upper is the long-standing HVAC/EPA practice and gives a real three-band shape; only repo-quoted, not re-fetched.",
+"3":"Thermostat vendors (Sensi) lower the winter target for window condensation, which matters in Wisconsin; table unit UNVERIFIED so ranks below 1.",
+"2":"20-60 is OSHA office guidance, wide and two-sided with no Watch/Alert; usable but gives little signal in a cold cabin.",
+"5":"Mold-indicator 70% is a sound building-damage control but needs surface temperature, so cannot be a room-RH band alone.",
+"4":"Awair 40-50 is a UX score range with no published cutoffs; would flag most winter cabin readings.",
+"6":"Time-to-growth metric with no RH edges and a community integration; not a band."},"none_acceptable":false},
+"2":{"ranking":["1","2","4","3","5"],"reasons":{
+"1":"Wide 15.5-26.6 normal suits a cabin, Alert below 3.3 C keeps the existing freeze alert intact, and it is a local policy openly labeled.",
+"2":"OSHA 68-76 F is the common commercial comfort recommendation, but it is narrow and has no Watch/Alert shape, so would need extension.",
+"4":"Awair 20-25 C is a typical product default but cutoffs are unpublished.",
+"3":"Kidde 67-82 F attribution to ASHRAE 55 UNVERIFIED and the upper end is too loose.",
+"5":"Ecobee low-temp alert is a user-adjustable menu range from an old manual, not a band."},"none_acceptable":false},
+"3":{"ranking":["1","5","7","6","1b","2","8","9","3","4"],"reasons":{
+"1":"1000/1500 matches the ubiquitous 1000 ppm screening convention, three-state shaped, with regulator citations (repo-quoted).",
+"5":"Aranet default 1000/1400 is a shipping product default, near-identical to 1; forum-sourced so verification is weaker.",
+"7":"Blueprint 1000/1400/2000 adds a persistence time that suppresses spikes as BMS practice does, but has four levels and is community-posted.",
+"6":"Netatmo yellow above 1000, red above 2000 is a shipping default; red edge is looser and the page is mislabeled.",
+"1b":"Health Canada 24 h mean is a verified guideline but not usable for instantaneous tiles; fine as companion only.",
+"2":"Health Canada 1000 ppm 24 h average is strong evidence but a single limit, not a band set.",
+"8":"Awair 600 is stricter than commercial practice and has no published cutoffs.",
+"9":"Secondary Meraki citation of CDC 800 ppm is UNVERIFIED.",
+"3":"NIOSH 5000 ppm is an occupational toxicity ceiling, irrelevant to ventilation Watch edges.",
+"4":"ASHRAE brief gives no band and warns against CO2 as IAQ indicator; a constraint, not a candidate."},"none_acceptable":false},
+"4":{"ranking":["1","3","2","4","5","6"],"reasons":{
+"1":"55 F Normal with Alert below 3.3 C matches what insurers and vacant-home practice use and does not weaken the existing alert.",
+"3":"Chubb gives 55 F or higher for vacant homes; supports edge but gives no Watch/Alert table.",
+"2":"Amica also says 55 F, with a useful caveat that it may not suffice in extreme cold or exterior-wall plumbing.",
+"4":"State Farm 55 F (12 C) is consistent but rounds the value; supports 1 but adds nothing.",
+"5":"Nest 45 F is an equipment fail-safe floor from a forum thread; supports a Watch region, not Normal.",
+"6":"Ecobee alert menu has no default and is not a band."},"none_acceptable":false},
+"5":{"ranking":["1","3","2","4","6","5","7","8"],"reasons":{
+"1":"20/10 gives a real three-state shape and matches the 20% default across HA tooling; local, not chemistry-aware.",
+"3":"Blueprint default 20% adjustable in steps of 5 supports the Watch edge but gives no Alert edge.",
+"2":"HA docs example uses a single 20% threshold; same limit, weaker.",
+"4":"Forum-stated 20% default with unknown second threshold.",
+"6":"battery_low boolean has no percent; a constraint that it stays Watch, not a band.",
+"5":"Homey 20% is an unconfirmed guess; UNVERIFIED.",
+"7":"Aqara gave no percentage; threshold NOT FOUND.",
+"8":"Tuya, SwitchBot, Govee NOT FOUND; no data."},"none_acceptable":false}
+}}

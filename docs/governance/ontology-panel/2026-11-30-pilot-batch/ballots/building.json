@@ -1,0 +1,42 @@
+{"lens":"building","profiles":{
+"1":{"ranking":["1","3","5","2","4","6"],"reasons":{
+"1":"30-50 normal, 60 alert: matches mold/condensation control for a tight spray-foam envelope; 60 alert is conservative against ~70 surface-mold threshold.",
+"3":"Winter lowering of target is physically right (window/cold-surface condensation) but table is UNVERIFIED and unit-ambiguous; no edges for Alert.",
+"5":"Surface RH ~70 is the true mold driver, but needs outdoor/indoor temps, not room RH alone; useful as a later derived tile, not a band.",
+"2":"20-60 all Normal lets 60 pass as fine, which is mold-risk territory; no Watch/Alert; office comfort not building protection.",
+"4":"40-50 flags nearly every winter cabin reading; cutoffs unpublished, no three-state table.",
+"6":"Time-to-growth metric, no RH cutoffs, not an instantaneous band."},"none_acceptable":false},
+"2":{"ranking":["1","2","4","3","5"],"reasons":{
+"1":"Keeps Alert below 3.3 C so existing freeze-safety floor is not weakened; full three-state table.",
+"2":"Verified OSHA recommendation but a single comfort range, no Watch/Alert, would need 3.3 alert retained separately.",
+"4":"Vendor optimal range, cutoffs unpublished; no low-end safety edge.",
+"3":"67-82 F upper end very wide and ASHRAE attribution UNVERIFIED; no low safety edge.",
+"5":"Thermostat alert menu, not a band; no default stated, old manual."},"none_acceptable":false},
+"3":{"ranking":["1","5","1b","7","2","6","8","9","3","4"],"reasons":{
+"1":"1000/1500 edges screen ventilation in a tight spray-foam envelope; sourced; closest three-state shape.",
+"5":"1000/1400 nearly identical, but forum-sourced default and edge rule unstated.",
+"1b":"24 h mean 800/1000 is Health Canada-style and good for tight-envelope trend, but average-only, not a live tile band.",
+"7":"Has persistence rule (good vs spikes) but community blueprint and Critical 2000 is a fourth state.",
+"2":"Verified Health Canada 1000 ppm 24 h limit, but single threshold, not for instantaneous readings.",
+"6":"Alert at 2000 too lax for a sealed envelope; green undefined.",
+"8":"Below 600 is stricter than an occupied tight cabin can routinely meet; would alert constantly; cutoffs unpublished.",
+"9":"UNVERIFIED secondary citation; single 800 value.",
+"3":"Occupational toxicity ceiling far above ventilation concern; not a Watch edge.",
+"4":"Not a band; only a caveat that 1000 is a screening convention."},"none_acceptable":false},
+"4":{"ranking":["1","2","3","4","5","6"],"reasons":{
+"1":"55 F Normal floor with 3.3 C Alert retained; Watch band covers extreme-cold margin; keeps existing safety alert intact.",
+"2":"Same 55 F, and explicitly warns 55 may not suffice with uninsulated exterior-wall plumbing; supports caution but gives no alert edge.",
+"3":"Insurer 55 F single value, no Watch/Alert edge.",
+"4":"State Farm 55 F single value, rounded 12 C vs 12.78; no edges.",
+"5":"Nest 45 F (7 C) is an equipment fail-safe from forum source; using as Normal floor would weaken precaution margin before pipe risk.",
+"6":"Alert-range menu 1.5-20 C, no default, old manual; any 1.5 C alert would weaken the 3.3 C alert."},"none_acceptable":false},
+"5":{"ranking":["1","2","3","4","6","5","7","8"],"reasons":{
+"1":"20/10 gives two-state margin; useful because cold-climate batteries sag early, so a 10% Alert leaves time to replace.",
+"2":"HA docs 20% single threshold, supports Watch edge, no Alert.",
+"3":"Blueprint default 20 adjustable; same edge, user-driven.",
+"4":"User-stated 20, second threshold unknown.",
+"6":"Boolean battery_low has no percent; keep as Watch only, not a band.",
+"5":"UNVERIFIED Homey guess.",
+"7":"Threshold NOT FOUND.",
+"8":"NOT FOUND."},"none_acceptable":false}
+}}
