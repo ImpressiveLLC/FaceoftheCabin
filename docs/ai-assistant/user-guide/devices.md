@@ -151,6 +151,8 @@ Audience: household. The badge on a device comes from its check-ins, not from a 
 
 Saved for later and Ignored devices show no check-in badge at all, only their raw state.
 
+**Why does a device say Waiting for report?** The hub restarted and has not heard from it since. Zigbee and other MQTT sensors get their last report back at startup, with the time it really arrived, so this is mostly cameras, network devices and sensors silent for over a week.
+
 Usual intervals: mains-powered Zigbee devices 10 minutes, battery Zigbee sensors 26 hours (they sleep between reports), cameras 5 minutes; thermostats, locks, smoke and CO alarms, appliances (dishwasher, washer, dryer) and power meters 15 minutes; everything else 30 minutes. A device can also carry its own expected interval, which replaces these. A sensor that only reports when something changes (the CO sensor) is never marked late for being quiet.
 
 **Where the interval comes from.** Zigbee2MQTT discovery gives a battery device its own 26-hour interval. Every other device gets the built-in default for its kind. Adding or editing a device does not look the interval up online, and no screen sets it. **Recognize this device** is optional and proposes details such as a name and type; it does not return a check-in interval.

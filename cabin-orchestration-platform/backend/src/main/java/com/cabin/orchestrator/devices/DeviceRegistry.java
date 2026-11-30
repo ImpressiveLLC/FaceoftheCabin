@@ -40,6 +40,13 @@ public class DeviceRegistry {
         this.catalogService = catalogService;
     }
 
+    /** Attribute on a row that has not reported since this start. */
+    public static final String AWAITING_FIRST_REPORT = "awaitingFirstReport";
+
+    /** What a restore replaced (the start-time placeholder) and the report time it put there. */
+    private record Restored(Instant placeholder, Instant reportedAt) {}
+    private final Map<String, Restored> restoredReports = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Autowired
     public DeviceRegistry(List<ProtocolAdapter> adapterList, DeviceLifecycleStore lifecycleStore,
                            DeviceRepository deviceRepository) {
@@ -647,6 +654,10 @@ public class DeviceRegistry {
         synchronized (lockFor(status.deviceId())) {
             DeviceStatus current = statuses.get(status.deviceId());
             if (current == null) return; // deleted devices are not resurrected by a stale runtime write
+            Restored restored = restoredReports.get(status.deviceId());
+            if (restored != null && restored.placeholder().equals(status.lastSeen())) {
+                status = onTopOfRestore(current, status, current.lastSeen().equals(restored.reportedAt()));
+            }
             DeviceDescriptor descriptor = descriptors.get(status.deviceId());
             Map<String, Object> attrs = new LinkedHashMap<>(status.attributes());
             // A runtime update may have been assembled just before a concurrent
@@ -661,6 +672,7 @@ public class DeviceRegistry {
             if (current.attributes().containsKey("enabled")) {
                 attrs.put("enabled", current.attributes().get("enabled"));
             }
+            if (status.lastSeen().isAfter(current.lastSeen())) attrs.remove(AWAITING_FIRST_REPORT);
             statuses.put(status.deviceId(), new DeviceStatus(
                 status.deviceId(), descriptor == null ? status.type() : descriptor.type(),
                 descriptor == null ? status.name() : descriptor.name(), status.state(),
@@ -864,6 +876,9 @@ public class DeviceRegistry {
         attrs.put("source", descriptor.protocolAdapter());
         attrs.put("capabilities", descriptor.capabilities().stream().map(Enum::name).sorted().toList());
         attrs.putAll(extraAttributes);
+        // A row built with no live status has not been heard from since this start: its lastSeen is the start
+        // time, not a report. update() drops the mark at the first later one.
+        if (existing == null) attrs.put(AWAITING_FIRST_REPORT, true);
         if (lifecycleUpdatedAt != null) attrs.put("lifecycleUpdatedAt", lifecycleUpdatedAt.toString());
         else attrs.remove("lifecycleUpdatedAt");
         return new DeviceStatus(
@@ -871,6 +886,58 @@ public class DeviceRegistry {
             existing == null ? "UNKNOWN" : existing.state(),
             existing == null ? Instant.now() : existing.lastSeen(),
             attrs, descriptor.location());
+    }
+
+    /**
+     * After a restart, gives an MQTT device that has not reported yet its last logged report: the readings and
+     * the time they arrived. "Not reported" is the awaiting mark, not the state: a broker's retained replay may
+     * already have set a state and values without being a report, and those stay, being the broker's latest.
+     * ALARM if the row is already in alarm, or the combined values hold a leak, smoke or alarm flag. Publishes
+     * nothing. Does nothing once the device has reported, or for Home Assistant rows, which the next poll reads.
+     */
+    public boolean restoreLastReport(String deviceId, Instant reportedAt, Map<String, Object> reading) {
+        synchronized (lockFor(deviceId)) {
+            DeviceStatus current = statuses.get(deviceId);
+            DeviceDescriptor descriptor = descriptors.get(deviceId);
+            if (current == null || descriptor == null || !"mqtt".equals(descriptor.protocolAdapter())
+                    || !Boolean.TRUE.equals(current.attributes().get(AWAITING_FIRST_REPORT))) {
+                return false;
+            }
+            Map<String, Object> attrs = new LinkedHashMap<>(reading);
+            attrs.values().removeIf(java.util.Objects::isNull);
+            attrs.putAll(current.attributes()); // configuration and lifecycle stay authoritative
+            attrs.remove(AWAITING_FIRST_REPORT);
+            boolean alarm = "ALARM".equals(current.state()) || hasAlarmFlag(attrs);
+            String state = alarm ? "ALARM" : "UNKNOWN".equals(current.state()) ? "ONLINE" : current.state();
+            statuses.put(deviceId, new DeviceStatus(deviceId, current.type(), current.name(),
+                state, reportedAt, attrs, current.location()));
+            restoredReports.put(deviceId, new Restored(current.lastSeen(), reportedAt));
+            return true;
+        }
+    }
+
+    /**
+     * A write assembled from the row as it stood before its restore, applied afterwards: it still carries the
+     * start-time placeholder, so it is not a report and must not bring that time back. With nothing newer than
+     * the restore, its values and state are the broker's latest and go on top of the restored ones, and an
+     * alarm flag in the result stays an alarm. If a live report has arrived since, that report wins.
+     */
+    private static DeviceStatus onTopOfRestore(DeviceStatus current, DeviceStatus late, boolean nothingNewer) {
+        Map<String, Object> attrs = new LinkedHashMap<>(nothingNewer ? current.attributes() : late.attributes());
+        attrs.putAll(nothingNewer ? late.attributes() : current.attributes());
+        attrs.remove(AWAITING_FIRST_REPORT);
+        String state = current.state();
+        if (nothingNewer) {
+            if ("ALARM".equals(late.state()) || hasAlarmFlag(attrs)) state = "ALARM";
+            else if (!"UNKNOWN".equals(late.state())) state = late.state();
+        }
+        return new DeviceStatus(late.deviceId(), late.type(), late.name(), state, current.lastSeen(), attrs,
+            late.location());
+    }
+
+    private static boolean hasAlarmFlag(Map<String, Object> attrs) {
+        return java.util.stream.Stream.of("water_leak", "smoke", "alarm")
+            .anyMatch(key -> Boolean.TRUE.equals(attrs.get(key)));
     }
 
     private static void putLifecycleAttributes(Map<String, Object> attrs,

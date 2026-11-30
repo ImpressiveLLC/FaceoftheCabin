@@ -3289,3 +3289,20 @@ D29 and the backlog): unknown devices held until the catalog matches them (W-162
 read from the catalog (W-163), and source staleness from a source-reported time for the Kidde unit
 (W-171). D29 is recorded and still waits for Nate's direct confirmation. A required online lookup at add
 or edit that fetches check-in intervals was not found in these records or in the code.
+
+## Device state after a backend restart
+
+Live device state is held in memory. At startup, `LastReportRestore` gives each MQTT device that has not
+reported yet its newest `TELEMETRY` row from the last 7 days: readings and that row's time as last seen. A
+broker's retained replay is not a report: values and state it already set are kept, and the time is still
+restored. The row is `ALARM` if it already was, or its combined values hold a leak, smoke or alarm flag;
+otherwise an unheard `UNKNOWN` row becomes `ONLINE`. It publishes no event. A write assembled before the
+restore and applied after it still carries the start time; the registry keeps the restored time and lays
+that write's values over the restored ones, or ignores them if a live report has arrived since. The check-in monitor
+then judges the real time, so a long-silent device reads late or not responding. Home Assistant rows are not
+restored; the next poll (about a minute) reads them.
+
+A row with no report since startup carries `awaitingFirstReport`. The app shows "Waiting for report" instead
+of `UNKNOWN`, and does not show the start time as Last seen. Cameras and network-scan rows send no
+`TELEMETRY`, so they stay waiting until their own adapter updates them. If many sensors wait after a deploy,
+look for "Restored the last report for" in the backend log.
