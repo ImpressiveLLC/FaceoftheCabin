@@ -22,10 +22,12 @@ health_url() {
   esac
 }
 
-# Text the served page must contain, so an nginx default page or an empty reply does not count as healthy.
+# An element only this application serves, so an nginx welcome page (which has its own <title>) or an empty reply
+# does not count as healthy. If family-hub.html ever drops the element, change it here in the same PR
+# (scripts/test_deploy_ui.sh checks that both source pages still contain their marker).
 expected_text() {
   case $1 in
-    family-hub) echo "<title>" ;;
+    family-hub) echo 'id="chores-card"' ;;
     cabin-ui)   echo 'id="root"' ;;
   esac
 }
