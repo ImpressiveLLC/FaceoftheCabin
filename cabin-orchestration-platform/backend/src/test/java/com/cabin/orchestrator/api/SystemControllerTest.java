@@ -49,7 +49,7 @@ class SystemControllerTest {
         };
         PlatformInfoService platformInfoService = new PlatformInfoService(ha, z2m, ollama, emptyBuildProperties);
         return new SystemController(monitor, platformInfoService,
-            new com.cabin.orchestrator.alerts.AlertHistoryRetentionService(null));
+            new com.cabin.orchestrator.alerts.AlertHistoryRetentionService(null, 365, 300));
     }
 
     private static MockHttpServletRequest requestWithRole(HouseholdRole role) {

@@ -2,7 +2,9 @@
 # cabin-alert-history-prune -- list, and only when told to, delete alert-history rows older than the retention.
 #
 #   cabin-alert-history-prune                 dry run (default): what would be deleted. Changes nothing.
-#   cabin-alert-history-prune --apply         delete after you type the row count to confirm.
+#   cabin-alert-history-prune --list          dry run that also lists the rows (the first 200).
+#   cabin-alert-history-prune --apply         delete after you type the row count to confirm. If a different number of
+#                                             rows would go by then, nothing is deleted.
 #   --days N        keep N days (default and minimum 365, Nate 2026-11-30)
 #
 # Owner-run only: never by an agent session, a timer or the backend (docs/STORAGE_ARCHITECTURE.md, skill
@@ -17,14 +19,17 @@ DB=${CABIN_DB:-cabin}
 DB_USER=${CABIN_DB_USER:-cabin}
 DAYS=365
 APPLY=0
+LIST=0
+GUARD_FILE=${CABIN_ALERT_PRUNE_GUARD_SQL:-$HERE/alert-history-prune-guarded.sql}
 
 die() { echo "ERROR: $*" >&2; exit 2; }
 
 while [ $# -gt 0 ]; do
   case $1 in
     --apply) APPLY=1 ;;
+    --list) LIST=1 ;;
     --days) [ $# -ge 2 ] || die "--days needs a whole number"; DAYS=$2; shift ;;
-    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) die "unknown argument '$1'" ;;
   esac
   shift
@@ -33,6 +38,7 @@ done
 DAYS=$((10#$DAYS))
 [ "$DAYS" -ge 365 ] || die "--days $DAYS is below the 365 day retention"
 [ -r "$SQL_FILE" ] || die "cannot read $SQL_FILE"
+[ -r "$GUARD_FILE" ] || die "cannot read $GUARD_FILE"
 
 DELETE_SQL=$(grep -v '^--' "$SQL_FILE" | tr -d '\r')
 DELETE_SQL=${DELETE_SQL//__DAYS__/$DAYS}
@@ -53,6 +59,11 @@ if [ "$count" -gt 0 ]; then
   query "SELECT action, count(*) FROM ($ROWS_SQL) AS doomed GROUP BY action ORDER BY action"
 fi
 
+if [ "$LIST" -eq 1 ] && [ "$count" -gt 0 ]; then
+  echo "id | time | alert | action (oldest first, at most 200):"
+  query "SELECT id, occurred_at, alert_key, action FROM ($ROWS_SQL) AS doomed ORDER BY occurred_at LIMIT 200"
+fi
+
 if [ "$APPLY" -ne 1 ]; then
   echo "Dry run: nothing was deleted. Add --apply to delete."
   exit 0
@@ -62,5 +73,8 @@ echo "This permanently deletes $count rows. There is no undo outside a database 
 printf 'Type the row count to confirm: '
 read -r answer || answer=""
 [ "$answer" = "$count" ] || die "not confirmed; nothing was deleted"
-query "$DELETE_SQL"
-echo "Done."
+GUARDED=$(grep -v '^--' "$GUARD_FILE" | tr -d '\r')
+GUARDED=${GUARDED//__DELETE__/"$DELETE_SQL"}
+GUARDED=${GUARDED//__CONFIRMED__/$count}
+query "$GUARDED" || die "the delete was undone; nothing was deleted (run the dry run again)"
+echo "Done: $count rows deleted."

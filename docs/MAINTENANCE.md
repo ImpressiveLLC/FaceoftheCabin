@@ -2308,7 +2308,10 @@ undo outside a backup:
 scripts/host/cabin-alert-history-prune --apply
 ```
 
-`--days N` keeps longer (never less than 365). Tests: `bash scripts/host/test_cabin_alert_history_prune.sh`.
+`--list` also prints the rows (the first 200). `--days N` keeps longer (never less than 365). `--apply` deletes in one
+statement that is undone if the number of rows differs from the number you typed. The health figures follow
+`cabin.alert-history.retention-days` (365) and `cabin.alert-history.warn-after-days` (300); they change what is
+reported, not what the script deletes. Tests: `bash scripts/host/test_cabin_alert_history_prune.sh`.
 
 ---
 

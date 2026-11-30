@@ -21,7 +21,7 @@ class AlertHistoryRetentionServiceTest {
     private static final Instant NOW = Instant.parse("2027-10-01T00:00:00Z");
     private final JdbcAlertHistoryStore store = mock(JdbcAlertHistoryStore.class);
     private final AlertHistoryRetentionService service =
-        new AlertHistoryRetentionService(store, Clock.fixed(NOW, ZoneOffset.UTC));
+        new AlertHistoryRetentionService(store, Clock.fixed(NOW, ZoneOffset.UTC), 365, 300);
 
     private Map<String, Object> summaryForAge(long days) {
         when(store.oldestRemovable()).thenReturn(Optional.of(NOW.minus(days, ChronoUnit.DAYS)));
@@ -55,6 +55,35 @@ class AlertHistoryRetentionServiceTest {
         summaryForAge(10);
         service.summary();
         verify(store, times(1)).oldestRemovable();
+    }
+
+    @Test
+    void theConfiguredDaysAreUsedAndReported() {
+        AlertHistoryRetentionService configured =
+            new AlertHistoryRetentionService(store, Clock.fixed(NOW, ZoneOffset.UTC), 400, 365);
+        when(store.oldestRemovable()).thenReturn(Optional.of(NOW.minus(364, ChronoUnit.DAYS)));
+        Map<String, Object> below = configured.summary();
+        assertEquals("ok", below.get("status"));
+        assertEquals(400, below.get("retentionDays"));
+        assertEquals(365, below.get("warnAfterDays"));
+
+        AlertHistoryRetentionService at =
+            new AlertHistoryRetentionService(store, Clock.fixed(NOW, ZoneOffset.UTC), 400, 365);
+        when(store.oldestRemovable()).thenReturn(Optional.of(NOW.minus(365, ChronoUnit.DAYS)));
+        assertEquals("warn", at.summary().get("status"));
+    }
+
+    @Test
+    void theCacheExpiresAfterAnHour() {
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenReturn(NOW, NOW.plusSeconds(3599), NOW.plusSeconds(3600));
+        AlertHistoryRetentionService cached = new AlertHistoryRetentionService(store, clock, 365, 300);
+        when(store.oldestRemovable()).thenReturn(Optional.empty());
+        cached.summary();
+        cached.summary();
+        verify(store, times(1)).oldestRemovable();
+        cached.summary();
+        verify(store, times(2)).oldestRemovable();
     }
 
     @Test

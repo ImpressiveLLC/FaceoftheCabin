@@ -12,7 +12,8 @@ sql=${!#}
 printf '%s\n---\n' "$sql" >> "$STUB/sql"
 case $sql in
   "SELECT count(*)"*) cat "$STUB/count" ;;
-  DELETE*) echo "DELETE $(cat "$STUB/count")" ;;
+  DO*) [ -f "$STUB/mismatch" ] && { echo "ERROR: confirmed rows differ" >&2; exit 3; }
+       echo "NOTICE: DELETE $(cat "$STUB/count")" ;;
   *) echo "row | 1" ;;
 esac
 S
@@ -23,14 +24,21 @@ run() {
   printf '%s' "${ANSWER:-}" | STUB="$T" PATH="$T/bin:$PATH" bash "$HERE/cabin-alert-history-prune" "$@" > "$T/out" 2>&1
   RC=$?
 }
-deleted() { grep -q '^DELETE ' "$T/sql"; }
+deleted() { grep -q '^DO ' "$T/sql"; }
 
 run
 check "default is a dry run that deletes nothing" '[ $RC -eq 0 ] && ! deleted && grep -q "would be deleted: 7" "$T/out"'
 check "365 days is the default" 'grep -q "days => 365" "$T/sql"'
 check "each alert key latest transition is excluded" 'grep -q "DISTINCT ON (alert_key)" "$T/sql"'
 ANSWER=$'7\n' run --apply
-check "apply with the typed count deletes" '[ $RC -eq 0 ] && deleted'
+check "apply with the typed count deletes" '[ $RC -eq 0 ] && deleted && grep -q "Done: 7 rows deleted" "$T/out"'
+check "the delete is guarded by the confirmed count" 'grep -q "removed <> 7" "$T/sql" && grep -q "DELETE FROM alert_history" "$T/sql"'
+touch "$T/mismatch"
+ANSWER=$'7\n' run --apply
+check "a changed count fails and does not claim success" '[ $RC -ne 0 ] && grep -q "nothing was deleted" "$T/out" && ! grep -q "Done:" "$T/out"'
+rm -f "$T/mismatch"
+run --list
+check "list shows rows and deletes nothing" '[ $RC -eq 0 ] && ! deleted && grep -q "LIMIT 200" "$T/sql"'
 ANSWER=$'y\n' run --apply
 check "apply with a wrong answer deletes nothing" '[ $RC -ne 0 ] && ! deleted'
 ANSWER="" run --apply
