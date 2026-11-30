@@ -1,12 +1,14 @@
 ---
 # Signs people in to the Node-RED editor with their Google account instead of a password.
 #
-# settings.js is not rewritten: one marked block at its end replaces adminAuth with
-# require("./google-auth.js"). Removing the block restores whatever adminAuth was there before.
+# settings.js is not rewritten: one marked block at its end (files/settings-block.js) replaces adminAuth
+# with require("./google-auth.js"). Removing the block restores whatever adminAuth was there before.
 # httpNodeAuth is left alone.
 #
 # Node-RED runs real automations. The module is loaded inside the container before settings.js is touched,
-# and if Node-RED does not come back with Google sign-in the block is removed and it is restarted.
+# and if Node-RED does not come back with Google sign-in the block is removed and it is restarted. Later
+# drift (a lost module or settings file) cannot stop Node-RED: the block catches it and keeps the earlier
+# sign-in.
 
 - name: Check the requested state
   ansible.builtin.assert:
@@ -30,6 +32,24 @@
           group_vars/cabin/vault.yml (Google Cloud Console, the web client's "Client secret").
           Nothing was changed.
 
+    - name: Require a working sign-in to fall back to
+      ansible.builtin.uri:
+        url: http://localhost:1880/flows
+        status_code: 401
+
+    - name: Read the installed Google sign-in module version
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - "{{ nodered_google_auth_container }}"
+          - node
+          - -p
+          - "require('/data/node_modules/passport-google-oauth20/package.json').version"
+      register: nodered_google_installed
+      changed_when: false
+      failed_when: false
+
     - name: Install the Google sign-in module into Node-RED's data directory
       ansible.builtin.command:
         argv:
@@ -45,7 +65,9 @@
           - --no-fund
           - "passport-google-oauth20@{{ nodered_google_auth_passport_version }}"
       register: nodered_google_install
-      changed_when: "'added' in nodered_google_install.stdout or 'changed' in nodered_google_install.stdout"
+      when: >
+        nodered_google_installed.rc != 0
+        or nodered_google_installed.stdout | trim != nodered_google_auth_passport_version
 
     - name: Copy the sign-in module
       ansible.builtin.copy:
@@ -84,7 +106,7 @@
           ansible.builtin.blockinfile:
             path: "{{ nodered_google_auth_dir }}/settings.js"
             marker: "// {mark} ANSIBLE nodered_google_auth"
-            block: 'module.exports.adminAuth = require("./google-auth.js");'
+            block: "{{ lookup('file', 'settings-block.js') }}"
             insertafter: EOF
           register: nodered_google_block
 
@@ -119,11 +141,22 @@
           ansible.builtin.command:
             argv: [docker, restart, "{{ nodered_google_auth_container }}"]
 
+        - name: Wait for Node-RED to answer again
+          ansible.builtin.uri:
+            url: http://localhost:1880/auth/login
+          register: nodered_google_back
+          until: nodered_google_back.status == 200
+          retries: 30
+          delay: 2
+          ignore_errors: true
+
         - name: Report the failure
           ansible.builtin.fail:
             msg: >
-              Node-RED did not come back with Google sign-in. The change was removed and Node-RED restarted
-              with its earlier sign-in. Check `docker logs {{ nodered_google_auth_container }}`.
+              Node-RED did not come back with Google sign-in. The change was removed and Node-RED restarted.
+              {{ 'It is answering with its earlier sign-in.' if nodered_google_back.status | default(0) == 200
+              else 'IT IS NOT ANSWERING: automations may be stopped.' }}
+              Check `docker logs {{ nodered_google_auth_container }}`.
 
 - name: Turn Google sign-in off
   when: nodered_google_auth_state == 'absent'

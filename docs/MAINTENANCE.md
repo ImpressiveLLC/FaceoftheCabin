@@ -1590,7 +1590,10 @@ Setup, once:
 The playbook installs `passport-google-oauth20` (needs npm registry access), writes `google-auth.js` and
 `google-auth.json` (the secret, mode 0600) beside `settings.js`, backs up `settings.js`, appends one marked
 block and restarts Node-RED, which pauses flows for a few seconds. If Node-RED does not come back offering
-Google sign-in, the block is removed and Node-RED restarted with the earlier sign-in.
+Google sign-in, the block is removed and Node-RED restarted with the earlier sign-in. The playbook refuses
+to start unless a sign-in already works. If the Google files or package go missing later, Node-RED still
+starts, keeps the earlier sign-in and logs "Google sign-in is unavailable"; with no earlier sign-in, nobody
+can sign in.
 
 Undo: the same command with `-e nodered_google_auth_state=absent`. The username and password below then
 apply again. `httpNodeAuth` is not changed either way.
