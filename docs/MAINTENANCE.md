@@ -3426,11 +3426,12 @@ native Zigbee device, not its Home Assistant entity.
 
 ## Monitoring tile order (drag and saved view)
 
-Tiles on Monitoring are dragged with a mouse, finger or pen. When the build flag
+Tiles on Monitoring can be dragged with a mouse, finger or pen only while **Reorder** is on (the button at
+the top of Monitoring > See); otherwise they select, copy and open as normal. When the build flag
 `MONITORING_PREFERENCES_ENABLED` is on (the default in `docker-compose.m920q.yml`), the server keeps each
 location's card order and visibility: a drop by a signed-in account that can write saves it for everyone
 (`PATCH /api/devices/monitoring-preferences?location=`). Signed-out and view-only screens keep their own
-order in the browser. The flag never switches dragging off. If a screen says "Saved order unavailable",
+order in the browser. No flag removes Reorder or stops it working. A failed save turns Reorder off and
+shows why. If a screen says "Saved order unavailable",
 the preferences read failed: check the `cabin-backend` log; the screen keeps working with its own order.
-Dragging is disabled for a tile only while it is in alarm or critical, and for all tiles during the
-moment a save is in progress.
+With Reorder on, a tile cannot be dragged while it is in alarm or critical, or while its section is saving.

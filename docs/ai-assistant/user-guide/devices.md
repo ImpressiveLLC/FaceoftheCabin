@@ -173,15 +173,21 @@ Evidence: `bandCue` and `useBandCues` in [bandCues.js](../../../cabin-orchestrat
 
 ## Reorder Monitoring tiles
 
-Audience: everyone. On Monitoring > See, drag a tile onto another to move it there. With a mouse, drag it. On a phone, tablet or pen screen, press and hold the tile until it fades, then drag; an ordinary swipe still scrolls the page. Dragging near the top or bottom edge scrolls the page. Escape cancels. A tap or click without dragging still opens the device in Devices. There is no Reorder button on Monitoring.
+Audience: everyone. Monitoring tiles do not move until you ask for it. Normally a tile behaves like the rest of the page: you can select and copy its text, and a tap or click opens the device in Devices.
+
+1. On Monitoring > See, press **Reorder** at the top of the page. A line above the tiles reads **Reordering, drag tiles** and says who the change is for.
+2. Drag a tile onto another to move it there. With a mouse, drag it. On a phone, tablet or pen screen, press and hold the tile until it fades, then drag; an ordinary swipe still scrolls the page. Dragging near the top or bottom edge scrolls the page. Escape cancels a drag.
+3. Press **Done**. While Reorder is on, tapping a tile does not open the device.
+
+Reorder also turns off by itself when you open another Monitoring view (Change, Add, Remove), pick another location tab, leave Monitoring, or when a save fails.
 
 The line above the tiles says where your change is kept:
 
 - Signed in with an account that can make changes: the new order is **saved for everyone** and shows on every screen.
-- Signed out, guest, demo or viewer: the new order stays **only on this screen**. **Use everyone’s order** goes back to the shared order. Signing in shows the shared order again.
+- Signed out, guest, demo or viewer: the new order stays **only on this screen**. While Reorder is on, **Use everyone’s order** goes back to the shared order. Signing in shows the shared order again.
 - If the saved order cannot be loaded, the page says so and your change stays on this screen.
 
-Tiles move within their own location. A tile whose device is in alarm or critical stays at the top and cannot be moved, and no tile can be moved above it. If someone else changed the order while you were looking, nothing is saved and the page says so; drag again after it reloads. A tile for a device with no location cannot be moved in the shared order.
+Tiles move within their own location. A tile whose device is in alarm or critical stays at the top and cannot be moved, and no tile can be moved above it. If someone else changed the order while you were looking, nothing is saved, Reorder turns off and the page says so; press **Reorder** and drag again after it reloads. A tile for a device with no location cannot be moved in the shared order.
 
 **Reorder with buttons** is the alternative for keyboard use or when dragging does not work: open **Monitoring visibility and order (reorder with buttons)** under a location's tiles, use **Up** and **Down**, then **Save order**. This changes the order for everyone, so it needs a signed-in account that can make changes.
 

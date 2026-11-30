@@ -1152,7 +1152,7 @@ body {
   pointer-events: none;
 }
 
-/* Monitoring tiles drag from anywhere on the tile (monitoringDrag.js). */
+/* In reorder mode a Monitoring tile drags from anywhere on it (monitoringDrag.js); otherwise none of this applies. */
 .kpi-tile.kpi-movable { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .kpi-tile.kpi-dragging { opacity: 0.55; cursor: grabbing; }
 .kpi-order-hint { margin: 0 0 8px; }
