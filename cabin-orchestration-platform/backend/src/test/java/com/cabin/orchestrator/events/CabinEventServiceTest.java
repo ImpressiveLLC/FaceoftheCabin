@@ -1,7 +1,13 @@
 package com.cabin.orchestrator.events;
 
+import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.cabin.orchestrator.devices.JdbcDeviceReportingRelationshipRepository;
 import com.cabin.orchestrator.devices.model.ConfirmationSource;
+import com.cabin.orchestrator.integrations.homeassistant.HomeAssistantAdapter;
+import com.cabin.orchestrator.integrations.homeassistant.HomeAssistantDiscoveryService;
+import com.cabin.orchestrator.kafka.EventPublisher;
+import com.cabin.orchestrator.presence.PresenceService;
+import com.cabin.orchestrator.presence.PresenceSignalRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -335,23 +341,60 @@ class CabinEventServiceTest {
     private static final Instant FIXTURE_NOW = Instant.parse("2026-11-27T21:00:00Z"); // 15:00 CST
     private static final Instant SPIKE_AT = Instant.parse("2026-11-27T20:37:12Z");    // 14:37:12 CST
 
-    // PM2.5 slice: the payload discovery publishes for a PM2_5_SENSOR charts at 5 minutes under "pm2_5".
+    // PM2.5 slice (ruling 7251776937): one synthetic path from the Home Assistant bridge, through the event
+    // discovery publishes, to 5-minute history. The UI test reads the same fixture for the screen and CSV.
     @Test
-    void pm25TelemetryChartsAtFiveMinutesUnderItsOwnField() {
-        saveTelemetry("pm-1", "ha-synthetic-pm", SPIKE_AT,
-            Map.of("pm2_5", 0.4, "unit_of_measurement", "μg/m³", "value", "0.4"));
-        saveTelemetry("pm-2", "ha-synthetic-pm", SPIKE_AT.plusSeconds(60),
-            Map.of("pm2_5", 1.2, "unit_of_measurement", "μg/m³", "value", "1.2"));
-        saveTelemetry("pm-gap", "ha-synthetic-pm", SPIKE_AT.plusSeconds(90), Map.of("value", "unavailable"));
+    void pm25BridgeStatesBecomeFiveMinuteHistoryInTheSharedFixture() throws Exception {
+        var json = com.fasterxml.jackson.databind.json.JsonMapper.builder()
+            .addModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .build();
+        var fixture = json.readTree(java.nio.file.Path.of("../contracts/pm25-history.json").toFile());
+        String location = fixture.get("location").asText();
+        String entityId = fixture.get("entityId").asText();
+        String deviceId = fixture.get("deviceId").asText();
+        String unit = fixture.get("unit").asText();
 
-        assertThat(service.intradayAggregates(List.of("ha-synthetic-pm"), "pm2_5", 1,
-                HistoryBucket.FIVE_MINUTES, CENTRAL, FIXTURE_NOW))
-            .singleElement().satisfies(p -> {
-                assertThat(p.avg()).isEqualTo(0.8, org.assertj.core.data.Offset.offset(1e-9));
-                assertThat(p.max()).isEqualTo(1.2);
-                assertThat(p.sampleCount()).isEqualTo(2);
-            });
-        assertThat(service.reportedFieldsByDevice().get("ha-synthetic-pm")).contains("pm2_5")
+        var adapter = org.mockito.Mockito.mock(HomeAssistantAdapter.class);
+        org.mockito.Mockito.when(adapter.normalizedState(org.mockito.ArgumentMatchers.anyString())).thenReturn("ONLINE");
+        var published = new java.util.ArrayList<CabinEvent>();
+        var publisher = new EventPublisher() {
+            @Override public void publish(CabinEvent event) { published.add(event); }
+        };
+        var registry = new DeviceRegistry(List.of());
+        var discovery = new HomeAssistantDiscoveryService(adapter, registry, new PresenceSignalRegistry(),
+            org.mockito.Mockito.mock(PresenceService.class), publisher);
+
+        for (var sample : fixture.get("samples")) {
+            org.mockito.Mockito.when(adapter.discover(location)).thenReturn(List.of(
+                new HomeAssistantAdapter.DiscoveredEntity(entityId, sample.get("state").asText(),
+                    Map.of("device_class", "pm25", "unit_of_measurement", unit))));
+            published.clear();
+            discovery.discover();
+            boolean valid = sample.get("valid").asBoolean();
+            // The first sight of an entity publishes nothing.
+            if (sample.path("firstSight").asBoolean()) assertThat(published).isEmpty();
+            else if (valid) assertThat(published).hasSize(1);
+            for (CabinEvent event : published) {
+                assertThat(event.eventType()).isEqualTo("TELEMETRY");
+                assertThat(event.payload()).containsEntry("unit_of_measurement", unit)
+                    .doesNotContainKey("airQualityIndex");
+                assertThat(event.payload().containsKey("pm2_5")).isEqualTo(valid);
+                // Stored at the fixture's time instead of the wall clock, with the bridge's payload unchanged.
+                saveTelemetry("pm-" + sample.get("time").asText(), event.sourceDeviceId(),
+                    Instant.parse(sample.get("time").asText()), event.payload());
+            }
+        }
+        assertThat(registry.get(deviceId).attributes()).containsEntry("unit_of_measurement", unit)
+            .doesNotContainKey("airQualityIndex");
+
+        var history = fixture.get("history");
+        assertThat(HistoryBucket.FIVE_MINUTES.code()).isEqualTo(history.get("bucket").asText());
+        assertThat(CENTRAL.getId()).isEqualTo(history.get("timezone").asText());
+        var points = service.intradayAggregates(List.of(deviceId), "pm2_5", 1, HistoryBucket.FIVE_MINUTES,
+            CENTRAL, Instant.parse(fixture.get("now").asText()));
+        assertThat(json.readTree(json.writeValueAsString(points))).isEqualTo(history.get("points"));
+        assertThat(service.reportedFieldsByDevice().get(deviceId)).contains("pm2_5")
             .doesNotContain("airQualityIndex");
     }
 
