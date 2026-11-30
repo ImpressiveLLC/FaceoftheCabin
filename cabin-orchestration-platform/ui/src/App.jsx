@@ -5553,7 +5553,7 @@ export function DmEditForm({ device, onSaved, onOpenDiscovery, workflows, onMana
       </label>
       <DmAreaEditor device={device} apiBase={apiBase} auth={auth} onSaved={onSaved} />
       <CheckinIntervalField device={device} apiBase={apiBase} authedFetch={auth?.authedFetch}
-        signedIn={!!auth?.signedIn && !auth?.demo} />
+        canEdit={!monitoringWriteReason(auth)} />
       <label>Parent device
         <select value={parentDeviceId}
           onChange={e => { setParentDeviceId(e.target.value); setSaved(false); setSaveError(null); }}>

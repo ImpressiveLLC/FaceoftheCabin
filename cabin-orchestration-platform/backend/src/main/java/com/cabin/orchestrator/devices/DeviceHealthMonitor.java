@@ -70,7 +70,7 @@ public class DeviceHealthMonitor {
 
     /** W-181: a declared interval for these may be shorter than the check-in window, never longer. */
     private static final Set<DeviceType> DECLARATION_CAPPED = EnumSet.of(DeviceType.WATER_LEAK_SENSOR,
-        DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.SMOKE_ALARM);
+        DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM);
 
     /** How many multiples of the stale threshold a device gets in the LATE grace tier before MISSED. */
     private static final int MISSED_MULTIPLIER = 3;
@@ -348,10 +348,13 @@ public class DeviceHealthMonitor {
     private Map<String, Object> intervalSource(DeviceStatus status,
                                                Map<String, CheckinDeclarations.Declaration> declared) {
         long expected = staleThresholdFor(status.deviceId(), status).toMinutes();
-        CheckinDeclarations.Declaration declaration = declared.get(status.deviceId());
+        CheckinDeclarations.Declaration declaration = declared == null ? null : declared.get(status.deviceId());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("expectedMinutes", expected);
-        if (declaration != null) {
+        if (declared == null) {
+            // The declarations could not be read: a shorter one may exist, so no interval counts for freshness.
+            out.put("source", "unknown");
+        } else if (declaration != null) {
             long minutes = declarationCapMinutes(status)
                 .map(cap -> Math.min(cap, declaration.minutes())).orElse((long) declaration.minutes());
             out.put("source", "declared");
@@ -364,13 +367,16 @@ public class DeviceHealthMonitor {
         return out;
     }
 
-    /** Health must still answer if the table cannot be read; readings then fall back to the next source. */
+    /**
+     * Null when the table cannot be read, which is not the same as empty: health still answers, and freshness is
+     * withheld for every device rather than falling back to a possibly longer interval.
+     */
     private Map<String, CheckinDeclarations.Declaration> declarationsOrNone() {
         try {
             return declarations.all();
         } catch (RuntimeException e) {
             log.warn("Declared check-in intervals could not be read: {}", e.getMessage());
-            return Map.of();
+            return null;
         }
     }
 

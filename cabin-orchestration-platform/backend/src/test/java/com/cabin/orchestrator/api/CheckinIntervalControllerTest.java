@@ -105,6 +105,18 @@ class CheckinIntervalControllerTest {
     }
 
     @Test
+    void everySafetyTypeIsCappedAtItsWindowOnPut() {
+        Map<DeviceType, Integer> windows = Map.of(DeviceType.WATER_LEAK_SENSOR, 30, DeviceType.WATER_VALVE, 30,
+            DeviceType.LOCK, 15, DeviceType.CO_ALARM, 15, DeviceType.CO_SENSOR, 30, DeviceType.SMOKE_ALARM, 15);
+        windows.forEach((type, window) -> {
+            String id = "ha-cabin-cap-" + type.name().toLowerCase();
+            register(id, type);
+            assertEquals(HttpStatus.BAD_REQUEST, put(id, window + 1).getStatusCode(), type.name());
+            assertEquals(HttpStatus.OK, put(id, window).getStatusCode(), type.name());
+        });
+    }
+
+    @Test
     void anUnknownDeviceIsNotFound() {
         assertEquals(HttpStatus.NOT_FOUND, put("nope", 60).getStatusCode());
         assertEquals(HttpStatus.NOT_FOUND, controller.clear("nope").getStatusCode());

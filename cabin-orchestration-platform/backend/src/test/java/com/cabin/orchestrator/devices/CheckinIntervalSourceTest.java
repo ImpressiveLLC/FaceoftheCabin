@@ -99,12 +99,18 @@ class CheckinIntervalSourceTest {
     }
 
     @Test
-    void aSafetyDeviceNeverCountsADeclarationLongerThanItsWindow() {
-        register("ha-cabin-co", DeviceType.CO_ALARM, Map.of());
-        declare("ha-cabin-co", 600);
-        assertEquals(15L, detail("ha-cabin-co").get("freshnessMinutes"));
-        declare("ha-cabin-co", 5);
-        assertEquals(5L, detail("ha-cabin-co").get("freshnessMinutes"));
+    void noSafetyDeviceCountsAStoredDeclarationLongerThanItsWindow() {
+        Map<DeviceType, Long> windows = Map.of(DeviceType.WATER_LEAK_SENSOR, 30L, DeviceType.WATER_VALVE, 30L,
+            DeviceType.LOCK, 15L, DeviceType.CO_ALARM, 15L, DeviceType.CO_SENSOR, 30L, DeviceType.SMOKE_ALARM, 15L);
+        windows.forEach((type, window) -> {
+            String id = "ha-cabin-safety-" + type.name().toLowerCase();
+            register(id, type, Map.of());
+            declare(id, 10080);
+            assertEquals(window, detail(id).get("freshnessMinutes"), type.name());
+            assertEquals(window, detail(id).get("expectedMinutes"), type.name());
+            declare(id, 5);
+            assertEquals(5L, detail(id).get("freshnessMinutes"), type.name());
+        });
     }
 
     @Test
@@ -117,10 +123,17 @@ class CheckinIntervalSourceTest {
     }
 
     @Test
-    void anUnreadableTableFallsBackAndDetailsStillAnswer() {
+    void anUnreadableTableWithholdsFreshnessAndDetailsStillAnswer() {
         register("z2m-reported", DeviceType.TEMPERATURE_SENSOR, Map.of("expectedCheckinMinutes", 1560));
         declare("z2m-reported", 30);
+        assertEquals(30L, detail("z2m-reported").get("freshnessMinutes"));
         declarations.broken = true;
-        assertEquals("adapter", detail("z2m-reported").get("source"));
+
+        Map<String, Object> d = detail("z2m-reported");
+        assertEquals("unknown", d.get("source"));
+        assertFalse(d.containsKey("freshnessMinutes"));
+        assertEquals(1560L, d.get("expectedMinutes"));
+        assertEquals(1560L * 3, d.get("missedAfterMinutes"));
+        assertFalse(monitor.intervalSource(registry.visible().get(0)).containsKey("freshnessMinutes"));
     }
 }

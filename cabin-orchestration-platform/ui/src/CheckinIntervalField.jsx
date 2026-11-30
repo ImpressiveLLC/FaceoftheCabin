@@ -1,4 +1,4 @@
-// W-181: how often this device is expected to report, and where that number comes from. A signed-in editor may
+// W-181: how often this device is expected to report, and where that number comes from. Someone who may edit can
 // declare it. A declaration decides how long a reading may be called current; it never changes when the device
 // is called late.
 import React, { useCallback, useEffect, useState } from "react";
@@ -19,7 +19,7 @@ export function intervalSentence(detail) {
 }
 
 // Closed until asked for: opening a device must not add a request.
-export default function CheckinIntervalField({ device, apiBase, authedFetch, signedIn }) {
+export default function CheckinIntervalField({ device, apiBase, authedFetch, canEdit }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
   const [draft, setDraft] = useState("");
@@ -66,13 +66,13 @@ export default function CheckinIntervalField({ device, apiBase, authedFetch, sig
   return (
     <div className="dm-checkin-interval">
       <label>Expected report interval (minutes)
-        {signedIn && (
+        {canEdit && (
           <input value={draft} inputMode="numeric" placeholder="1 to 10080"
             onChange={(e) => { setDraft(e.target.value); setMessage(null); }}/>
         )}
       </label>
       <p className="config-hint">{intervalSentence(detail)}</p>
-      {signedIn && (
+      {canEdit && (
         <div className="modal-actions">
           {message && <span className={message.ok ? "save-ok" : "action-result action-error"}>{message.text}</span>}
           {detail?.source === "declared" && (

@@ -6,12 +6,12 @@ import CheckinIntervalField, { intervalSentence } from "./CheckinIntervalField.j
 const device = { deviceId: "ha-cabin-temp" };
 const reply = (body, ok = true, status = 200) => Promise.resolve({ ok, status, json: async () => body });
 
-function renderField({ detail, signedIn = true, put } = {}) {
+function renderField({ detail, canEdit = true, put } = {}) {
   const authedFetch = vi.fn((url, options) => {
     if (url.endsWith("/checkin-details")) return reply({ [device.deviceId]: detail });
     return put ? put(options) : reply({ source: "declared", freshnessMinutes: 90, expectedMinutes: 30 });
   });
-  render(<CheckinIntervalField device={device} apiBase="" authedFetch={authedFetch} signedIn={signedIn} />);
+  render(<CheckinIntervalField device={device} apiBase="" authedFetch={authedFetch} canEdit={canEdit} />);
   expect(authedFetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Expected report interval"));
   return authedFetch;
@@ -62,8 +62,8 @@ describe("CheckinIntervalField", () => {
     expect(await screen.findByText("Not saved: cannot be longer than 15 minutes")).toBeTruthy();
   });
 
-  it("is read only when signed out", async () => {
-    renderField({ detail: { source: "adapter", freshnessMinutes: 1560, expectedMinutes: 1560 }, signedIn: false });
+  it("is read only for someone who may not edit", async () => {
+    renderField({ detail: { source: "adapter", freshnessMinutes: 1560, expectedMinutes: 1560 }, canEdit: false });
     expect(await screen.findByText("Readings count as current for 1560 min (stated by the device's adapter).")).toBeTruthy();
     expect(screen.queryByPlaceholderText("1 to 10080")).toBeNull();
     expect(screen.queryByText("Set interval")).toBeNull();

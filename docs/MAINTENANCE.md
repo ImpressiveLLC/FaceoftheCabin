@@ -3388,10 +3388,11 @@ or edit that fetches check-in intervals was not found in these records or in the
 
 **Declared interval and its source (W-181).** `checkin-details` also carries `source` (`declared`, `adapter`,
 `catalog_default`, `unknown`) and, only for the first two, `freshnessMinutes`: how long a reading may be called current.
-A signed-in person sets it with `PUT /api/devices/{id}/checkin-interval` (`{"minutes": 1..10080}`) or the device edit
+A signed-in person who may edit (not a Viewer, guest or demo session) sets it with `PUT /api/devices/{id}/checkin-interval` (`{"minutes": 1..10080}`) or the device edit
 screen, and clears it with `DELETE`. It is stored in `device_checkin_declaration` with who and when; who is not returned
 by any open route. It changes freshness only, never LATE or MISSED. For leak, valve, lock, CO and smoke types it may not
-exceed the check-in window. A removed device keeps its row. No interval is looked up online.
+exceed the check-in window. If the declarations cannot be read, `source` is `unknown` and no
+`freshnessMinutes` is sent, so nothing is judged current from a possibly longer interval; lateness keeps answering. A removed device keeps its row. No interval is looked up online.
 
 ## Device state after a backend restart
 
