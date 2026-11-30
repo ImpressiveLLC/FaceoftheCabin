@@ -6,6 +6,7 @@ on:
       - 'docs/ontology.yaml'
       - 'docs/ontology/**'
       - 'scripts/ontology/**'
+      - 'cabin-orchestration-platform/ui/src/attentionProfiles.json'
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/devices/model/DeviceType.java'
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/devices/DeviceHealthMonitor.java'
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/homeassistant/HomeAssistantDiscoveryService.java'
@@ -21,6 +22,7 @@ on:
       - 'docs/ontology.yaml'
       - 'docs/ontology/**'
       - 'scripts/ontology/**'
+      - 'cabin-orchestration-platform/ui/src/attentionProfiles.json'
       - 'cabin-orchestration-platform/backend/src/main/resources/ontology/**'
       - '.github/workflows/ontology-catalog-gate.yml'
 permissions:

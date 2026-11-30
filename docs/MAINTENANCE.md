@@ -3206,3 +3206,22 @@ A new entity arrives as a disabled candidate: enable and assign it in Device Man
 device someone already configured keeps its type. If a tile is missing after a rename in Home Assistant,
 add the new id to `INDEX_CHANNELS`. The catalog comparison shows these two as different from the rules,
 because the binding is not a rule. History starts at the first stored reading.
+
+## Meaning bands (W-177 P2)
+
+`docs/ontology/attention-profiles.yaml` is the only place a band number is written. It holds the five pilot
+profiles (`indoor-rh`, `ambient-local`, `freeze-precaution`, `co2-ventilation`, `battery-local`) and
+`aurora-forecast`. After an edit, raise that profile's `version`, then run
+`python scripts/ontology/generate_attention_profiles.py` and commit `ui/src/attentionProfiles.json`. The
+generator refuses gaps, overlaps, a boundary that differs from the named `normal_range` in
+`docs/ontology.yaml`, and a temperature profile that narrows the freeze alert below 3.3 C. The catalog gate
+runs its tests. It does not compare a changed band with the previous version: the reviewer checks that.
+
+`bandFor` in `ui/src/bandFor.js` evaluates a stored value before display rounding. No tile calls it yet,
+and it does not raise, clear or change any alert. Normal needs a reading proven current. No profile defines
+a freshness limit, so without a `maxAgeMs` from the caller a value inside the Normal range is
+`unclassified` with reason `freshness_unknown`. VOC and NOx indices have no profile.
+
+`aurora-forecast` copies Home Assistant's default threshold. The core aurora binary sensor is on when the
+forecast is strictly greater than `forecast_threshold` (default 75). If someone sets that option in Home
+Assistant, change the profile too; nothing reads the option automatically.

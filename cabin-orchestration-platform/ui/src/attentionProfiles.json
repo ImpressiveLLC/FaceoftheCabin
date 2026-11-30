@@ -1,0 +1,284 @@
+{
+  "generatedBy": "scripts/ontology/generate_attention_profiles.py",
+  "source": "docs/ontology/attention-profiles.yaml",
+  "profiles": {
+    "indoor-rh": {
+      "version": 1,
+      "element": "humidity_percent",
+      "feeder": null,
+      "unit": "%",
+      "domain": {
+        "min": 0,
+        "minInclusive": true,
+        "max": 100,
+        "maxInclusive": true
+      },
+      "selected": "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5",
+      "sources": [
+        "epa-rh"
+      ],
+      "note": "Indoor room air only, not outdoor, attic or duct humidity. Normal means only this range.",
+      "bands": [
+        {
+          "state": "watch",
+          "direction": "low",
+          "label": "Dry",
+          "min": 0,
+          "minInclusive": true,
+          "max": 30,
+          "maxInclusive": false
+        },
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "Preferred moisture range",
+          "min": 30,
+          "minInclusive": true,
+          "max": 50,
+          "maxInclusive": true
+        },
+        {
+          "state": "watch",
+          "direction": "high",
+          "label": "Elevated moisture",
+          "min": 50,
+          "minInclusive": false,
+          "max": 60,
+          "maxInclusive": false
+        },
+        {
+          "state": "alert",
+          "direction": "high",
+          "label": "High moisture; investigate",
+          "min": 60,
+          "minInclusive": true,
+          "max": 100,
+          "maxInclusive": true
+        }
+      ]
+    },
+    "ambient-local": {
+      "version": 1,
+      "element": "temperature_celsius",
+      "feeder": null,
+      "unit": "Cel",
+      "domain": null,
+      "selected": "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5",
+      "sources": [
+        "local-ontology"
+      ],
+      "note": "Occupied indoor air. Local preference, not a health or device standard.",
+      "bands": [
+        {
+          "state": "alert",
+          "direction": "low",
+          "label": "Local freeze precaution",
+          "min": null,
+          "minInclusive": false,
+          "max": 3.3,
+          "maxInclusive": false
+        },
+        {
+          "state": "watch",
+          "direction": "low",
+          "label": "Cool",
+          "min": 3.3,
+          "minInclusive": true,
+          "max": 15.5,
+          "maxInclusive": false
+        },
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "Local preferred band",
+          "min": 15.5,
+          "minInclusive": true,
+          "max": 26.6,
+          "maxInclusive": true
+        },
+        {
+          "state": "watch",
+          "direction": "high",
+          "label": "Warm",
+          "min": 26.6,
+          "minInclusive": false,
+          "max": 35,
+          "maxInclusive": true
+        },
+        {
+          "state": "alert",
+          "direction": "high",
+          "label": "Hot; review context",
+          "min": 35,
+          "minInclusive": false,
+          "max": null,
+          "maxInclusive": false
+        }
+      ]
+    },
+    "freeze-precaution": {
+      "version": 1,
+      "element": "temperature_celsius",
+      "feeder": null,
+      "unit": "Cel",
+      "domain": null,
+      "selected": "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5",
+      "sources": [
+        "local-ontology",
+        "redcross"
+      ],
+      "note": "Ambient air, not pipe temperature. Normal is not a guarantee that a pipe is protected.",
+      "bands": [
+        {
+          "state": "alert",
+          "direction": "low",
+          "label": "Local freeze precaution",
+          "min": null,
+          "minInclusive": false,
+          "max": 3.3,
+          "maxInclusive": false
+        },
+        {
+          "state": "watch",
+          "direction": "low",
+          "label": "Below proposed cold-weather precaution",
+          "min": 3.3,
+          "minInclusive": true,
+          "max": 12.777777777777779,
+          "maxInclusive": false
+        },
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "Above proposed lower precaution; not a pipe guarantee",
+          "min": 12.777777777777779,
+          "minInclusive": true,
+          "max": null,
+          "maxInclusive": false
+        }
+      ]
+    },
+    "co2-ventilation": {
+      "version": 1,
+      "element": "carbon_dioxide_concentration",
+      "feeder": null,
+      "unit": "ppm",
+      "domain": {
+        "min": 0,
+        "minInclusive": true,
+        "max": null,
+        "maxInclusive": false
+      },
+      "selected": "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5",
+      "sources": [
+        "mdh-co2",
+        "hse-co2"
+      ],
+      "note": "A ventilation proxy for an occupied room, never a statement that the air is safe.",
+      "bands": [
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "Below screening threshold",
+          "min": 0,
+          "minInclusive": true,
+          "max": 1000,
+          "maxInclusive": false
+        },
+        {
+          "state": "watch",
+          "direction": "high",
+          "label": "Review ventilation trend",
+          "min": 1000,
+          "minInclusive": true,
+          "max": 1500,
+          "maxInclusive": true
+        },
+        {
+          "state": "alert",
+          "direction": "high",
+          "label": "High ventilation concern when persistent",
+          "min": 1500,
+          "minInclusive": false,
+          "max": null,
+          "maxInclusive": false
+        }
+      ]
+    },
+    "battery-local": {
+      "version": 1,
+      "element": "battery_percent",
+      "feeder": null,
+      "unit": "%",
+      "domain": {
+        "min": 0,
+        "minInclusive": true,
+        "max": 100,
+        "maxInclusive": true
+      },
+      "selected": "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5",
+      "sources": [
+        "local-ontology"
+      ],
+      "note": "Local rule, not chemistry-aware and not a remaining-runtime estimate.",
+      "bands": [
+        {
+          "state": "alert",
+          "direction": "low",
+          "label": "Battery below 10%",
+          "min": 0,
+          "minInclusive": true,
+          "max": 10,
+          "maxInclusive": false
+        },
+        {
+          "state": "watch",
+          "direction": "low",
+          "label": "Battery below 20%",
+          "min": 10,
+          "minInclusive": true,
+          "max": 20,
+          "maxInclusive": false
+        },
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "Battery at or above 20%",
+          "min": 20,
+          "minInclusive": true,
+          "max": 100,
+          "maxInclusive": true
+        }
+      ]
+    },
+    "aurora-forecast": {
+      "version": 1,
+      "element": null,
+      "feeder": "Home Assistant aurora integration, option forecast_threshold (default 75)",
+      "unit": "%",
+      "domain": {
+        "min": 0,
+        "minInclusive": true,
+        "max": 100,
+        "maxInclusive": true
+      },
+      "selected": "Meaning-bands proposal section 6 (feeder-configured profile)",
+      "sources": [
+        "home-assistant-aurora"
+      ],
+      "note": "NOAA estimate for the cabin. Alert above 75%.",
+      "bands": [
+        {
+          "state": "alert",
+          "direction": "high",
+          "label": "Above the 75% alert threshold",
+          "min": 75,
+          "minInclusive": false,
+          "max": 100,
+          "maxInclusive": true
+        }
+      ]
+    }
+  },
+  "sourceSha256": "cd70aba3569e609facfd5ae61465ef4cfb1a5a59c388867cf787ffee52d50ae3"
+}
