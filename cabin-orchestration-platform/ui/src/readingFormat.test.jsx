@@ -51,7 +51,7 @@ describe("formatReading (W-174)", () => {
   });
 
   it("leaves a field it does not list as it arrived", () => {
-    expect(formatReading("voc_index", 101.12345)).toBe("101.12345");
+    expect(formatReading("pm1", 101.12345)).toBe("101.12345");
     expect(formatReading("constructor", 1.25)).toBe("1.25");
   });
 
@@ -59,7 +59,7 @@ describe("formatReading (W-174)", () => {
     expect(formatAttribute("humidity", 29.683223724365234)).toBe("30");
     expect(formatAttribute("current_temperature", 9.3899999)).toBe("9.4");
     expect(formatAttribute("temperature", "unavailable")).toBe("unavailable");
-    expect(formatAttribute("current", 0.0450001)).toBe("0.0450001");
+    expect(formatAttribute("current", 0.0450001)).toBe("0.045");
     expect(formatAttribute("serial", 1.23456789)).toBe("1.23456789");
   });
 });
@@ -114,5 +114,31 @@ describe("other views of a reading (W-174)", () => {
     const { container } = render(
       <ThemeProvider><AppContext.Provider value={{ devices }}><FamilyHubPanel /></AppContext.Provider></ThemeProvider>);
     expect(container.querySelector(".fh-temp-val").textContent).toBe("58.3°F · 37%");
+  });
+});
+
+describe("electrical readings in the device detail view (W-176)", () => {
+  afterEach(() => { cleanup(); localStorage.clear(); });
+
+  it("rounds power, energy, current and voltage", () => {
+    expect(formatAttribute("power", 263.2600001)).toBe("263.26");
+    expect(formatAttribute("energy", 83.2394291920596)).toBe("83.239");
+    expect(formatAttribute("current", 0.45000000000000007)).toBe("0.45");
+    expect(formatAttribute("voltage", 120.30000305)).toBe("120.3");
+    expect(formatAttribute("power", 120.0)).toBe("120");
+  });
+
+  it("keeps tiny and negative values, and leaves non-numbers as they arrived", () => {
+    expect(formatAttribute("power", -12.3456)).toBe("-12.35");
+    expect(formatAttribute("power", -0.001)).toBe("-0.001");
+    expect(formatAttribute("energy", 0.0000123)).toBe("0.000012");
+    expect(formatAttribute("current", 0)).toBe("0");
+    for (const value of ["unavailable", "unknown", ""]) expect(formatAttribute("energy", value)).toBe(value);
+  });
+
+  it("keeps the stored value in the tooltip", () => {
+    render(<DmDeviceDetail device={{ ...device("POWER_METER", { energy: 83.2394291920596 }), location: "cabin" }}
+      workflows={[]} onConfigure={() => {}} onLifecycleAction={() => {}} />);
+    expect(screen.getByText("83.239").getAttribute("title")).toBe("83.2394291920596");
   });
 });

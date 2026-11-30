@@ -1,0 +1,30 @@
+{
+  "note": "Synthetic PM2.5 contract: bridge states in, 5-minute history out. The backend test produces history.points from samples; the UI test displays and exports the same points.",
+  "location": "cabin",
+  "entityId": "sensor.synthetic_pm2_5",
+  "deviceId": "ha-cabin-sensor-synthetic-pm2-5",
+  "unit": "μg/m³",
+  "field": "pm2_5",
+  "attributes": { "device_class": "pm25", "unit_of_measurement": "\u03bcg/m\u00b3" },
+  "now": "2026-11-27T21:00:00Z",
+  "samples": [
+    { "time": "2026-11-27T20:34:00Z", "state": "1", "valid": true, "firstSight": true },
+    { "time": "2026-11-27T20:35:00Z", "state": "4", "valid": true },
+    { "time": "2026-11-27T20:36:00Z", "state": "unavailable", "valid": false },
+    { "time": "2026-11-27T20:36:30Z", "state": "-1", "valid": false },
+    { "time": "2026-11-27T20:37:00Z", "state": "NaN", "valid": false },
+    { "time": "2026-11-27T20:38:00Z", "state": "8", "valid": true },
+    { "time": "2026-11-27T20:41:00Z", "state": "2.5", "valid": true }
+  ],
+  "history": {
+    "requestedDays": 1,
+    "effectiveDays": 1,
+    "clamped": false,
+    "bucket": "5m",
+    "timezone": "America/Chicago",
+    "points": [
+      { "day": "2026-11-27T20:35:00Z", "avg": 6.0, "min": 4.0, "max": 8.0, "sampleCount": 2, "partial": false, "maxAt": "2026-11-27T20:38:00Z" },
+      { "day": "2026-11-27T20:40:00Z", "avg": 2.5, "min": 2.5, "max": 2.5, "sampleCount": 1, "partial": false, "maxAt": "2026-11-27T20:41:00Z" }
+    ]
+  }
+}

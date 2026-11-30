@@ -1,3 +1,5 @@
+import { formatReading } from './readingFormat';
+
 // A read-only projection. Source records, enrollment, history and control targets are untouched.
 const fields = ['power', 'energy', 'voltage', 'current'];
 const active = d => d.attributes?.enabled !== false && !d.attributes?.candidate &&
@@ -76,7 +78,7 @@ export function electricalValue(attributes = {}) {
   const quantities = single ? fields.filter(f => attributes.sourceReportedFields.includes(f)) : ['power','energy'];
   const units = {power:'W',energy:'kWh',voltage:'V',current:'A'};
   const metrics = quantities.map(field => finite(attributes[field])
-    ? attributes[field] + ' ' + units[field]
+    ? formatReading(field, attributes[field]) + ' ' + units[field]
     : (field === 'energy' ? 'Energy' : field === 'power' ? 'Power' : field === 'voltage' ? 'Voltage' : 'Current') + ' unavailable');
   // A smart-switch card always shows relay state next to power: unknown is said, never blank.
   if (attributes.mappedSwitchState) metrics.push(attributes.mappedSwitchState);

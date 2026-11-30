@@ -161,7 +161,7 @@ class InputConsistency(unittest.TestCase):
 
     def test_the_real_source_parses_to_the_expected_shape(self):
         constants, fields, _ = gc.parse_device_types(JAVA)
-        self.assertEqual(len(constants), 24)
+        self.assertEqual(len(constants), 27)
         self.assertEqual(constants["WATER_VALVE"], "SAFETY")
         self.assertEqual(fields["CO2_SENSOR"], ["co2"])
         self.assertEqual(fields["POWER_METER"], ["current", "energy", "power", "voltage"])
@@ -307,7 +307,7 @@ class SeedRules(unittest.TestCase):
         for rule in rules:
             by_site.setdefault(rule["site"], []).append(rule["id"])
         self.assertEqual(sorted(by_site), ["home_assistant", "mqtt_bridge", "zigbee2mqtt"])
-        self.assertEqual([len(v) for _, v in sorted(by_site.items())], [16, 6, 17])
+        self.assertEqual([len(v) for _, v in sorted(by_site.items())], [17, 6, 17])
         for site, ids in by_site.items():
             numbers = [int(re.match(r"^[a-z]{2}-([0-9]{2})-", i).group(1)) for i in ids]
             self.assertEqual(numbers, list(range(1, len(ids) + 1)), site)

@@ -9,6 +9,9 @@ export const READING_PRECISION = {
   co2:             { decimals: 0 },
   co:              { decimals: 2 },
   airQualityIndex: { decimals: 1 },
+  pm2_5:           { decimals: 1 },
+  voc_index:       { decimals: 0 },
+  nox_index:       { decimals: 0 },
   psi:             { decimals: 1 },
   power:           { decimals: 2 },
   energy:          { decimals: 3 },
@@ -47,11 +50,12 @@ export function readingText(field, value, unit = "") {
   return text === null ? "—" : `${text}${unit}`;
 }
 
-// The attribute keys a device's detail view rounds. Electrical keys are not among them: they are shown as
-// reported. Any other attribute is not a reading and is shown as it is.
+// The attribute keys a device's detail view rounds. Any other attribute is not a reading and is shown as it is.
 const DETAIL_ATTRIBUTE_FIELDS = {
   temperature: "temperature", current_temperature: "temperature", humidity: "humidity",
-  co2: "co2", co: "co", airQualityIndex: "airQualityIndex", psi: "psi",
+  co2: "co2", co: "co", airQualityIndex: "airQualityIndex", pm2_5: "pm2_5", psi: "psi",
+  voc_index: "voc_index", nox_index: "nox_index",
+  power: "power", energy: "energy", current: "current", voltage: "voltage",
 };
 export function formatAttribute(key, value) {
   const field = Object.hasOwn(DETAIL_ATTRIBUTE_FIELDS, key) ? DETAIL_ATTRIBUTE_FIELDS[key] : null;

@@ -3167,3 +3167,61 @@ since the last backend restart. If Home Assistant cannot be reached, the last re
 the tile, which is why both tiles say freshness is unknown. Still open for a later PR: provider
 timestamps, a freshness policy, closed-vocabulary and Java parity, and first-enrollment defaults in
 the shared preferences.
+
+## PM2.5 sensor tile (SEN66 slice)
+
+A Home Assistant `sensor` entity with `device_class` `pm25` and the unit µg/m³ (written with the Greek
+mu U+03BC or the micro sign U+00B5, or `ug/m3`) is discovered as `PM2_5_SENSOR` and stores the field
+`pm2_5`. Nothing is converted. It is a mass concentration: no air quality index is computed, no
+threshold or alarm applies, and `airQualityIndex` is never written from it. PM1, PM4, PM10 and any
+other unit stay generic entities.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile.
+A device someone already configured keeps the type it was given; change the type there. History starts
+at the first reading stored under `pm2_5`; earlier generic readings are not backfilled. The bridge
+gives no source reading time, so the tile says "freshness unknown". An unavailable, non-numeric or
+negative state shows a dash, not zero.
+
+## Electrical reading digits (W-176)
+
+Power, energy, current and voltage use the shared precision in `ui/src/readingFormat.js` on the
+Monitoring card and in the device detail view: at most 2, 3, 3 and 2 decimals, with trailing zeros
+dropped. A nonzero value that would round to zero keeps two significant digits. The device detail
+tooltip shows the stored value. Stored values, API payloads and rules are unchanged. If a long number
+still appears, find the view that prints the attribute without `formatReading` or `formatAttribute`.
+
+## VOC and NOx index tiles (SEN66 slice)
+
+Two Home Assistant entities are bound by exact site and id in `INDEX_CHANNELS`
+(`HomeAssistantDiscoveryService`): `sensor.box_3_sen66_voc_index` and `sensor.box_3_sen66_nox_index`
+at the cabin. Nothing is classified from a name. They become `VOC_INDEX_SENSOR` and `NOX_INDEX_SENSOR`
+and store `voc_index` and `nox_index`.
+
+Each value is a Sensirion relative index from 1 to 500. It has no unit, is not ppb or ppm, and is not an
+air quality index; `airQualityIndex` is never written from it. No threshold or alarm applies. A value
+outside 1 to 500 (0 is the sensor's "not ready"), an unavailable state, or a unit or device_class on a
+bound entity stores nothing and removes the last value.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile. A
+device someone already configured keeps its type. If a tile is missing after a rename in Home Assistant,
+add the new id to `INDEX_CHANNELS`. The catalog comparison shows these two as different from the rules,
+because the binding is not a rule. History starts at the first stored reading.
+
+## Meaning bands (W-177 P2)
+
+`docs/ontology/attention-profiles.yaml` is the only place a band number is written. It holds the five pilot
+profiles (`indoor-rh`, `ambient-local`, `freeze-precaution`, `co2-ventilation`, `battery-local`) and
+`aurora-forecast`. After an edit, raise that profile's `version`, then run
+`python scripts/ontology/generate_attention_profiles.py` and commit `ui/src/attentionProfiles.json`. The
+generator refuses gaps, overlaps, a boundary that differs from the named `normal_range` in
+`docs/ontology.yaml`, and a temperature profile that narrows the freeze alert below 3.3 C. The catalog gate
+runs its tests. It does not compare a changed band with the previous version: the reviewer checks that.
+
+`bandFor` in `ui/src/bandFor.js` evaluates a stored value before display rounding. No tile calls it yet,
+and it does not raise, clear or change any alert. Normal needs a reading proven current. No profile defines
+a freshness limit, so without a `maxAgeMs` from the caller a value inside the Normal range is
+`unclassified` with reason `freshness_unknown`. VOC and NOx indices have no profile.
+
+`aurora-forecast` copies Home Assistant's default threshold. The core aurora binary sensor is on when the
+forecast is strictly greater than `forecast_threshold` (default 75). If someone sets that option in Home
+Assistant, change the profile too; nothing reads the option automatically.
