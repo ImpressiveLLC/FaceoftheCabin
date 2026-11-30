@@ -2286,6 +2286,32 @@ Offline test: `bash scripts/test_deploy_ui.sh` (stub `docker` and `curl`). The h
 
 ---
 
+### Alert history retention (W-64a): 365 days, warn at 300, the owner deletes
+
+`alert_history` (Postgres) is kept 365 days (Nate, 2026-11-30). Nothing deletes it automatically: not the backend, not a
+timer. `GET /api/system/health` carries `alertHistory` with `status` (`ok`, `warn` from 300 days, or `unavailable`) and
+`oldestRemovableRowAgeDays`; the backend also logs a warning when it reads a row that old. No screen shows it yet.
+
+Each alert's latest raised or resolved row is kept however old, because it says whether that alert is still open; those
+rows are not counted in the age.
+
+Run on the M920q, from the repository checkout. The first form only lists:
+
+```bash
+scripts/host/cabin-alert-history-prune
+```
+
+Check the count, make sure a current database backup exists, then delete (it asks you to type the count). There is no
+undo outside a backup:
+
+```bash
+scripts/host/cabin-alert-history-prune --apply
+```
+
+`--days N` keeps longer (never less than 365). Tests: `bash scripts/host/test_cabin_alert_history_prune.sh`.
+
+---
+
 ## Known Issues & Operational Lessons
 
 *A working incident log — real problems found and fixed, kept here so

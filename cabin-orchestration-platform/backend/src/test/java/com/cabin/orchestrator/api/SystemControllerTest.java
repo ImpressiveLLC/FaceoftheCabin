@@ -48,7 +48,8 @@ class SystemControllerTest {
             @Override public Optional<String> generate(String prompt) { return Optional.empty(); }
         };
         PlatformInfoService platformInfoService = new PlatformInfoService(ha, z2m, ollama, emptyBuildProperties);
-        return new SystemController(monitor, platformInfoService);
+        return new SystemController(monitor, platformInfoService,
+            new com.cabin.orchestrator.alerts.AlertHistoryRetentionService(null));
     }
 
     private static MockHttpServletRequest requestWithRole(HouseholdRole role) {
