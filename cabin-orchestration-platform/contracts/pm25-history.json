@@ -4,6 +4,8 @@
   "entityId": "sensor.synthetic_pm2_5",
   "deviceId": "ha-cabin-sensor-synthetic-pm2-5",
   "unit": "μg/m³",
+  "field": "pm2_5",
+  "attributes": { "device_class": "pm25", "unit_of_measurement": "\u03bcg/m\u00b3" },
   "now": "2026-11-27T21:00:00Z",
   "samples": [
     { "time": "2026-11-27T20:34:00Z", "state": "1", "valid": true, "firstSight": true },

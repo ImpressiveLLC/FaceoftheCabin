@@ -1722,6 +1722,7 @@ function deviceIcon(type) {
     LOCK: Lock, MOTION_SENSOR: Activity, HOME_ASSISTANT_ENTITY: Wifi,
     DISHWASHER: Cpu, WASHING_MACHINE: Cpu, DRYER: Cpu, POWER_METER: Zap,
     DASHBOARD: Home, CO2_SENSOR: Wind, AIR_QUALITY_SENSOR: Wind, CO_SENSOR: Wind, PM2_5_SENSOR: Wind,
+    VOC_INDEX_SENSOR: Wind, NOX_INDEX_SENSOR: Wind,
   };
   return map[type] || Circle;
 }
@@ -3687,6 +3688,7 @@ export const WORKFLOW_BY_TYPE = {
   MOTION_SENSOR: "Alerting", CONTACT_SENSOR: "Alerting", CAMERA: "Alerting",
   THERMOSTAT: "HVAC", TEMPERATURE_SENSOR: "HVAC", HUMIDITY_SENSOR: "HVAC",
   CO2_SENSOR: "HVAC", AIR_QUALITY_SENSOR: "HVAC", CO_SENSOR: "HVAC", PM2_5_SENSOR: "HVAC",
+  VOC_INDEX_SENSOR: "HVAC", NOX_INDEX_SENSOR: "HVAC",
   LOCK: "Automations", HOME_ASSISTANT_ENTITY: "Automations", GOOGLE_HOME_DEVICE: "Automations",
 };
 
@@ -5947,6 +5949,15 @@ export function kpiTileFor(device, tempUnit, reportingRelationships = {}, { sign
       return { icon: Wind, label: curatedLabel("pm2_5") || device.name, deviceId: device.deviceId,
         value: readingText("pm2_5", device.attributes?.pm2_5, " µg/m³"), state: device.state,
         footnote: "PM2.5, freshness unknown" };
+    // Sensirion relative indexes: no unit, never a concentration or an air quality index.
+    case "VOC_INDEX_SENSOR":
+      return { icon: Wind, label: curatedLabel("voc_index") || device.name, deviceId: device.deviceId,
+        value: readingText("voc_index", device.attributes?.voc_index), state: device.state,
+        footnote: "VOC index (relative), freshness unknown" };
+    case "NOX_INDEX_SENSOR":
+      return { icon: Wind, label: curatedLabel("nox_index") || device.name, deviceId: device.deviceId,
+        value: readingText("nox_index", device.attributes?.nox_index), state: device.state,
+        footnote: "NOx index (relative), freshness unknown" };
     case "SMOKE_ALARM":
     case "CO_ALARM":
       return { icon: ShieldAlert, label: device.name || "Smoke/CO Alarm", deviceId: device.deviceId,
@@ -6101,6 +6112,8 @@ const SENSOR_FIELD_OPTIONS = [
   { value: "co2", label: "CO₂" },
   { value: "airQualityIndex", label: "Air Quality Index" },
   { value: "pm2_5", label: "PM2.5" },
+  { value: "voc_index", label: "VOC index" },
+  { value: "nox_index", label: "NOx index" },
   { value: "co", label: "CO" },
   { value: "power", label: "Power" },
   { value: "energy", label: "Energy" },
@@ -6109,6 +6122,7 @@ const SENSOR_FIELD_OPTIONS = [
 ];
 const SENSOR_FIELD_UNITS = {
   temperature: "°", humidity: "%", co2: " ppm", co: " ppm", airQualityIndex: "", pm2_5: " µg/m³",
+  voc_index: "", nox_index: "",
   power: " W", energy: " kWh", current: " A", voltage: " V",
 };
 // "airQualityIndex" holds two different quantities: a volatile organic compound concentration (HA
@@ -6243,6 +6257,7 @@ const SENSOR_HISTORY_KNOWN_FIELDS = new Set(SENSOR_FIELD_OPTIONS.map(o => o.valu
 const TOPIC_BY_FIELD = {
   temperature: "comfort_air", humidity: "comfort_air", co: "comfort_air",
   co2: "comfort_air", airQualityIndex: "comfort_air", pm2_5: "comfort_air",
+  voc_index: "comfort_air", nox_index: "comfort_air",
   power: "energy", energy: "energy",
 };
 const DEVICE_TYPE_GATED_FIELDS = new Set(["voltage", "current"]);

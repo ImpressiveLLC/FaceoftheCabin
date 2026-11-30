@@ -51,7 +51,7 @@ describe("formatReading (W-174)", () => {
   });
 
   it("leaves a field it does not list as it arrived", () => {
-    expect(formatReading("voc_index", 101.12345)).toBe("101.12345");
+    expect(formatReading("pm1", 101.12345)).toBe("101.12345");
     expect(formatReading("constructor", 1.25)).toBe("1.25");
   });
 

@@ -42,6 +42,13 @@ public class HomeAssistantDiscoveryService {
     private static final Set<String> PM2_5_UNITS =
         Set.of("\u03bcg/m\u00b3", "\u00b5g/m\u00b3", "ug/m3");
 
+    // SEN66 relative gas indexes (#244 7251776937 item 3), bound by exact "location|entity_id". These
+    // entities carry no device_class, and a name is never used to classify one. Renaming one in Home
+    // Assistant removes the binding until this list names the new id.
+    private static final Map<String, DeviceType> INDEX_CHANNELS = Map.of(
+        "cabin|sensor.box_3_sen66_voc_index", DeviceType.VOC_INDEX_SENSOR,
+        "cabin|sensor.box_3_sen66_nox_index", DeviceType.NOX_INDEX_SENSOR);
+
     // C2 aurora (W-167): the binary entities whose on/off state is exposed as "value", keyed
     // "location|entity_id". Device reads need no sign-in, so this is an explicit list of public
     // provider data. Door, motion and occupancy sensors must never be added by a domain-wide rule.
@@ -119,7 +126,7 @@ public class HomeAssistantDiscoveryService {
             String generatedId = "ha-" + location + "-" + entity.entityId().replace('.', '-').replace('_', '-');
             String id = registry.descriptorByConnection("ha_rest", entity.entityId(), location)
                 .map(DeviceDescriptor::deviceId).orElse(generatedId);
-            DeviceType type = inferType(domain, entity.attributes());
+            DeviceType inferred = inferType(domain, entity.attributes());
             if (catalogService != null) {
                 // S3b: the catalog's rules on the identical input; only a hash of the read fields is kept.
                 Map<String, Object> read = new java.util.LinkedHashMap<>();
@@ -128,8 +135,10 @@ public class HomeAssistantDiscoveryService {
                     if (entity.attributes() != null && entity.attributes().containsKey(key)) read.put(key, entity.attributes().get(key));
                 }
                 catalogService.observe(id, com.cabin.orchestrator.ontology.CatalogRuleEvaluator.SiteInput
-                    .homeAssistant(domain, entity.attributes()), type, read);
+                    .homeAssistant(domain, entity.attributes()), inferred, read);
             }
+            // An explicit channel binding wins over the rules; the comparison above stays rules against rules.
+            DeviceType type = boundType(location, entity, inferred);
             Set<DeviceCapability> capabilities = inferCapabilities(domain, type);
             String name = String.valueOf(entity.attributes().getOrDefault("friendly_name", entity.entityId()));
             DeviceDescriptor descriptor = new DeviceDescriptor(id, name, type, capabilities,
@@ -179,6 +188,9 @@ public class HomeAssistantDiscoveryService {
                 if (type == DeviceType.PM2_5_SENSOR) {
                     Double concentration = concentrationOrNull(entity.state());
                     if (concentration != null) attrs.put(semanticField, concentration);
+                } else if (type == DeviceType.VOC_INDEX_SENSOR || type == DeviceType.NOX_INDEX_SENSOR) {
+                    Double index = indexOrNull(entity.state());
+                    if (index != null) attrs.put(semanticField, index);
                 } else if (semanticField != null) {
                     try {
                         double reading = Double.parseDouble(entity.state());
@@ -230,8 +242,10 @@ public class HomeAssistantDiscoveryService {
             Map<String, Object> merged = new LinkedHashMap<>(current.attributes());
             merged.putAll(attrs);
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), merged);
-            // An unavailable reading or a changed unit or class must not leave the last PM2.5 value shown.
-            if (!attrs.containsKey("pm2_5")) merged.remove("pm2_5");
+            // An unavailable reading or a changed unit or class must not leave the last value shown.
+            for (String field : List.of("pm2_5", "voc_index", "nox_index")) {
+                if (!attrs.containsKey(field)) merged.remove(field);
+            }
             // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
             exposeBinaryValue(location, entity, merged);
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
@@ -576,8 +590,32 @@ public class HomeAssistantDiscoveryService {
             case AIR_QUALITY_SENSOR -> "airQualityIndex";
             case CO_SENSOR -> "co";
             case PM2_5_SENSOR -> "pm2_5";
+            case VOC_INDEX_SENSOR -> "voc_index";
+            case NOX_INDEX_SENSOR -> "nox_index";
             default -> null;
         };
+    }
+
+    /**
+     * A bound index channel is its index type only while it reports no unit and no device_class. Otherwise
+     * it is a generic entity, so a changed channel is never read as a concentration or an air quality index.
+     */
+    private static DeviceType boundType(String location, HomeAssistantAdapter.DiscoveredEntity entity,
+            DeviceType inferred) {
+        DeviceType bound = INDEX_CHANNELS.get(location + "|" + entity.entityId());
+        if (bound == null) return inferred;
+        for (String key : List.of("unit_of_measurement", "device_class")) {
+            if (!String.valueOf(entity.attributes().getOrDefault(key, "")).isBlank()) {
+                return DeviceType.HOME_ASSISTANT_ENTITY;
+            }
+        }
+        return bound;
+    }
+
+    /** A Sensirion gas index from 1 to 500, or null: 0 is the sensor's "not ready", not a reading. */
+    private static Double indexOrNull(String state) {
+        Double value = concentrationOrNull(state);
+        return value != null && value >= 1 && value <= 500 ? value : null;
     }
 
     /** A finite concentration of zero or more, or null: "unavailable", "NaN" and negatives are not readings. */
