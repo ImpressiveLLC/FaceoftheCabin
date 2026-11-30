@@ -1,6 +1,6 @@
 # Ontology reviewer panel, pilot batch (W-177), 2026-11-30
 
-Process: [proposal section 5](../../proposals/2026-11-29-reading-precision-and-meaning-bands.md). Candidates: `candidates.md` (candidate 1 of each profile is the framework 10.5 profile; the rest were researched on 2026-11-30). Five independent fresh-context reviewers (safety, building science, HVAC and commercial, observer clarity, evidence quality) each saw only `candidates.md` and ranked every candidate. Ballots: `ballots/`. Count: instant-runoff, ties to the safety lens (`tally.py`, output `tally.json`). One truncated ballot (safety, CO2, omitted candidate 4) was completed by appending the missing candidate last.
+Process: [proposal section 5](../../proposals/2026-11-29-reading-precision-and-meaning-bands.md). Candidates: `candidates.md` (candidate 1 of each profile is the framework 10.5 profile; the rest were researched on 2026-11-30). Five independent fresh-context model reviewers, each a role persona and not a human expert, so 5 of 5 is agreement among model reviews of researched candidates, not expert consensus (safety, building science, HVAC and commercial, observer clarity, evidence quality) each saw only `candidates.md` and ranked every candidate. Ballots: `ballots/`. Count: instant-runoff, ties to the safety lens (`tally.py`, output `tally.json`). One truncated ballot (safety, CO2, omitted candidate 4) was completed by appending the missing candidate last.
 
 ## Result
 
