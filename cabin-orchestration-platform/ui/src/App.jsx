@@ -7363,10 +7363,11 @@ export function LiveEventLog({ locCfg, active, cabinSession, accessToken }) {
 // decides where a dropped tile's place is kept.
 const screenOrderKey = location => `order.monitoring.screen.${location}`;
 
-// Where a dropped tile's new place is kept, and the order the section shows (W-167, #656 7293493406):
-// saved for everyone when the saved view has loaded and this session may write; otherwise on this screen
-// only. Active alarms stay first and cannot be moved.
-function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, onReorder }) {
+// Where a dropped tile's new place is kept, and the order the section shows (W-167, #656 7293493406 and
+// 7294263398): tiles move only while Reorder is on. A drop is saved for everyone when the saved view has
+// loaded and this session may write; otherwise it stays on this screen. A failed save turns Reorder off.
+// Active alarms stay first and cannot be moved.
+function useTileOrder({ on, onSaveError, locCfg, entries, allEntries, pinned, preferences, auth, onReorder }) {
   const shared = preferences?.data;
   const forEveryone = !!shared && !monitoringWriteReason(auth);
   const [screen, setScreen] = useState(() => readStoredJson(screenOrderKey(locCfg.id), []));
@@ -7374,7 +7375,8 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
   const [outcome, setOutcome] = useState(null);
   useEffect(() => { setScreen(readStoredJson(screenOrderKey(locCfg.id), [])); setPending(null); setOutcome(null); },
     [locCfg.id]);
-  useEffect(() => { setOutcome(null); }, [forEveryone]);
+  // Pressing Reorder starts clean. Turning it off keeps only a failed save on screen.
+  useEffect(() => { setOutcome(last => (!on && last?.failed ? last : null)); }, [on]);
 
   const idOf = entry => entry.tile.deviceId;
   const screenOnly = !!shared && !forEveryone && Array.isArray(screen) && screen.length > 0;
@@ -7392,14 +7394,14 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
         setScreen(ids);
         try { localStorage.setItem(screenOrderKey(locCfg.id), JSON.stringify(ids)); } catch { /* kept for this visit */ }
       } else onReorder(byId.get(fromId).globalIdx, byId.get(toId).globalIdx);
-      setOutcome("Only on this screen.");
+      setOutcome({ text: "Only on this screen." });
       return;
     }
     const base = monitoringBaseCards(allEntries.filter(e => e.d.location === locCfg.id), shared);
     const alarms = new Set(allEntries.filter(e => isMonitoringAlarm(e.tile)).map(idOf));
     const movableIds = base.filter(card => card.included && !alarms.has(card.deviceId)).map(card => card.deviceId);
     setPending(ids);
-    setOutcome("Saving…");
+    setOutcome({ text: "Saving…" });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
@@ -7407,10 +7409,11 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
       const saved = await writeMonitoringPreferences({ apiBase: locCfg.apiBase, location: locCfg.id, auth,
         preferences, cards, signal: controller.signal });
       preferences.accept(saved);
-      setOutcome("Saved for everyone.");
+      setOutcome({ text: "Saved for everyone." });
     } catch (error) {
-      setOutcome(error.name === "AbortError" ? "Save could not be confirmed. Refresh the view before retrying."
-        : error.message);
+      setOutcome({ failed: true, text: error.name === "AbortError"
+        ? "Save could not be confirmed. Refresh the view before retrying." : error.message });
+      onSaveError?.();
     } finally {
       clearTimeout(timeout);
       setPending(null);
@@ -7418,6 +7421,7 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
   }
 
   const drag = useTileDrag({
+    enabled: on,
     canDrag: id => !pending && movable(id),
     canDropOn: movable,
     onDrop: drop,
@@ -7426,8 +7430,9 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
   return {
     entries: shown,
     drag,
-    message: outcome || `Drag a tile to reorder (press and hold on a touch screen). ${where}`,
-    canReset: screenOnly,
+    message: on ? `Reordering, drag tiles (press and hold on a touch screen). ${outcome?.text || where}`
+      : outcome?.text,
+    canReset: on && screenOnly,
     reset: () => {
       setScreen([]); setOutcome(null);
       try { localStorage.removeItem(screenOrderKey(locCfg.id)); } catch { /* nothing stored */ }
@@ -7436,7 +7441,7 @@ function useTileOrder({ locCfg, entries, allEntries, pinned, preferences, auth, 
 }
 
 function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReorder, auth,
-    sharedPreferencesEnabled = false, projectedDevices, sourceCues }) {
+    reorderMode = false, onReorderEnd, sharedPreferencesEnabled = false, projectedDevices, sourceCues }) {
   const preferences = useMonitoringPreferences(sharedPreferencesEnabled, locCfg.id, locCfg.apiBase,
     auth?.authedFetch || trustedApiFetch);
   const shared = preferences?.data;
@@ -7488,8 +7493,8 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     entry => entry.tile.deviceId, entry => isMonitoringAlarm(entry.tile)) : kpiEntries;
   const entryPinned = entry => shared ? isMonitoringAlarm(entry.tile)
     : pinnedCount != null && entry.globalIdx < pinnedCount;
-  const order = useTileOrder({ locCfg, entries: visibleEntries, allEntries: kpiEntries, pinned: entryPinned,
-    preferences, auth, onReorder });
+  const order = useTileOrder({ on: reorderMode, onSaveError: onReorderEnd, locCfg, entries: visibleEntries,
+    allEntries: kpiEntries, pinned: entryPinned, preferences, auth, onReorder });
 
   return (
     <div className="location-section">
@@ -7503,13 +7508,13 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
       {sharedPreferencesEnabled && <MonitoringPreferenceEditor
         entries={kpiEntries.filter(entry => entry.d.location === locCfg.id)}
         location={locCfg.id} apiBase={locCfg.apiBase} auth={auth} preferences={preferences} />}
-      {order.entries.length > 1 && (
+      {order.message && (
         <p className="config-hint kpi-order-hint" role="status">
           {order.message}{" "}
           {order.canReset && <button type="button" className="active-condition-link" onClick={order.reset}>Use everyone’s order</button>}
         </p>
       )}
-      <div className="kpi-grid" ref={order.drag.gridRef}>
+      <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={order.drag.gridRef}>
         {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
         <ExpandableList items={order.entries} keyOf={e => e.tile.deviceId} noun="tiles"
           isPinned={entryPinned}
@@ -7520,8 +7525,8 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
               drag={order.drag.tileProps(tile.deviceId)}
+              reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
-              dragActive={order.drag.draggingId !== null}
             />
           );
         }} />
@@ -7696,8 +7701,14 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
   const { devices, activeLocation, activeProfile } = useApp();
   const [view, setView]               = useState("see");
   const [selected, setSelected]       = useState(null);
+  // Reorder belongs to the location tab it was pressed on. Another tab, another view, leaving the panel or a
+  // failed save turns it off.
+  const [reorderAt, setReorderAt]     = useState(null);
+  if (reorderAt !== null && reorderAt !== activeLocation) setReorderAt(null);
+  const reorderMode = reorderAt === activeLocation;
+  const endReorder = useCallback(() => setReorderAt(null), []);
 
-  const handleViewChange = (v) => { setView(v); setSelected(null); };
+  const handleViewChange = (v) => { setView(v); setSelected(null); endReorder(); };
 
   return (
     <div data-panel="monitoring" className="panel-content">
@@ -7705,6 +7716,12 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
       <div className="panel-header-bar">
         <h2>Monitoring</h2>
         <div className="header-actions">
+          {view === "see" && (
+            <button type="button" className={`btn-ghost ${reorderMode ? "btn-ghost-active" : ""}`}
+              onClick={() => setReorderAt(reorderMode ? null : activeLocation)}>
+              <GripVertical size={14}/> {reorderMode ? "Done" : "Reorder"}
+            </button>
+          )}
           <OnTheWayButton auth={auth} devices={devices} />
           <span className={`ws-indicator ${active ? "ws-live" : "ws-off"}`}>
             {active ? <><Wifi size={12}/> Live</> : <><WifiOff size={12}/> Docked</>}
@@ -7728,7 +7745,8 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
         </span>
       </div>
 
-      {view === "see"    && <MnSeeView devices={devices} activeLocation={activeLocation} active={active} auth={auth} />}
+      {view === "see"    && <MnSeeView devices={devices} activeLocation={activeLocation} active={active} auth={auth}
+        reorderMode={reorderMode} onReorderEnd={endReorder} />}
       {view === "change" && <MnChangeView devices={devices} selected={selected} onSelect={setSelected} auth={auth} />}
       {view === "add"    && <MnChangeView devices={devices} selected={selected} onSelect={setSelected} auth={auth} />}
       {view === "remove" && <MnRemoveView auth={auth} />}
@@ -7740,9 +7758,9 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
 // (LocationMonitoringSection/KpiTile) instead of a separate vertical
 // list -- the list rendered a different layout than what you actually
 // see day to day, so dragging in it couldn't show you real left-right
-// grid position. This view always renders the same location-split grid, and
-// its tiles can be dragged at any time (monitoringDrag.js); there is no mode.
-export function MnSeeView({ devices, activeLocation, active, auth,
+// grid position. This view always renders the same location-split grid;
+// reorderMode (the Reorder button) decides whether its tiles can be dragged.
+export function MnSeeView({ devices, activeLocation, active, auth, reorderMode = false, onReorderEnd,
     sharedPreferencesEnabled = import.meta.env.VITE_MONITORING_PREFERENCES === "true" }) { // default-off C1 read-through
   // Use source records before card projection/visibility can remove the timestamp sibling.
   // The clock is read on every render; the interval only forces a re-render each minute so the age cannot freeze.
@@ -7772,6 +7790,7 @@ export function MnSeeView({ devices, activeLocation, active, auth,
       {locs.map(loc => (
         <LocationMonitoringSection key={loc.id} locCfg={loc} devices={ordered} active={active}
           pinnedCount={pinnedCount} onReorder={reorder}
+          reorderMode={reorderMode} onReorderEnd={onReorderEnd}
           auth={auth} sharedPreferencesEnabled={sharedPreferencesEnabled} projectedDevices={locDevices}
           sourceCues={sourceCues}
         />
@@ -7963,8 +7982,8 @@ function severityClass(override) {
   return { OK: "state-ok", WARN: "state-warn", ALERT: "state-alarm" }[override] || null;
 }
 
-// `drag` (monitoringDrag.js) lets a tile be dragged directly in the real grid
-// with a mouse, finger or pen. A press without a drag still opens the device.
+// Outside reorder mode a tile behaves like any content: its text can be selected and copied, and a click
+// opens the device. In reorder mode `drag` (monitoringDrag.js) moves it with a mouse, finger or pen.
 // Readings stay at the large size; wording such as "unavailable" or "State unknown" uses the card's smallest text size.
 function KpiValue({ value }) {
   const segments = valueSegments(value);
@@ -7980,12 +7999,18 @@ function KpiValue({ value }) {
   );
 }
 
-function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, isPinned, drag, dragActive,
+function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
     sourceCue, footnote, bandCue }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
-  const canOpen = deviceId && setActivePanel && setPendingDeviceFocus;
+  const canOpen = !reorderMode && deviceId && setActivePanel && setPendingDeviceFocus;
+  // Releasing the mouse after selecting text on a tile also sends a click; that one must not leave the page.
+  const openUnlessSelecting = event => {
+    const selection = window.getSelection?.();
+    if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+    openDevice();
+  };
   const openDevice = () => {
     if (!canOpen) return;
     setPendingDeviceFocus(monitoringDeviceTarget(deviceId, devices));
@@ -8001,7 +8026,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, i
 
   return (
     <div
-      className={`kpi-tile kpi-${stCls} ${outdoor ? "kpi-outdoor" : ""} ${isPinned ? "" : "kpi-movable"} ${drag?.dragging ? "kpi-dragging" : ""} ${drag?.isOver ? "drag-over-card" : ""}`}
+      className={`kpi-tile kpi-${stCls} ${outdoor ? "kpi-outdoor" : ""} ${reorderMode ? "reorder-card" : ""} ${reorderMode && !isPinned ? "kpi-movable" : ""} ${drag?.dragging ? "kpi-dragging" : ""} ${drag?.isOver ? "drag-over-card" : ""}`}
       data-tile-id={drag?.tileId}
       onPointerDown={drag?.onPointerDown}
       onClickCapture={drag?.onClickCapture}
@@ -8009,13 +8034,15 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, i
       role={canOpen ? "button" : undefined}
       tabIndex={canOpen ? 0 : undefined}
       aria-label={canOpen ? `Open ${effectiveLabel} in Devices` : undefined}
-      onClick={canOpen ? openDevice : undefined}
+      onClick={canOpen ? openUnlessSelecting : undefined}
       onKeyDown={canOpen ? event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDevice(); }
       } : undefined}
-      onDragStart={e => e.preventDefault()}
+      onDragStart={reorderMode ? e => e.preventDefault() : undefined}
     >
-      {dragActive && isPinned && <Lock size={13} className="auto-pin-icon" title="Auto-pinned: alarm active"/>}
+      {reorderMode && (isPinned
+        ? <Lock size={13} className="auto-pin-icon" title="Auto-pinned: alarm active"/>
+        : <GripVertical size={13} className="drag-handle"/>)}
       <Icon size={22} />
       <div className="kpi-label">
         {effectiveLabel}

@@ -112,7 +112,7 @@ In **Reorder mode**, device rows become draggable (HTML5 DnD) with grip handles;
 
 Same four-view structure. **See** renders KPI tiles in a CSS auto-fill grid with live MQTT WebSocket feed and embedded Grafana iframe; tiles apply the active profile's display config. **Change/Add** surfaces a `DisplayConfigForm` per device — custom name, severity override dropdown, and a state-label key→value editor. **Remove** lists all configs for the active profile with one-click delete.
 
-Tiles are dragged directly in the grid at any time, with a mouse, finger or pen (`monitoringDrag.js`). With saved Monitoring preferences on, a drop by a signed-in account that can write saves the order for everyone; otherwise it stays in this browser (`order.monitoring.screen.{location}`, or `order.monitoring.{location}` when preferences are off or unavailable). ALARM/CRITICAL tiles stay first. The **Monitoring visibility and order** editor offers the same ordering with buttons.
+In **Reorder mode** (the header button; off by default, and turned off by Done, another view or location tab, leaving the panel or a failed save) tiles are dragged directly in the grid with a mouse, finger or pen (`monitoringDrag.js`). With saved Monitoring preferences on, a drop by a signed-in account that can write saves the order for everyone; otherwise it stays in this browser (`order.monitoring.screen.{location}`, or `order.monitoring.{location}` when preferences are off or unavailable). ALARM/CRITICAL tiles stay first. The **Monitoring visibility and order** editor offers the same ordering with buttons.
 
 ### Nav Rail Alert System
 

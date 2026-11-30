@@ -1,7 +1,8 @@
 import React from "react";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { render, fireEvent, within, waitFor, cleanup, act } from "@testing-library/react";
-import { AppContext, MnSeeView } from "./App.jsx";
+import { AppContext, MnSeeView, MonitoringPanel } from "./App.jsx";
+import { ThemeProvider } from "./ThemeProvider.jsx";
 import { HOLD_MS, moveId, orderByIds } from "./monitoringDrag";
 
 const temp = (deviceId, state = "ONLINE", location = "cabin") => ({ deviceId, name: deviceId,
@@ -45,10 +46,11 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function grid({ devices = [temp("a"), temp("b"), temp("c")], auth, shared = true, context = {} } = {}) {
+function grid({ devices = [temp("a"), temp("b"), temp("c")], auth, shared = true, context = {},
+    reorderMode = true, onReorderEnd } = {}) {
   return render(<AppContext.Provider value={{ displayConfigs: {}, ...context }}>
     <MnSeeView devices={devices} activeLocation="cabin" active={false} auth={auth}
-      sharedPreferencesEnabled={shared} />
+      sharedPreferencesEnabled={shared} reorderMode={reorderMode} onReorderEnd={onReorderEnd} />
   </AppContext.Provider>);
 }
 const order = view => [...view.container.querySelectorAll(".kpi-tile")].map(t => t.getAttribute("data-tile-id"));
@@ -83,7 +85,7 @@ describe("dropping a tile", () => {
 
     drag(view, "c", "a");
 
-    await within(view.container).findByText("Saved for everyone.");
+    await within(view.container).findByText(/Saved for everyone\./);
     expect(patches).toEqual([{ expectedRevision: 1, cards: [card("c"), card("a"), card("b")] }]);
     expect(server.mock.calls.find(([, options]) => options?.method === "PATCH")[0])
       .toMatch(/\/api\/devices\/monitoring-preferences\?location=cabin$/);
@@ -98,7 +100,7 @@ describe("dropping a tile", () => {
     drag(view, "c", "a");
 
     expect(order(view)).toEqual(["c", "a", "b"]);
-    expect(within(view.container).getByText("Only on this screen.")).toBeTruthy();
+    expect(within(view.container).getByText(/Only on this screen\./)).toBeTruthy();
     expect(patches).toEqual([]);
     expect(JSON.parse(localStorage.getItem("order.monitoring.screen.cabin"))).toEqual(["c", "a", "b"]);
 
@@ -123,7 +125,7 @@ describe("dropping a tile", () => {
     drag(view, "c", "a");
 
     expect(order(view)).toEqual(["c", "a", "b"]);
-    expect(within(view.container).getByText("Only on this screen.")).toBeTruthy();
+    expect(within(view.container).getByText(/Only on this screen\./)).toBeTruthy();
     expect(JSON.parse(localStorage.getItem("order.monitoring.cabin"))).toEqual(["c", "a", "b"]);
     expect(patches).toEqual([]);
   });
@@ -152,7 +154,7 @@ describe("dropping a tile", () => {
     expect(order(view)).toEqual(["b", "a", "c"]);
 
     drag(view, "c", "a");
-    await within(view.container).findByText("Saved for everyone.");
+    await within(view.container).findByText(/Saved for everyone\./);
     // The alarm keeps its saved position; it is only shown first while it is active.
     expect(patches[0].cards).toEqual([card("c"), card("b"), card("a")]);
     expect(order(view)).toEqual(["b", "c", "a"]);
@@ -210,26 +212,129 @@ describe("touch and pen", () => {
   });
 });
 
-describe("click and drag on the same tile", () => {
-  it("opens the device on a click, and not on the click that ends a drag", () => {
-    const open = vi.fn(), focus = vi.fn();
-    const view = grid({ shared: false, context: { setActivePanel: open, setPendingDeviceFocus: focus } });
-
-    fireEvent(tile(view, "c"), pointer("pointerdown"));
-    fireEvent(window, pointer("pointermove", { x: 2 }));
-    fireEvent(window, pointer("pointerup", { x: 2 }));
-    fireEvent.click(tile(view, "c"));
-    expect(focus).toHaveBeenCalledTimes(1);
+describe("Reorder off", () => {
+  it.each([["signed in", true], ["signed out", false]])("leaves tiles alone, %s", async (_name, signed) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const view = grid({ reorderMode: false, auth: signed ? signedIn() : { signedIn: false, authedFetch: server } });
+    await loaded(view);
 
     drag(view, "c", "a");
-    fireEvent.click(tile(view, "c"));
-    expect(focus).toHaveBeenCalledTimes(1);
+    fireEvent(tile(view, "c"), pointer("pointerdown", { pointerType: "touch" }));
+    act(() => { vi.advanceTimersByTime(HOLD_MS * 2); });
+    const scroll = new Event("touchmove", { bubbles: true, cancelable: true });
+    fireEvent(tile(view, "c"), scroll);
+    const menu = new Event("contextmenu", { bubbles: true, cancelable: true });
+    fireEvent(tile(view, "c"), menu);
+    fireEvent(window, pointer("pointerup", { pointerType: "touch" }));
+
+    expect(scroll.defaultPrevented).toBe(false);
+    expect(menu.defaultPrevented).toBe(false);
+    expect(order(view)).toEqual(["a", "b", "c"]);
+    expect(patches).toEqual([]);
+    expect(view.container.querySelector(".kpi-movable, .kpi-dragging, .reorder-card, [draggable]")).toBeNull();
+    expect(view.container.querySelector(".kpi-order-hint")).toBeNull();
   });
 
-  it("has no reorder mode and no internal wording", async () => {
-    const view = grid({ auth: signedIn() });
-    await within(view.container).findByText(/Changes are saved for everyone/);
+  it("opens the device on a click, but not on the click that ends a text selection", () => {
+    const focus = vi.fn();
+    const view = grid({ reorderMode: false, shared: false,
+      context: { setActivePanel: vi.fn(), setPendingDeviceFocus: focus } });
+    fireEvent.click(tile(view, "c"));
+    expect(focus).toHaveBeenCalledTimes(1);
+
+    window.getSelection().selectAllChildren(tile(view, "c").querySelector(".kpi-label"));
+    expect(window.getSelection().toString()).toContain("c");
+    fireEvent.click(tile(view, "c"));
+    expect(focus).toHaveBeenCalledTimes(1);
+
+    window.getSelection().removeAllRanges();
+    fireEvent.click(tile(view, "c"));
+    expect(focus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Reorder on", () => {
+  it("does not open a device and says what a drop will change", async () => {
+    const focus = vi.fn();
+    const view = grid({ auth: signedIn(), context: { setActivePanel: vi.fn(), setPendingDeviceFocus: focus } });
+    await within(view.container).findByText(/Reordering, drag tiles.*Changes are saved for everyone/);
+    fireEvent.click(tile(view, "c"));
+    expect(focus).not.toHaveBeenCalled();
     expect(view.container.textContent).not.toMatch(/shared mode|Tile drag is off|\bC1\b|base order/i);
-    expect(within(view.container).queryByRole("button", { name: "Reorder" })).toBeNull();
+  });
+});
+
+describe("the Reorder button", () => {
+  function panel({ auth = signedIn(), location = "cabin" } = {}) {
+    const element = (activeLocation) => <ThemeProvider><AppContext.Provider value={{ displayConfigs: {},
+      devices: [temp("a"), temp("b"), temp("c")], activeLocation, activeProfile: "AT_CABIN",
+      alertAcknowledgments: [], activeAlerts: [], activeAlertLocations: [], automationAlerts: [] }}>
+      <MonitoringPanel active={true} auth={auth} />
+    </AppContext.Provider></ThemeProvider>;
+    const view = render(element(location));
+    return { ...view, move: next => view.rerender(element(next)) };
+  }
+  const button = (view, name) => within(view.container).queryByRole("button", { name });
+  const press = (view, name) => fireEvent.click(button(view, name));
+  const reordering = view => view.container.querySelector(".kpi-movable") !== null;
+
+  it.each([["signed in", true], ["signed out", false]])("starts off, turns on, and Done turns it off, %s",
+    (_name, signed) => {
+      const view = panel({ auth: signed ? signedIn() : { signedIn: false, authedFetch: server } });
+      expect(reordering(view)).toBe(false);
+      press(view, "Reorder");
+      expect(reordering(view)).toBe(true);
+      expect(within(view.container).getByText(/Reordering, drag tiles/)).toBeTruthy();
+      press(view, "Done");
+      expect(reordering(view)).toBe(false);
+      expect(within(view.container).queryByText(/Reordering, drag tiles/)).toBeNull();
+    });
+
+  it("turns off on another view and stays off on return", () => {
+    const view = panel();
+    press(view, "Reorder");
+    press(view, "Change");
+    expect(button(view, "Reorder")).toBeNull();
+    press(view, "See");
+    expect(button(view, "Reorder")).not.toBeNull();
+    expect(reordering(view)).toBe(false);
+  });
+
+  it("turns off on another location tab and stays off on return", () => {
+    const view = panel();
+    press(view, "Reorder");
+    view.move("home");
+    expect(button(view, "Reorder")).not.toBeNull();
+    view.move("cabin");
+    expect(button(view, "Done")).toBeNull();
+    expect(reordering(view)).toBe(false);
+  });
+
+  it("is off again after leaving the panel", () => {
+    const first = panel();
+    press(first, "Reorder");
+    first.unmount();
+    expect(reordering(panel())).toBe(false);
+  });
+});
+
+describe("a failed save", () => {
+  it("turns Reorder off and keeps the reason on screen after the view reloads", async () => {
+    patchStatus = 409;
+    const end = vi.fn();
+    const view = grid({ auth: signedIn(), onReorderEnd: end });
+    await within(view.container).findByText(/Changes are saved for everyone/);
+    await loaded(view);
+
+    drag(view, "c", "a");
+    await waitFor(() => expect(end).toHaveBeenCalledTimes(1));
+    view.rerender(<AppContext.Provider value={{ displayConfigs: {} }}>
+      <MnSeeView devices={[temp("a"), temp("b"), temp("c")]} activeLocation="cabin" active={false}
+        auth={signedIn()} sharedPreferencesEnabled reorderMode={false} onReorderEnd={end} />
+    </AppContext.Provider>);
+    await loaded(view);
+
+    expect(within(view.container).getByText(/Preferences changed elsewhere/)).toBeTruthy();
+    expect(view.container.querySelector(".kpi-movable")).toBeNull();
   });
 });

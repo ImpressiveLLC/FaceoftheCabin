@@ -45,7 +45,7 @@ describe("Monitoring read-through contract", () => {
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["b", "a"]));
     const view = render(<View devices={[temperature("a"), temperature("b")]} enabled={false} />);
     expect(labels(view.container)[0]).toContain("b");
-    expect(view.container.querySelector(".kpi-movable")).not.toBeNull();
+    expect(view.container.querySelector(".kpi-movable")).toBeNull();
     expect(fetch.mock.calls.some(([url]) => url.includes("monitoring-preferences"))).toBe(false);
   });
 
@@ -53,7 +53,6 @@ describe("Monitoring read-through contract", () => {
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["b", "a"]));
     const view = render(<View devices={[temperature("a"), temperature("b")]} />);
     await waitFor(() => expect(labels(view.container)[0]).toContain("a"));
-    expect(within(view.container).getByText(/Changes stay only on this screen/)).toBeTruthy();
     expect(view.container.textContent).not.toMatch(/shared mode|Tile drag is off/i);
     expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
   });

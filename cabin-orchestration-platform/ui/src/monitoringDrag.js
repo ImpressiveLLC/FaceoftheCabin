@@ -1,6 +1,7 @@
 // Drag to reorder Monitoring tiles with pointer events, so it works with a mouse, a finger or a pen
-// (HTML5 drag events do not fire from touch). A mouse starts dragging after a small movement; touch and pen
-// after a long press, so an ordinary swipe still scrolls the page. A press without a drag stays a click.
+// (HTML5 drag events do not fire from touch). Nothing here is attached unless `enabled`: the person has to
+// press Reorder first. A mouse then starts dragging after a small movement; touch and pen after a long
+// press, so an ordinary swipe still scrolls the page.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export const MOUSE_START_PX = 6;
@@ -37,7 +38,7 @@ function scrollParent(element) {
   return null;
 }
 
-export function useTileDrag({ canDrag, canDropOn, onDrop }) {
+export function useTileDrag({ enabled, canDrag, canDropOn, onDrop }) {
   const [draggingId, setDraggingId] = useState(null);
   const [overId, setOverId] = useState(null);
   const [grid, setGrid] = useState(null);
@@ -63,15 +64,16 @@ export function useTileDrag({ canDrag, canDropOn, onDrop }) {
   }, []);
 
   useEffect(() => () => finish(false), [finish]);
+  useEffect(() => { if (!enabled) finish(false); }, [enabled, finish]);
 
   // While a tile is held the page must not scroll under the finger. The listener is attached before any
   // touch starts, which is what lets preventDefault take effect.
   useEffect(() => {
-    if (!grid) return undefined;
+    if (!grid || !enabled) return undefined;
     const hold = (event) => { if (gesture.current?.active) event.preventDefault(); };
     grid.addEventListener("touchmove", hold, { passive: false });
     return () => grid.removeEventListener("touchmove", hold);
-  }, [grid]);
+  }, [grid, enabled]);
 
   const locate = (g) => {
     const target = document.elementFromPoint?.(g.x, g.y)?.closest("[data-tile-id]");
@@ -136,7 +138,7 @@ export function useTileDrag({ canDrag, canDropOn, onDrop }) {
     gesture.current = g;
   };
 
-  const tileProps = (id) => ({
+  const tileProps = (id) => (!enabled ? { tileId: id } : {
     tileId: id,
     onPointerDown: onPointerDown(id),
     onClickCapture: (event) => {
