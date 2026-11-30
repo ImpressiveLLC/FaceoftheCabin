@@ -185,3 +185,31 @@ describe('relay state precedence (breaker box, 2026-10-31)', () => {
     expect(electricalValue(card.attributes)).toMatch(/State unknown$/);
   });
 });
+
+describe('electrical card digits (W-176)', () => {
+  it('rounds long floats on a grouped card and leaves the stored values alone', () => {
+    const attributes = Object.freeze({ monitoringGroup: true, mappedSwitchState: 'ON',
+      power: 117.70000457763672, energy: 83.2394291920596 });
+    expect(electricalValue(attributes)).toBe('117.7 W · 83.239 kWh · ON');
+    expect(attributes.energy).toBe(83.2394291920596);
+  });
+  it('rounds a single-quantity service for each electrical field', () => {
+    const one = (field, value) => electricalValue({ sourceReportedFields: [field], [field]: value });
+    expect(one('power', 263.2600001)).toBe('263.26 W');
+    expect(one('energy', 119.97000122)).toBe('119.97 kWh');
+    expect(one('current', 0.045000001)).toBe('0.045 A');
+    expect(one('voltage', 120.0)).toBe('120 V');
+  });
+  it('never shows a tiny or negative reading as zero', () => {
+    const one = (field, value) => electricalValue({ sourceReportedFields: [field], [field]: value });
+    expect(one('power', -12.3456)).toBe('-12.35 W');
+    expect(one('power', -0.001)).toBe('-0.001 W');
+    expect(one('current', 0.0000123)).toBe('0.000012 A');
+    expect(one('power', -0)).toBe('0 W');
+  });
+  it('keeps the unavailable wording for anything that is not a finite number', () => {
+    for (const energy of [undefined, null, 'unavailable', '83.2', NaN, Infinity]) {
+      expect(electricalValue({ sourceReportedFields: ['energy'], energy })).toBe('Energy unavailable');
+    }
+  });
+});

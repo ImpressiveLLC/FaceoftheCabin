@@ -3182,6 +3182,14 @@ at the first reading stored under `pm2_5`; earlier generic readings are not back
 gives no source reading time, so the tile says "freshness unknown". An unavailable, non-numeric or
 negative state shows a dash, not zero.
 
+## Electrical reading digits (W-176)
+
+Power, energy, current and voltage use the shared precision in `ui/src/readingFormat.js` on the
+Monitoring card and in the device detail view: at most 2, 3, 3 and 2 decimals, with trailing zeros
+dropped. A nonzero value that would round to zero keeps two significant digits. The device detail
+tooltip shows the stored value. Stored values, API payloads and rules are unchanged. If a long number
+still appears, find the view that prints the attribute without `formatReading` or `formatAttribute`.
+
 ## VOC and NOx index tiles (SEN66 slice)
 
 Two Home Assistant entities are bound by exact site and id in `INDEX_CHANNELS`
