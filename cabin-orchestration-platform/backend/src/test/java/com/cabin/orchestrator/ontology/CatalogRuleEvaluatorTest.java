@@ -258,7 +258,7 @@ class CatalogRuleEvaluatorTest {
             rules -> rule(rules, "ha-05-carbon-monoxide-alarm").put("id", "ha-04-smoke"),
             rules -> ((ObjectNode) rule(rules, "ha-04-smoke").get("when").get("contains")).put("value", "Smoke"),
             rules -> rule(rules, "ha-04-smoke").set("when", JSON.createObjectNode().put("always", true)),
-            rules -> rule(rules, "ha-16-default").set("when", rule(rules, "ha-06-moisture").get("when").deepCopy()),
+            rules -> rule(rules, "ha-17-default").set("when", rule(rules, "ha-06-moisture").get("when").deepCopy()),
             rules -> rule(rules, "ha-04-smoke").set("when", JSON.createObjectNode().put("present", "x")),
             rules -> rule(rules, "zb-10-climate-capability").set("when", JSON.createObjectNode().put("capability", "TELEPORT")),
             rules -> rule(rules, "ha-07-motion-or-occupancy").set("when", JSON.createObjectNode().set("any", JSON.createArrayNode())));
