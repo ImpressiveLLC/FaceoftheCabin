@@ -3225,3 +3225,40 @@ a freshness limit, so without a `maxAgeMs` from the caller a value inside the No
 `aurora-forecast` copies Home Assistant's default threshold. The core aurora binary sensor is on when the
 forecast is strictly greater than `forecast_threshold` (default 75). If someone sets that option in Home
 Assistant, change the profile too; nothing reads the option automatically.
+
+## Check-in windows and reading freshness (source-reviewed 2026-11-30)
+
+How the running code decides that a device is late, and what is designed but not built.
+
+**Window, first match wins** (`DeviceHealthMonitor.staleThresholdFor`):
+
+1. The device attribute `expectedCheckinMinutes`. The only writer is `Zigbee2MqttAdapter`: 1560 for
+   `power_source` battery, otherwise it removes the attribute. No add or edit endpoint accepts it.
+2. A `z2m-` device: battery (power source, or a battery attribute) 1560 minutes, otherwise 10.
+3. By `DeviceType`: `CAMERA` 5; `THERMOSTAT`, `LOCK`, `SMOKE_ALARM`, `CO_ALARM`, `DISHWASHER`,
+   `WASHING_MACHINE`, `DRYER`, `POWER_METER` 15.
+4. Everything else 30.
+
+LATE is past the window and MISSED is past three times it. Disabled or unaccepted devices are not
+monitored. `CO_SENSOR` is exempt. Past the window, a successful direct Home Assistant fetch, or a
+telemetry event within `cabin.deviceHealth.telemetryLivenessWindowMinutes` (30), also counts as on
+schedule. Read the result at `GET /api/devices/checkin-details` (`expectedMinutes` per device).
+
+**Limits.**
+
+- `lastSeen` for a Home Assistant entity is the poll time (`cabin.homeassistant.discovery-interval-ms`,
+  default 60 seconds), including for an `unavailable` state. The adapter keeps no source timestamp. The
+  window therefore says the bridge saw the entity, not that the reading is new.
+- The window belongs to a device or service row, not to a measurement type.
+- The device lookup (`cabin-discovery`) runs only when a person starts it. Its result carries no
+  check-in interval, and registering or editing a device does not require it.
+- `docs/ontology/device-catalog.json` records the same per-type defaults, held equal to the code by
+  tests. The monitor does not read the catalog.
+- `bandFor` has no freshness limit of its own. A tile that uses it must pass one. Using the check-in
+  window for it is a proposal, not yet ruled.
+
+**Designed, not built** ([roadmap](governance/proposals/2026-11-14-ontology-drives-device-adds-roadmap.md),
+D29 and the backlog): unknown devices held until the catalog matches them (W-162), the check-in window
+read from the catalog (W-163), and source staleness from a source-reported time for the Kidde unit
+(W-171). D29 is recorded and still waits for Nate's direct confirmation. A required online lookup at add
+or edit that fetches check-in intervals was not found in these records or in the code.
