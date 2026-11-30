@@ -14,8 +14,9 @@ const device = (humidity, deviceId = ID) => ({
   attributes: { enabled: true, temperature: 20, humidity },
 });
 const row = (humidity, timestamp = AT, sourceDeviceId = ID) => ({ sourceDeviceId, timestamp, payload: { humidity } });
+const stated = (minutes) => ({ source: "adapter", freshnessMinutes: minutes });
 const cue = (humidity, extra = {}) =>
-  bandCue({ device: device(humidity), observedAt: AT, expectedMinutes: 1560, now: NOW, signedIn: true, ...extra });
+  bandCue({ device: device(humidity), observedAt: AT, interval: stated(1560), now: NOW, signedIn: true, ...extra });
 
 describe("which tiles get a band", () => {
   it("only a device a profile binds by exact id", () => {
@@ -55,15 +56,27 @@ describe("bandCue", () => {
       .toMatchObject({ text: "Humidity reading is stale", attn: "unavailable" });
   });
 
+  it("says Normal from a declared interval", () => {
+    expect(cue(45, { interval: { source: "declared", freshnessMinutes: 1560 } }).attn).toBe("normal");
+  });
+
   it("keeps a stale alert as last known", () => {
-    expect(cue(65, { expectedMinutes: 10 })).toMatchObject({
+    expect(cue(65, { interval: stated(10) })).toMatchObject({
       text: "Humidity reading is stale. Last known alert, high: High moisture; investigate", attn: "last-known-alert",
     });
   });
 
   it.each([
     ["no report time", { observedAt: null }, "Humidity not classified: freshness unknown"],
-    ["no check-in window", { expectedMinutes: undefined }, "Humidity not classified: freshness unknown"],
+    ["no check-in window", { interval: undefined }, "Humidity not classified: freshness unknown"],
+    ["a built-in default window", { interval: { source: "catalog_default", expectedMinutes: 1560 } },
+      "Humidity not classified: freshness unknown"],
+    ["an unknown source", { interval: { source: "unknown", expectedMinutes: 30 } },
+      "Humidity not classified: freshness unknown"],
+    ["a default that carries a figure", { interval: { source: "catalog_default", freshnessMinutes: 1560 } },
+      "Humidity not classified: freshness unknown"],
+    ["an older hub that sends no source", { interval: { expectedMinutes: 1560 } },
+      "Humidity not classified: freshness unknown"],
     ["signed out", { observedAt: null, signedIn: false }, "Humidity not classified: sign in to check how recent it is"],
   ])("never says Normal with %s", (_, extra, text) => {
     expect(cue(45, extra)).toMatchObject({ text, attn: "unavailable" });
@@ -91,7 +104,7 @@ describe("the Monitoring tile", () => {
 
   function renderTiles(devices, { signedIn }) {
     const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => {
-      if (url.includes("/checkin-details")) return { [ID]: { expectedMinutes: 1560 } };
+      if (url.includes("/checkin-details")) return { [ID]: { expectedMinutes: 1560, ...stated(1560) } };
       if (url.includes("/api/events?")) return [row(45, new Date(Date.now() - 3600000).toISOString())];
       return {};
     } }));

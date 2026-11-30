@@ -30,10 +30,13 @@ function age(observedAt, now) {
 const stateWords = ({ state, direction }) => (direction ? `${state}, ${direction}` : state);
 
 // { text, attn, age, title } for one bound device. attn is the W-109 chip state.
-export function bandCue({ device, observedAt = null, expectedMinutes, now, signedIn = false }) {
+export function bandCue({ device, observedAt = null, interval, now, signedIn = false }) {
   const profile = data.profiles[PROFILE_ID];
   const preferred = profile.bands.find((b) => b.state === "normal");
-  const maxAgeMs = Number.isFinite(expectedMinutes) ? expectedMinutes * 60000 : undefined;
+  // W-181: only an interval someone stated (a person or the device's adapter) says how long a reading stays current.
+  // A built-in default is the hub's lateness assumption, so it never makes a reading Normal.
+  const stated = interval?.source === "declared" || interval?.source === "adapter";
+  const maxAgeMs = stated && Number.isFinite(interval.freshnessMinutes) ? interval.freshnessMinutes * 60000 : undefined;
   const result = bandFor(PROFILE_ID, device.attributes?.[FIELD], observedAt, now, { maxAgeMs });
   const title = `Profile ${PROFILE_ID} version ${result.version}. ${profile.note}`;
   const cue = (text, attn) => ({ text, attn, age: observedAt ? age(observedAt, now) : null, title });
@@ -82,7 +85,7 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId, bandCue({
     device,
     observedAt: reportTime(reports[device.deviceId], device.deviceId, device.attributes?.[FIELD]),
-    expectedMinutes: windows[device.deviceId]?.expectedMinutes,
+    interval: windows[device.deviceId],
     now,
     signedIn,
   })]));

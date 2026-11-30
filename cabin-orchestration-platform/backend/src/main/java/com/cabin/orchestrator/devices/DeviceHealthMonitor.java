@@ -60,12 +60,17 @@ public class DeviceHealthMonitor {
     private final DeviceRegistry registry;
     private final Zigbee2MqttAdapter z2mAdapter;
     private final DeviceEventLookup eventLookup;
+    private final CheckinDeclarations declarations;
 
     private static final Duration STALE_ZIGBEE  = Duration.ofMinutes(10);
     private static final Duration STALE_ZIGBEE_BATTERY = Duration.ofHours(26);
     private static final Duration STALE_CAMERA  = Duration.ofMinutes(5);
     private static final Duration STALE_HA      = Duration.ofMinutes(15);
     private static final Duration STALE_DEFAULT = Duration.ofMinutes(30);
+
+    /** W-181: a declared interval for these may be shorter than the check-in window, never longer. */
+    private static final Set<DeviceType> DECLARATION_CAPPED = EnumSet.of(DeviceType.WATER_LEAK_SENSOR,
+        DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM);
 
     /** How many multiples of the stale threshold a device gets in the LATE grace tier before MISSED. */
     private static final int MISSED_MULTIPLIER = 3;
@@ -78,10 +83,17 @@ public class DeviceHealthMonitor {
     private long telemetryLivenessWindowMinutes;
 
     @Autowired
-    public DeviceHealthMonitor(DeviceRegistry registry, Zigbee2MqttAdapter z2mAdapter, DeviceEventLookup eventLookup) {
+    public DeviceHealthMonitor(DeviceRegistry registry, Zigbee2MqttAdapter z2mAdapter, DeviceEventLookup eventLookup,
+                               CheckinDeclarations declarations) {
         this.registry = registry;
         this.z2mAdapter = z2mAdapter;
         this.eventLookup = eventLookup;
+        this.declarations = declarations;
+    }
+
+    /** For tests that store no declared intervals. */
+    public DeviceHealthMonitor(DeviceRegistry registry, Zigbee2MqttAdapter z2mAdapter, DeviceEventLookup eventLookup) {
+        this(registry, z2mAdapter, eventLookup, CheckinDeclarations.NONE);
     }
 
     /** Convenience constructor for isolated unit tests that don't exercise the telemetry-liveness cross-check (bug #2) -- defaults it to "never recent", i.e. the pre-fix behavior. */
@@ -307,6 +319,67 @@ public class DeviceHealthMonitor {
         };
     }
 
+    /**
+     * Where the window above comes from: "adapter" (the device's adapter stated it), "catalog_default" (a built-in
+     * rule for the protocol or type) or "unknown" (only the fallback applies).
+     */
+    private String windowSource(DeviceStatus status) {
+        if (status.attributes().get("expectedCheckinMinutes") instanceof Number minutes && minutes.longValue() > 0) {
+            return "adapter";
+        }
+        return STALE_DEFAULT.equals(staleThresholdFor(status.deviceId(), status)) ? "unknown" : "catalog_default";
+    }
+
+    /** The longest interval a person may declare for this device, when its type has a limit (W-181). */
+    public Optional<Long> declarationCapMinutes(DeviceStatus status) {
+        return DECLARATION_CAPPED.contains(status.type())
+            ? Optional.of(staleThresholdFor(status.deviceId(), status).toMinutes()) : Optional.empty();
+    }
+
+    /**
+     * W-181: expectedMinutes (lateness, unchanged by any declaration), source, and freshnessMinutes. The last is present
+     * only when someone actually stated an interval: a person ("declared") or the device's adapter. A built-in default
+     * or the fallback never says how long a reading stays current.
+     */
+    public Map<String, Object> intervalSource(DeviceStatus status) {
+        return intervalSource(status, declarationsOrNone());
+    }
+
+    private Map<String, Object> intervalSource(DeviceStatus status,
+                                               Map<String, CheckinDeclarations.Declaration> declared) {
+        long expected = staleThresholdFor(status.deviceId(), status).toMinutes();
+        CheckinDeclarations.Declaration declaration = declared == null ? null : declared.get(status.deviceId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("expectedMinutes", expected);
+        if (declared == null) {
+            // The declarations could not be read: a shorter one may exist, so no interval counts for freshness.
+            out.put("source", "unknown");
+        } else if (declaration != null) {
+            long minutes = declarationCapMinutes(status)
+                .map(cap -> Math.min(cap, declaration.minutes())).orElse((long) declaration.minutes());
+            out.put("source", "declared");
+            out.put("freshnessMinutes", minutes);
+        } else {
+            String source = windowSource(status);
+            out.put("source", source);
+            if ("adapter".equals(source)) out.put("freshnessMinutes", expected);
+        }
+        return out;
+    }
+
+    /**
+     * Null when the table cannot be read, which is not the same as empty: health still answers, and freshness is
+     * withheld for every device rather than falling back to a possibly longer interval.
+     */
+    private Map<String, CheckinDeclarations.Declaration> declarationsOrNone() {
+        try {
+            return declarations.all();
+        } catch (RuntimeException e) {
+            log.warn("Declared check-in intervals could not be read: {}", e.getMessage());
+            return null;
+        }
+    }
+
     /** Returns a structured health summary for GET /api/system/health. */
     public Map<String, Object> getSystemHealth() {
         List<DeviceStatus> all = registry.visible();
@@ -359,6 +432,7 @@ public class DeviceHealthMonitor {
     public Map<String, Map<String, Object>> getCheckinDetails() {
         Map<String, Map<String, Object>> out = new LinkedHashMap<>();
         Instant now = Instant.now();
+        Map<String, CheckinDeclarations.Declaration> declared = declarationsOrNone();
         for (DeviceStatus status : registry.visible()) {
             Duration expected = staleThresholdFor(status.deviceId(), status);
             CheckinStatus checkin = checkinStatuses.getOrDefault(status.deviceId(),
@@ -384,12 +458,12 @@ public class DeviceHealthMonitor {
                 case LATE -> "Expected report has not arrived yet; this does not prove the device is offline.";
                 case MISSED -> "No report arrived during the full grace window and the device is treated as not responding.";
             };
-            out.put(status.deviceId(), Map.of(
-                "status", checkin.name(),
-                "expectedMinutes", expected.toMinutes(),
-                "missedAfterMinutes", expected.multipliedBy(MISSED_MULTIPLIER).toMinutes(),
-                "minutesSinceLastSeen", Math.max(0, Duration.between(status.lastSeen(), now).toMinutes()),
-                "reason", reason));
+            Map<String, Object> detail = new LinkedHashMap<>(intervalSource(status, declared));
+            detail.put("status", checkin.name());
+            detail.put("missedAfterMinutes", expected.multipliedBy(MISSED_MULTIPLIER).toMinutes());
+            detail.put("minutesSinceLastSeen", Math.max(0, Duration.between(status.lastSeen(), now).toMinutes()));
+            detail.put("reason", reason);
+            out.put(status.deviceId(), Collections.unmodifiableMap(detail));
         }
         return out;
     }
