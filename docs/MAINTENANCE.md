@@ -3421,3 +3421,16 @@ not logged as a report; a cached state that Zigbee2MQTT itself republishes would
 The Signal theme adds the W-109 chip icon and colour to the line; other themes show the words. The tile
 border still shows device state only. If the line is missing, check the device id and that the tile is the
 native Zigbee device, not its Home Assistant entity.
+
+---
+
+## Monitoring tile order (drag and saved view)
+
+Tiles on Monitoring are dragged with a mouse, finger or pen. When the build flag
+`MONITORING_PREFERENCES_ENABLED` is on (the default in `docker-compose.m920q.yml`), the server keeps each
+location's card order and visibility: a drop by a signed-in account that can write saves it for everyone
+(`PATCH /api/devices/monitoring-preferences?location=`). Signed-out and view-only screens keep their own
+order in the browser. The flag never switches dragging off. If a screen says "Saved order unavailable",
+the preferences read failed: check the `cabin-backend` log; the screen keeps working with its own order.
+Dragging is disabled for a tile only while it is in alarm or critical, and for all tiles during the
+moment a save is in progress.

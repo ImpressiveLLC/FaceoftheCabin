@@ -20,12 +20,12 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localS
 function editor(entries = [entry("a"), entry("b")], session = auth) {
   const view = render(<MonitoringPreferenceEditor entries={entries} location="cabin" apiBase="http://cabin"
     auth={session} preferences={preferences} />);
-  fireEvent.click(within(view.container).getByText("Monitoring visibility and order"));
+  fireEvent.click(within(view.container).getByText(/Monitoring visibility and order/));
   return view;
 }
 
 it.each([
-  [{ signedIn: false }, /Sign in to change/],
+  [{ signedIn: false }, /Sign in to save changes/],
   [{ signedIn: true, demo: true }, /Demo links are view-only/],
   [{ signedIn: true, guest: true }, /Guest links are view-only/],
   [{ signedIn: true, managedUserRole: "VIEWER" }, /Viewer sessions are view-only/],
@@ -67,7 +67,7 @@ it.each([401, 403, 500])("failure %s keeps prior state and reports no save", asy
   fetcher.mockResolvedValue({ ok: false, status });
   const view = editor();
   fireEvent.click(within(view.container).getByRole("button", { name: "Hide a from Monitoring" }));
-  await waitFor(() => expect(within(view.container).queryByText("Saving shared preferences…")).toBeNull());
+  await waitFor(() => expect(within(view.container).queryByText("Saving for everyone…")).toBeNull());
   expect(preferences.accept).not.toHaveBeenCalled();
   expect(within(view.container).queryByText("Preference saved.")).toBeNull();
   expect(preferences.data.cards).toEqual([card("a"), card("b")]);
@@ -114,7 +114,7 @@ it("an alarm arriving during Hide remains rendered and never claims hidden", asy
     <MnSeeView devices={[{ ...device, state }]} activeLocation="cabin" active={false} sharedPreferencesEnabled auth={session} />
   </AppContext.Provider>;
   const view = render(renderView("ONLINE"));
-  fireEvent.click(within(view.container).getByText("Monitoring visibility and order"));
+  fireEvent.click(within(view.container).getByText(/Monitoring visibility and order/));
   const hide = within(view.container).getByRole("button", { name: "Hide a from Monitoring" });
   await waitFor(() => expect(hide.disabled).toBe(false));
   fireEvent.click(hide);
@@ -144,7 +144,7 @@ it("two readers converge after a conflict/refetch without replaying the write", 
       apiBase="http://cabin" auth={session} preferences={prefs} />;
   }
   const first = render(<Reader />), second = render(<Reader />);
-  for (const view of [first, second]) fireEvent.click(within(view.container).getByText("Monitoring visibility and order"));
+  for (const view of [first, second]) fireEvent.click(within(view.container).getByText(/Monitoring visibility and order/));
   await waitFor(() => expect(within(first.container).getByRole("button", { name: "Hide a from Monitoring" }).disabled).toBe(false));
   await waitFor(() => expect(within(second.container).getByRole("button", { name: "Hide a from Monitoring" }).disabled).toBe(false));
   fireEvent.click(within(first.container).getByRole("button", { name: "Hide a from Monitoring" }));
@@ -156,7 +156,7 @@ it("two readers converge after a conflict/refetch without replaying the write", 
   expect(stored.revision).toBe(2);
   fireEvent.click(within(first.container).getByRole("button", { name: "Show a on Monitoring" }));
   await within(first.container).findByRole("button", { name: "Hide a from Monitoring" });
-  fireEvent.click(within(second.container).getByRole("button", { name: "Refresh shared preferences" }));
+  fireEvent.click(within(second.container).getByRole("button", { name: "Refresh saved view" }));
   await within(second.container).findByRole("button", { name: "Hide a from Monitoring" });
 });
 

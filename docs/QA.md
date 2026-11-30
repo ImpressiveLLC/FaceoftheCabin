@@ -165,6 +165,18 @@ Manual after deploy: Monitoring humidity tiles show a whole percent on one line.
 device in Devices: the attribute is rounded and hovering it shows the stored value. In Sensor
 History, pick humidity: table, today's peak and Download CSV hold whole percentages.
 
+## Dragging Monitoring tiles (W-167)
+
+Automated: `ui/src/monitoringDrag.test.jsx` covers the signed-in drop saving through the saved-view
+write, the signed-out drop staying on this screen, preferences off, a 409 reverting the tile, the
+alarm floor, touch and pen long press, a swipe scrolling instead, cancel and Escape, and click
+versus drag.
+
+Manual after deploy, on a phone and with a mouse: press and hold a tile, drag it near the screen
+edge (the page scrolls), drop it; reload and confirm the order held. Signed in, confirm a second
+screen shows the same order. Swipe over the tiles and confirm the page scrolls and nothing moves.
+The automated tests simulate pointer events, so a real touch screen is the check that counts.
+
 ## Sensor History day dates (W-175)
 
 Automated: `ui/src/dayBucketDate.test.jsx` runs the table, both daily CSV row kinds and the guest

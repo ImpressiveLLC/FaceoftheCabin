@@ -10,7 +10,7 @@ export function monitoringWriteReason(auth) {
   if (auth?.demo) return "Demo links are view-only.";
   if (auth?.guest || auth?.guestToken) return "Guest links are view-only.";
   if (auth?.managedUserRole === "VIEWER") return "Viewer sessions are view-only.";
-  if (!auth?.signedIn || !auth?.authedFetch) return "Sign in to change shared Monitoring preferences.";
+  if (!auth?.signedIn || !auth?.authedFetch) return "Sign in to save changes for everyone.";
   return "";
 }
 
@@ -31,6 +31,22 @@ export function reorderedMonitoringCards(base, movableIds, orderedIds) {
   return base.map(card => movable.has(card.deviceId) ? cards.get(orderedIds[next++]) : card);
 }
 
+// The one write of the saved view: the editor's buttons and a dropped tile both use it. Resolves with the
+// saved snapshot; rejects with a message fit to show. A 409 also reloads the view.
+export async function writeMonitoringPreferences({ apiBase, location, auth, preferences, cards, signal }) {
+  const response = await auth.authedFetch(`${apiBase}/api/devices/monitoring-preferences?location=${encodeURIComponent(location)}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ expectedRevision: preferences.data.revision, cards }),
+  });
+  if (response.status === 409) {
+    preferences.refresh();
+    throw new Error("Preferences changed elsewhere. Review the refreshed view, then retry.");
+  }
+  if (response.status === 401 || response.status === 403) throw new Error("This session cannot save changes. Sign in with write access.");
+  if (!response.ok) throw new Error("Preferences were not saved. Refresh the view before retrying.");
+  return validateMonitoringPreferences(await response.json(), location);
+}
+
 export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, preferences }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -44,7 +60,7 @@ export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, p
   }, [location, apiBase, auth?.authedFetch]);
 
   const snapshot = preferences?.data;
-  const reason = monitoringWriteReason(auth) || (!snapshot ? "Shared preferences must load before changes can be saved." : "");
+  const reason = monitoringWriteReason(auth) || (!snapshot ? "The saved view must load before you can change it." : "");
   const base = snapshot ? monitoringBaseCards(entries, snapshot) : entries.map(entry => ({ deviceId: entry.tile.deviceId, included: true }));
   const byId = new Map(entries.map(entry => [entry.tile.deviceId, entry]));
   const movable = base.filter(card => card.included && !isMonitoringAlarm(byId.get(card.deviceId).tile)).map(card => card.deviceId);
@@ -60,18 +76,8 @@ export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, p
     setBusy(true); setMessage("");
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await auth.authedFetch(`${apiBase}/api/devices/monitoring-preferences?location=${encodeURIComponent(location)}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, signal: controller.signal,
-        body: JSON.stringify({ expectedRevision: snapshot.revision, cards }),
-      });
-      if (current !== generation.current) return;
-      if (response.status === 409) {
-        preferences.refresh();
-        throw new Error("Preferences changed elsewhere. Review the refreshed view, then retry.");
-      }
-      if (response.status === 401 || response.status === 403) throw new Error("This session cannot save changes. Sign in with write access.");
-      if (!response.ok) throw new Error("Preferences were not saved. Refresh the view before retrying.");
-      const saved = validateMonitoringPreferences(await response.json(), location);
+      const saved = await writeMonitoringPreferences({ apiBase, location, auth, preferences, cards,
+        signal: controller.signal });
       if (current !== generation.current) return;
       preferences.accept(saved); setDraft(null); setMessage("Preference saved.");
     } catch (error) {
@@ -97,11 +103,11 @@ export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, p
   }
 
   return <details className="monitoring-preferences-editor">
-    <summary>Monitoring visibility and order</summary>
+    <summary>Monitoring visibility and order (reorder with buttons)</summary>
     <p>Hide does not delete the device, its history or its display settings.</p>
     {reason && <p>{reason}</p>}
     {message && <p role="status">{message}</p>}
-    {busy && <p role="status">Saving shared preferences…</p>}
+    {busy && <p role="status">Saving for everyone…</p>}
     <ul>{base.map(card => {
       const entry = byId.get(card.deviceId);
       const alarm = isMonitoringAlarm(entry.tile);
@@ -113,7 +119,7 @@ export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, p
           onClick={() => toggle(card)}>{card.included ? "Hide from Monitoring" : "Show on Monitoring"}</button>
       </li>;
     })}</ul>
-    <p>Shared order. Active alarms stay pinned; hidden cards keep their saved positions.</p>
+    <p>Reorder with buttons: this order is saved for everyone. Active alarms stay pinned; hidden cards keep their saved positions.</p>
     <ol>{orderedIds.map((id, index) => <li key={id}>
       {byId.get(id).tile.label}{" "}
       <button type="button" aria-label={`Move ${byId.get(id).tile.label} up`} disabled={!!reason || busy || index === 0}
@@ -123,6 +129,6 @@ export function MonitoringPreferenceEditor({ entries, location, apiBase, auth, p
     </li>)}</ol>
     <button type="button" disabled={!!reason || busy || !hasDraft}
       onClick={() => save(reorderedMonitoringCards(base, movable, orderedIds))}>Save order</button>
-    <button type="button" disabled={busy} onClick={() => { setDraft(null); preferences.refresh(); }}>Refresh shared preferences</button>
+    <button type="button" disabled={busy} onClick={() => { setDraft(null); preferences.refresh(); }}>Refresh saved view</button>
   </details>;
 }
