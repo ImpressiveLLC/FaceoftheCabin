@@ -16,6 +16,11 @@ cabin:
   # own ceiling below -- raise either one here, no code change.
   demo:
     max-history-days: ${CABIN_DEMO_MAX_HISTORY_DAYS:60}
+  # W-64a: alert history is kept this long and health warns from this age. Reporting only: nothing deletes
+  # automatically, and the owner script has its own 365 day floor.
+  alert-history:
+    retention-days: ${CABIN_ALERT_HISTORY_RETENTION_DAYS:365}
+    warn-after-days: ${CABIN_ALERT_HISTORY_WARN_AFTER_DAYS:300}
   # W-21: the same ceiling for every authenticated (non-demo) caller of
   # GET /api/events/telemetry-history -- there was no ceiling at all here
   # before this, only the demo path had one. See EventController's own
