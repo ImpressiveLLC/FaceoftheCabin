@@ -14,7 +14,26 @@ case "$1" in
   inspect)
     name=${!#}
     [ -f "$STUB/no-$name" ] && exit 1
-    case "$*" in *State.Status*) echo running ;; *) echo "sha256:old-$name" ;; esac ;;
+    case "$*" in
+      *State.Status*) echo running ;;
+      *ImageManifestDescriptor*) echo "sha256:manifest-$name linux/amd64" ;;
+      *Config.Image*) echo "infra-$name" ;;
+      *) echo "sha256:old-$name" ;;
+    esac ;;
+  image)
+    ref=${!#}
+    [ -f "$STUB/daemon-broken" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+    case "$ref" in
+      sha256:old-*)
+        name=${ref#sha256:old-}
+        # containerd image store: the container's image id cannot be inspected.
+        [ -f "$STUB/containerd" ] || [ -f "$STUB/gone-$name" ] && { echo "Error response from daemon: No such image: $ref" >&2; exit 1; }
+        echo "$ref" ;;
+      infra-*)
+        name=${ref#infra-}
+        [ -f "$STUB/gone-$name" ] && { echo "Error response from daemon: No such image: $ref" >&2; exit 1; }
+        if [ -f "$STUB/moved-$name" ]; then echo "sha256:another-build"; else echo "sha256:manifest-$name"; fi ;;
+    esac ;;
   compose)
     case "$*" in
       *" build "*) [ -f "$STUB/build-fails" ] && exit 1; exit 0 ;;
@@ -64,6 +83,30 @@ for port in 4081 4080; do
   setup; touch "$T/state/default-page-$port"; run
   check "an nginx default page on $port fails, rolls back and is not promoted"     '[ $RC -ne 0 ] && grep -q "rolled back" "$T/out" && ! log | grep -q ":latest"'
 done
+
+# containerd image store (the M920q): .Image is not inspectable.
+setup; touch "$T/state/containerd"; run
+check "containerd store: deploy succeeds" '[ $RC -eq 0 ]'
+check "containerd store: the running image is saved by its verified name" 'log | grep -q "tag infra-cabin-ui cabin-ui:previous" && log | grep -q "tag infra-family-hub family-hub:previous"'
+check "containerd store: the uninspectable id is never tagged" '! log | grep -q "tag sha256:old"'
+setup; touch "$T/state/containerd" "$T/state/new-unhealthy"; run
+check "containerd store: an unhealthy deploy rolls both back" '[ $RC -ne 0 ] && log | grep -q "UI_IMAGE_TAG=previous compose .* up .* family-hub cabin-ui"'
+
+setup; touch "$T/state/gone-family-hub" "$T/state/gone-cabin-ui"; run
+check "missing running images do not abort: build proceeds and deploy succeeds" '[ $RC -eq 0 ] && log | grep -q " build "'
+check "missing images are reported and not tagged" 'grep -q "no rollback image for cabin-ui" "$T/out" && ! log | grep -q ":previous"'
+setup; touch "$T/state/gone-family-hub" "$T/state/gone-cabin-ui" "$T/state/new-unhealthy"; run
+check "missing images and a bad deploy: says no rollback and fails" '[ $RC -ne 0 ] && grep -q "No previous images" "$T/out" && ! log | grep -q "UI_IMAGE_TAG=previous"'
+
+setup; touch "$T/state/gone-cabin-ui" "$T/state/new-unhealthy"; run
+check "mixed: only the saved service is rolled back" 'log | grep -qE "UI_IMAGE_TAG=previous compose .* up -d --no-deps --no-build family-hub$"'
+check "mixed: the other service is named as having no rollback image" '[ $RC -ne 0 ] && grep -q "cabin-ui has no rollback image" "$T/out"'
+
+setup; touch "$T/state/containerd" "$T/state/moved-cabin-ui"; run
+check "a name that now points at another build is not saved" '! log | grep -q "cabin-ui:previous" && log | grep -q "family-hub:previous"'
+
+setup; touch "$T/state/daemon-broken"; run
+check "a Docker failure stops before anything is built" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) "'
 
 # The markers must still be in the pages the images are built from.
 check "family-hub.html contains its health marker" 'grep -q "id=\"chores-card\"" "$HERE/../family-hub/family-hub.html"'

@@ -2282,6 +2282,11 @@ SONOFF SNZB-02P sensor. Four symptoms, three causes.
 UI_IMAGE_TAG=previous docker compose -f docker-compose.yml -f docker-compose.m920q.yml up -d --no-deps --no-build family-hub cabin-ui
 ```
 
+**First real run (2026-11-30, run 46516842593) failed before replacing anything.** The M920q uses Docker's containerd image
+store, where a container's `.Image` cannot be inspected or tagged (`No such image`). The script now saves the name the
+container was created from, only when it still resolves to the platform manifest the container runs; a service with no
+nameable running image is deployed without a rollback image and the log says so (`no rollback image for ...`).
+
 Offline test: `bash scripts/test_deploy_ui.sh` (stub `docker` and `curl`). The health check proves the page is served, not that it works.
 
 ---
