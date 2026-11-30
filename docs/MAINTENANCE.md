@@ -3293,8 +3293,10 @@ or edit that fetches check-in intervals was not found in these records or in the
 ## Device state after a backend restart
 
 Live device state is held in memory. At startup, `LastReportRestore` gives each MQTT device that has not
-reported yet its newest `TELEMETRY` row from the last 7 days: readings, that row's time as last seen, and
-`ONLINE`, or `ALARM` if the row held a leak, smoke or alarm flag. It publishes no event. The check-in monitor
+reported yet its newest `TELEMETRY` row from the last 7 days: readings and that row's time as last seen. A
+broker's retained replay is not a report: values and state it already set are kept, and the time is still
+restored. The row is `ALARM` if it already was, or its combined values hold a leak, smoke or alarm flag;
+otherwise an unheard `UNKNOWN` row becomes `ONLINE`. It publishes no event. The check-in monitor
 then judges the real time, so a long-silent device reads late or not responding. Home Assistant rows are not
 restored; the next poll (about a minute) reads them.
 

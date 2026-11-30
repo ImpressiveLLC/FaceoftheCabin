@@ -881,16 +881,17 @@ public class DeviceRegistry {
     }
 
     /**
-     * After a restart, gives an MQTT device that has not reported yet its last logged report: the readings, the
-     * time they arrived, and ALARM if that report held a leak, smoke or alarm flag. Publishes nothing. Does
-     * nothing once the device has reported, or for Home Assistant rows, which the next poll reads again.
+     * After a restart, gives an MQTT device that has not reported yet its last logged report: the readings and
+     * the time they arrived. "Not reported" is the awaiting mark, not the state: a broker's retained replay may
+     * already have set a state and values without being a report, and those stay, being the broker's latest.
+     * ALARM if the row is already in alarm, or the combined values hold a leak, smoke or alarm flag. Publishes
+     * nothing. Does nothing once the device has reported, or for Home Assistant rows, which the next poll reads.
      */
     public boolean restoreLastReport(String deviceId, Instant reportedAt, Map<String, Object> reading) {
         synchronized (lockFor(deviceId)) {
             DeviceStatus current = statuses.get(deviceId);
             DeviceDescriptor descriptor = descriptors.get(deviceId);
             if (current == null || descriptor == null || !"mqtt".equals(descriptor.protocolAdapter())
-                    || !"UNKNOWN".equals(current.state())
                     || !Boolean.TRUE.equals(current.attributes().get(AWAITING_FIRST_REPORT))) {
                 return false;
             }
@@ -898,10 +899,11 @@ public class DeviceRegistry {
             attrs.values().removeIf(java.util.Objects::isNull);
             attrs.putAll(current.attributes()); // configuration and lifecycle stay authoritative
             attrs.remove(AWAITING_FIRST_REPORT);
-            boolean alarm = java.util.stream.Stream.of("water_leak", "smoke", "alarm")
-                .anyMatch(key -> Boolean.TRUE.equals(reading.get(key)));
+            boolean alarm = "ALARM".equals(current.state()) || java.util.stream.Stream.of("water_leak", "smoke", "alarm")
+                .anyMatch(key -> Boolean.TRUE.equals(attrs.get(key)));
+            String state = alarm ? "ALARM" : "UNKNOWN".equals(current.state()) ? "ONLINE" : current.state();
             statuses.put(deviceId, new DeviceStatus(deviceId, current.type(), current.name(),
-                alarm ? "ALARM" : "ONLINE", reportedAt, attrs, current.location()));
+                state, reportedAt, attrs, current.location()));
             return true;
         }
     }
