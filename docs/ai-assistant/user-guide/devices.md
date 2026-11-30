@@ -163,12 +163,36 @@ For a blank card, a card listed twice or power shown as unknown, see [A Zigbee p
 
 Evidence: `checkinStatusLabel`, `DmDeviceDetail` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); [DeviceHealthMonitor](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/devices/DeviceHealthMonitor.java) (`staleThresholdFor`: per-device `expectedCheckinMinutes`, then Zigbee mains/battery, then by type; MISSED_MULTIPLIER 3; event-driven exemption; only visible devices are checked, so Saved for later and Ignored get no check-in status); [Zigbee2MqttAdapter](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/zigbee/Zigbee2MqttAdapter.java) (sets the battery interval); [HomeAssistantDiscoveryService](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/homeassistant/HomeAssistantDiscoveryService.java) (`lastSeen` is the poll time); [DeviceDiscoveryController](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/api/DeviceDiscoveryController.java) (the lookup runs only on request). These last three were source-reviewed on 2026-11-30 and not run on the hub for this text.
 
+## What the humidity line on a tile means
+
+Audience: household. One tile, the kitchen temperature and humidity sensor, says what its humidity means: **normal** (30 to 50%), **watch** (below 30%, or above 50% and under 60%) or **alert** (60% or more), with how long ago the sensor reported. It describes indoor room humidity only and never turns an alert on or off.
+
+**Why does it say not classified?** The app only says normal when it can show the reading is recent: sign in, and the sensor must have reported inside its check-in window (26 hours for a battery sensor). Watch and alert show even when that cannot be proven. A reading older than the window says stale.
+
+Evidence: `bandCue` and `useBandCues` in [bandCues.js](../../../cabin-orchestration-platform/ui/src/bandCues.js); bands in [attention-profiles.yaml](../../ontology/attention-profiles.yaml). Source-reviewed on 2026-11-30, not run on the hub for this text.
+
+## Reorder Monitoring tiles
+
+Audience: everyone. On Monitoring > See, drag a tile onto another to move it there. With a mouse, drag it. On a phone, tablet or pen screen, press and hold the tile until it fades, then drag; an ordinary swipe still scrolls the page. Dragging near the top or bottom edge scrolls the page. Escape cancels. A tap or click without dragging still opens the device in Devices. There is no Reorder button on Monitoring.
+
+The line above the tiles says where your change is kept:
+
+- Signed in with an account that can make changes: the new order is **saved for everyone** and shows on every screen.
+- Signed out, guest, demo or viewer: the new order stays **only on this screen**. **Use everyone’s order** goes back to the shared order. Signing in shows the shared order again.
+- If the saved order cannot be loaded, the page says so and your change stays on this screen.
+
+Tiles move within their own location. A tile whose device is in alarm or critical stays at the top and cannot be moved, and no tile can be moved above it. If someone else changed the order while you were looking, nothing is saved and the page says so; drag again after it reloads. A tile for a device with no location cannot be moved in the shared order.
+
+**Reorder with buttons** is the alternative for keyboard use or when dragging does not work: open **Monitoring visibility and order (reorder with buttons)** under a location's tiles, use **Up** and **Down**, then **Save order**. This changes the order for everyone, so it needs a signed-in account that can make changes.
+
+Evidence: `useTileOrder` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); [monitoringDrag.js](../../../cabin-orchestration-platform/ui/src/monitoringDrag.js); [MonitoringPreferenceEditor.jsx](../../../cabin-orchestration-platform/ui/src/MonitoringPreferenceEditor.jsx).
+
 ## Change how a device shows on Monitoring
 
 Audience: administrator. Monitoring > **Change**, select a device. You can set a **Custom display name**, a **Severity override** (Default, OK, Warn or Alert, which sets the tile's color) and **State label overrides** (show a raw status such as ONLINE as your own word), then **Save overrides**.
 
 These settings apply to the current presence profile only (At Home, At Cabin, Away or Both Occupied, shown above the list), so set them again for each profile you want. Monitoring > **Remove** clears a device's overrides for that profile; it does not remove the device. The overrides change only how the tile looks: they do not change alerts, Status Checks or the device itself. The form says "Saved" even if the save failed (for example when signed out), so check the tile.
 
-**Can I hide a tile?** There is no hide option on Monitoring. Removing the device in Devices takes it off Monitoring, as described in [Remove a device](#remove-a-device-and-bring-it-back).
+**Can I hide a tile?** Yes, when saved Monitoring preferences are on: signed in with an account that can make changes, open **Monitoring visibility and order (reorder with buttons)** under the location's tiles and press **Hide**; **Show** brings it back. It hides the tile for everyone and keeps the device monitored. A device in alarm cannot be hidden. To take a device out of the app altogether, see [Remove a device](#remove-a-device-and-bring-it-back).
 
 Evidence: `MN_VIEWS`, `MnChangeView`, `MnRemoveView`, `DisplayConfigForm` (errors ignored), `PROFILE_LABELS` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DeviceController` display-config routes (the backend does not use the severity override for alerts).

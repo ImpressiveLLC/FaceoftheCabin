@@ -1,4 +1,5 @@
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
+import { useBandCues } from "./bandCues";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
 import { moveId, orderByIds, useTileDrag } from "./monitoringDrag";
@@ -7478,6 +7479,8 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     .filter(({ tile }) => tile !== null);
   const locatedIds = new Set(kpiEntries.filter(entry => entry.d.location === locCfg.id).map(entry => entry.tile.deviceId));
   const scopedPreferences = shared && { ...shared, cards: shared.cards.filter(card => locatedIds.has(card.deviceId)) };
+  // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
+  const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
   const visibleEntries = shared ? applyMonitoringPreferences(kpiEntries, scopedPreferences,
     entry => entry.tile.deviceId, entry => isMonitoringAlarm(entry.tile)) : kpiEntries;
   const entryPinned = entry => shared ? isMonitoringAlarm(entry.tile)
@@ -7512,6 +7515,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           return (
             <KpiTile key={tile.deviceId} {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
+              bandCue={bandCues[tile.deviceId]}
               drag={order.drag.tileProps(tile.deviceId)}
               isPinned={entryPinned(entry)}
               dragActive={order.drag.draggingId !== null}
@@ -7974,7 +7978,9 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, isPinned, drag, dragActive,
-    sourceCue, footnote }) {
+    sourceCue, footnote, bandCue }) {
+  // W-109 chip cues go to the Signal theme first; other themes show the words alone.
+  const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
   const canOpen = deviceId && setActivePanel && setPendingDeviceFocus;
   const openDevice = () => {
@@ -8015,6 +8021,12 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, i
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
       {footnote && <div className="kpi-footnote">{footnote}</div>}
+      {bandCue && (
+        <div className="kpi-footnote" title={bandCue.title}>
+          <span data-attn-chip={signal ? bandCue.attn : undefined}>{bandCue.text}</span>
+          {bandCue.age && <div>{bandCue.age}</div>}
+        </div>
+      )}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>
     </div>
   );

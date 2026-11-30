@@ -112,7 +112,7 @@ In **Reorder mode**, device rows become draggable (HTML5 DnD) with grip handles;
 
 Same four-view structure. **See** renders KPI tiles in a CSS auto-fill grid with live MQTT WebSocket feed and embedded Grafana iframe; tiles apply the active profile's display config. **Change/Add** surfaces a `DisplayConfigForm` per device — custom name, severity override dropdown, and a state-label key→value editor. **Remove** lists all configs for the active profile with one-click delete.
 
-In **Reorder mode**, the grid switches to a flat draggable list (`KpiListItem` rows), order persisted to `localStorage` keyed by `order.monitoring.{location}`.
+Tiles are dragged directly in the grid at any time, with a mouse, finger or pen (`monitoringDrag.js`). With saved Monitoring preferences on, a drop by a signed-in account that can write saves the order for everyone; otherwise it stays in this browser (`order.monitoring.screen.{location}`, or `order.monitoring.{location}` when preferences are off or unavailable). ALARM/CRITICAL tiles stay first. The **Monitoring visibility and order** editor offers the same ordering with buttons.
 
 ### Nav Rail Alert System
 
@@ -149,7 +149,7 @@ Themes stamp CSS custom properties on `:root` and a `data-theme` attribute on `<
 
 ### Drag-and-Drop Card Reorder
 
-`useDraggableOrder(storageKey, items, isAlarm)` hook:
+Monitoring tiles use pointer events instead (see the Monitoring panel above). The panels below use the `useDraggableOrder(storageKey, items, isAlarm)` hook:
 - Merges unknown new devices to the tail of saved order
 - Auto-pins ALARM/CRITICAL to position 0 (settles after drop, not mid-gesture)
 - Reorder mode toggle in panel header; exits on L1 tab change
@@ -157,7 +157,7 @@ Themes stamp CSS custom properties on `:root` and a `data-theme` attribute on `<
 - Folded-corner `::after` triangle (accent color, bottom-right) appears on every card in reorder mode
 - Dashed outline marks the active drop target
 
-**Why native DnD?** No library dependency needed for list reordering. The grid-to-list switch in Monitoring reorder mode avoids the 2D insertion-point ambiguity of native DnD on CSS `auto-fill` grids.
+**Why not native DnD on Monitoring?** HTML5 drag events do not fire from touch, so tiles could not be moved on a phone.
 
 ---
 

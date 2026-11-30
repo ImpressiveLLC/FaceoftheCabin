@@ -1,0 +1,134 @@
+import React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { bandBound, bandCue, reportTime } from "./bandCues";
+import { AppContext, MnSeeView } from "./App.jsx";
+import { ThemeProvider } from "./ThemeProvider.jsx";
+
+// Invented readings on the one bound device id.
+const ID = "z2m-temp_kitchen";
+const NOW = Date.parse("2026-11-30T18:00:00Z");
+const AT = "2026-11-30T15:00:00Z";
+const device = (humidity, deviceId = ID) => ({
+  deviceId, name: "Synthetic Humidity", type: "TEMPERATURE_SENSOR", state: "ONLINE", location: "cabin",
+  attributes: { enabled: true, temperature: 20, humidity },
+});
+const row = (humidity, timestamp = AT, sourceDeviceId = ID) => ({ sourceDeviceId, timestamp, payload: { humidity } });
+const cue = (humidity, extra = {}) =>
+  bandCue({ device: device(humidity), observedAt: AT, expectedMinutes: 1560, now: NOW, signedIn: true, ...extra });
+
+describe("which tiles get a band", () => {
+  it("only a device a profile binds by exact id", () => {
+    expect(bandBound(ID)).toBe(true);
+    for (const id of ["z2m-temp_mech_room", "z2m-temp_kitchen_2", "ha-cabin-sensor-temp-kitchen-humidity"]) {
+      expect(bandBound(id)).toBe(false);
+    }
+  });
+});
+
+describe("reportTime", () => {
+  it("is the time of the newest report carrying the value on screen", () => {
+    expect(reportTime([row(45), row(44, "2026-11-30T10:00:00Z")], ID, 45)).toBe(AT);
+  });
+  it.each([
+    ["the newest report holds another value", [row(44), row(45, "2026-11-30T10:00:00Z")]],
+    ["the report is another device's", [row(45, AT, "z2m-other")]],
+    ["there is no report", []],
+    ["the read failed", null],
+  ])("is unknown when %s", (_, rows) => {
+    expect(reportTime(rows, ID, 45)).toBeNull();
+  });
+});
+
+describe("bandCue", () => {
+  it("names the band, and the preferred range for an adverse one", () => {
+    expect(cue(45)).toMatchObject({ text: "Humidity normal: Preferred moisture range", attn: "normal", age: "reported 3 h ago" });
+    expect(cue(55)).toMatchObject({ text: "Humidity watch, high: Elevated moisture (preferred 30 to 50%)", attn: "watch" });
+    expect(cue(20).text).toBe("Humidity watch, low: Dry (preferred 30 to 50%)");
+    expect(cue(65).attn).toBe("alert");
+    expect(cue(45).title).toContain("indoor-rh version 1");
+  });
+
+  it("uses the check-in window as the freshness limit, to the minute", () => {
+    expect(cue(45, { observedAt: new Date(NOW - 1560 * 60000).toISOString() }).attn).toBe("normal");
+    expect(cue(45, { observedAt: new Date(NOW - 1560 * 60000 - 1).toISOString() }))
+      .toMatchObject({ text: "Humidity reading is stale", attn: "unavailable" });
+  });
+
+  it("keeps a stale alert as last known", () => {
+    expect(cue(65, { expectedMinutes: 10 })).toMatchObject({
+      text: "Humidity reading is stale. Last known alert, high: High moisture; investigate", attn: "last-known-alert",
+    });
+  });
+
+  it.each([
+    ["no report time", { observedAt: null }, "Humidity not classified: freshness unknown"],
+    ["no check-in window", { expectedMinutes: undefined }, "Humidity not classified: freshness unknown"],
+    ["signed out", { observedAt: null, signedIn: false }, "Humidity not classified: sign in to check how recent it is"],
+  ])("never says Normal with %s", (_, extra, text) => {
+    expect(cue(45, extra)).toMatchObject({ text, attn: "unavailable" });
+  });
+
+  it("still shows Watch and Alert when freshness cannot be proven", () => {
+    expect(cue(65, { observedAt: null, signedIn: false })).toMatchObject({
+      text: "Humidity alert, high: High moisture; investigate (preferred 30 to 50%), freshness unknown", attn: "alert",
+    });
+  });
+
+  it("judges the stored reading, not the rounded one the tile shows", () => {
+    // Both display as 50%.
+    expect(cue(50.4).attn).toBe("watch");
+    expect(cue(49.6).attn).toBe("normal");
+  });
+
+  it("does not classify a missing reading", () => {
+    expect(cue(undefined).text).toBe("Humidity not classified: no valid reading");
+  });
+});
+
+describe("the Monitoring tile", () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+  function renderTiles(devices, { signedIn }) {
+    const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => {
+      if (url.includes("/checkin-details")) return { [ID]: { expectedMinutes: 1560 } };
+      if (url.includes("/api/events?")) return [row(45, new Date(Date.now() - 3600000).toISOString())];
+      return {};
+    } }));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) })));
+    render(
+      <ThemeProvider>
+        <AppContext.Provider value={{ devices, displayConfigs: {} }}>
+          <MnSeeView devices={devices} activeLocation="cabin" active={false} reorderMode={false}
+            auth={{ authedFetch, signedIn }} />
+        </AppContext.Provider>
+      </ThemeProvider>
+    );
+    return authedFetch;
+  }
+  const urls = (fetchMock) => fetchMock.mock.calls.map((c) => c[0]);
+
+  it("says Normal when signed in and the report is inside the window", async () => {
+    const fetchMock = renderTiles([device(45)], { signedIn: true });
+
+    expect(await screen.findByText("Humidity normal: Preferred moisture range")).toBeTruthy();
+    expect(screen.getByText("reported 1 h ago")).toBeTruthy();
+    expect(urls(fetchMock).some((u) => u.includes(`/api/events?camera=${ID}&eventTypePrefix=TELEMETRY`))).toBe(true);
+  });
+
+  it("reads no events signed out, and does not say Normal", async () => {
+    const fetchMock = renderTiles([device(45)], { signedIn: false });
+
+    await waitFor(() => expect(urls(fetchMock).some((u) => u.includes("/checkin-details"))).toBe(true));
+    expect(screen.getByText("Humidity not classified: sign in to check how recent it is")).toBeTruthy();
+    expect(urls(fetchMock).some((u) => u.includes("/api/events?"))).toBe(false);
+  });
+
+  it("leaves an unbound sensor's tile and requests as they were", async () => {
+    const fetchMock = renderTiles([device(45, "z2m-temp_mech_room")], { signedIn: true });
+
+    expect(await screen.findByText("Synthetic Humidity")).toBeTruthy();
+    expect(screen.queryByText(/humidity (normal|not classified)/i)).toBeNull();
+    expect(urls(fetchMock).some((u) => u.includes("/checkin-details") || u.includes("/api/events?"))).toBe(false);
+  });
+});

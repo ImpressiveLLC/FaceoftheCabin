@@ -131,10 +131,17 @@ def build(source, ontology):
             low = bands[0]
             if not (low["state"] == "alert" and low["min"] is None and low["max"] is not None and low["max"] >= limit):
                 raise ProfileError(f"{pid}: the freeze alert below {limit} C must not be weakened")
+        bindings = raw.get("bindings") or []
+        for device in bindings:
+            # A native Zigbee row's report time is a real report; other sources do not carry one yet.
+            if not str(device).startswith("z2m-"):
+                raise ProfileError(f"{pid}: binding {device!r} is not a native Zigbee device id")
+            if any(device in p["bindings"] and p["element"] == element for p in profiles.values()):
+                raise ProfileError(f"{pid}: {device} already has a profile for {element}")
         profiles[pid] = {
             "version": raw["version"], "element": element, "feeder": raw.get("feeder"), "unit": raw["unit"],
             "domain": domain, "selected": raw["selected"], "sources": raw["sources"], "note": raw["note"],
-            "bands": bands,
+            "bands": bands, "bindings": bindings,
         }
     return {
         "generatedBy": "scripts/ontology/generate_attention_profiles.py",
