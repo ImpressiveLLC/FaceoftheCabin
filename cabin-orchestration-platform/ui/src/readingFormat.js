@@ -9,6 +9,7 @@ export const READING_PRECISION = {
   co2:             { decimals: 0 },
   co:              { decimals: 2 },
   airQualityIndex: { decimals: 1 },
+  pm2_5:           { decimals: 1 },
   psi:             { decimals: 1 },
   power:           { decimals: 2 },
   energy:          { decimals: 3 },
@@ -50,7 +51,7 @@ export function readingText(field, value, unit = "") {
 // The attribute keys a device's detail view rounds. Any other attribute is not a reading and is shown as it is.
 const DETAIL_ATTRIBUTE_FIELDS = {
   temperature: "temperature", current_temperature: "temperature", humidity: "humidity",
-  co2: "co2", co: "co", airQualityIndex: "airQualityIndex", psi: "psi",
+  co2: "co2", co: "co", airQualityIndex: "airQualityIndex", pm2_5: "pm2_5", psi: "psi",
   power: "power", energy: "energy", current: "current", voltage: "voltage",
 };
 export function formatAttribute(key, value) {

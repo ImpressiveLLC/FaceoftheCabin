@@ -75,6 +75,61 @@ class HomeAssistantDiscoveryServiceTest {
         service.discoverLocation("cabin");
         assertThat(registry.get("ha-cabin-sensor-plug-energy").attributes()).doesNotContainKey("energy");
     }
+    private static final String GREEK_MU_UNIT = "\u03bcg/m\u00b3";
+
+    private void reportPm(String entityId, String state, String deviceClass, String unit) {
+        when(adapter.discover("cabin")).thenReturn(List.of(new HomeAssistantAdapter.DiscoveredEntity(
+            entityId, state, Map.of("device_class", deviceClass, "unit_of_measurement", unit))));
+        service.discoverLocation("cabin");
+    }
+
+    @Test
+    void aPm25SensorBecomesItsOwnTypeAndCarriesTheConcentrationIntoTelemetry() {
+        for (String unit : List.of(GREEK_MU_UNIT, "\u00b5g/m\u00b3", "ug/m3")) {
+            reportPm("sensor.synthetic_pm2_5", "0.4", "pm25", unit);
+            DeviceStatus status = registry.get("ha-cabin-sensor-synthetic-pm2-5");
+            assertThat(status.type()).isEqualTo(DeviceType.PM2_5_SENSOR);
+            assertThat(status.attributes()).containsEntry("pm2_5", 0.4)
+                .containsEntry("reportsFields", List.of("pm2_5"))
+                .containsEntry("unit_of_measurement", unit)
+                .doesNotContainKey("airQualityIndex");
+        }
+        reportPm("sensor.synthetic_pm2_5", "12.5", "pm25", GREEK_MU_UNIT);
+        CabinEvent last = eventPublisher.published.get(eventPublisher.published.size() - 1);
+        assertThat(last.eventType()).isEqualTo("TELEMETRY");
+        assertThat(last.sourceDeviceId()).isEqualTo("ha-cabin-sensor-synthetic-pm2-5");
+        assertThat(last.payload()).containsEntry("pm2_5", 12.5).containsEntry("unit_of_measurement", GREEK_MU_UNIT)
+            .doesNotContainKey("airQualityIndex");
+    }
+
+    @Test
+    void anUnreadablePm25StateIsNotStoredAndDropsTheLastValue() {
+        for (String state : List.of("unavailable", "unknown", "", "NaN", "Infinity", "-1")) {
+            reportPm("sensor.synthetic_pm2_5", "3.0", "pm25", GREEK_MU_UNIT);
+            reportPm("sensor.synthetic_pm2_5", state, "pm25", GREEK_MU_UNIT);
+            assertThat(registry.get("ha-cabin-sensor-synthetic-pm2-5").attributes()).doesNotContainKey("pm2_5");
+        }
+        reportPm("sensor.synthetic_pm2_5", "0", "pm25", GREEK_MU_UNIT);
+        assertThat(registry.get("ha-cabin-sensor-synthetic-pm2-5").attributes()).containsEntry("pm2_5", 0.0);
+        reportPm("sensor.synthetic_pm2_5", "3.0", "pm25", "ppm");
+        assertThat(registry.get("ha-cabin-sensor-synthetic-pm2-5").attributes())
+            .doesNotContainKey("pm2_5").doesNotContainKey("airQualityIndex");
+    }
+
+    @Test
+    void onlyTheSensorDomainPm25ClassAndAMassConcentrationUnitMakeAPm25Sensor() {
+        record Case(String entityId, String deviceClass, String unit) {}
+        int n = 0;
+        for (Case c : List.of(new Case("sensor.a", "pm10", GREEK_MU_UNIT), new Case("sensor.b", "pm1", GREEK_MU_UNIT),
+                new Case("sensor.c", "pm25", "mg/m\u00b3"), new Case("sensor.d", "pm25", ""),
+                new Case("number.e", "pm25", GREEK_MU_UNIT), new Case("sensor.f", "", GREEK_MU_UNIT))) {
+            reportPm(c.entityId(), "5", c.deviceClass(), c.unit());
+            DeviceStatus status = registry.get("ha-cabin-" + c.entityId().replace('.', '-'));
+            assertThat(status.type()).as(c.entityId()).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+            assertThat(status.attributes()).doesNotContainKey("pm2_5").doesNotContainKey("airQualityIndex");
+        }
+    }
+
     private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
     private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
 
