@@ -1,0 +1,19 @@
+---
+# Signs admins in to the Node-RED editor with Google. See ansible/roles/nodered_google_auth and
+# docs/MAINTENANCE.md "Node-RED sign-in with Google".
+#
+# Before the first run, add this redirect URI to the web OAuth client in Google Cloud Console:
+#   <nodered_public_url>/auth/strategy/callback
+#
+# Run on the M920q, from the ansible/ directory:
+#   ansible-playbook -i inventory.ini playbooks/enable-nodered-google-auth.yml \
+#     --limit cabin -c local -e ansible_become=false --vault-password-file ~/.ansible_vault_pass
+# Undo: add  -e nodered_google_auth_state=absent
+#
+# Run by hand only: it changes who can open the flow editor and restarts Node-RED.
+
+- name: Node-RED sign-in with Google
+  hosts: cabin
+  become: false # docker exec and restart work as the deploy user (docker group)
+  roles:
+    - nodered_google_auth

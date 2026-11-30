@@ -164,6 +164,8 @@ vault_cabin_alert_ntfy_topic: ""  # CRITICAL events persist, just no phone push
 vault_uptime_kuma_username: ""    # blocks the not-yet-built Kuma reconciler only
 vault_uptime_kuma_password: ""
 vault_cloudflare_tunnel_token: "" # backup/reference only — see vars.yml's comment
+# Node-RED can instead sign in with Google (playbooks/enable-nodered-google-auth.yml), which needs
+# vault_google_client_secret and no Node-RED password.
 vault_nodered_admin_username: ""  # Node-RED editor stays unauthenticated until set — see playbooks/enable-nodered-auth.yml
 vault_nodered_admin_password: ""
 vault_resend_api_key: ""          # Tier 2 managed-user magic-link invites fail loudly until set

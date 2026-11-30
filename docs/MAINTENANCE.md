@@ -1569,6 +1569,44 @@ http://localhost:1880/`, which stays `200` by design even when
 
 ---
 
+## Node-RED sign-in with Google
+
+Replaces the editor's username and password with the owner's Google sign-in
+(`ansible/roles/nodered_google_auth`). Only the addresses in `nodered_google_admin_emails`
+(`ansible/group_vars/cabin/vars.yml`) are admitted, each with full permission. Not yet run on a host.
+
+Setup, once:
+
+1. In Google Cloud Console, open the web OAuth client the apps already use and add the authorized redirect
+   URI `https://nates-little-m920q.tailb20f8b.ts.net/auth/strategy/callback`.
+2. The vault needs `vault_google_client_secret` (that client's secret). The playbook stops before changing
+   anything if it is empty.
+3. On the M920q, from `ansible/`:
+   ```bash
+   ansible-playbook -i inventory.ini playbooks/enable-nodered-google-auth.yml \
+     --limit cabin -c local -e ansible_become=false --vault-password-file ~/.ansible_vault_pass
+   ```
+
+The playbook installs `passport-google-oauth20` (needs npm registry access), writes `google-auth.js` and
+`google-auth.json` (the secret, mode 0600) beside `settings.js`, backs up `settings.js`, appends one marked
+block and restarts Node-RED, which pauses flows for a few seconds. If Node-RED does not come back offering
+Google sign-in, the block is removed and Node-RED restarted with the earlier sign-in. The playbook refuses
+to start unless a sign-in already works. If the Google files or package go missing later, Node-RED still
+starts, keeps the earlier sign-in and logs "Google sign-in is unavailable"; with no earlier sign-in, nobody
+can sign in.
+
+Undo: the same command with `-e nodered_google_auth_state=absent`. The username and password below then
+apply again. `httpNodeAuth` is not changed either way.
+
+Sign in with **Open ↗** on Rules & Alerts, which opens the editor in its own tab, over Tailscale. Google
+does not run inside the embedded panel, and the panel may still ask to sign in because the browser can keep
+its storage separate from the tab. A sign-in lasts seven days (Node-RED's default).
+
+If Google refuses with `redirect_uri_mismatch`, the URI in step 1 differs from `nodered_public_url`. If the
+page returns to the sign-in button, the account is not listed.
+
+---
+
 ## Grafana — Off-Tailscale Access via Cloudflare + Google OAuth
 
 **UPDATE 2026-08-08: the embedded panel's white-screen is NOT fixable
@@ -2288,6 +2326,35 @@ container was created from, only when it still resolves to the platform manifest
 nameable running image is deployed without a rollback image and the log says so (`no rollback image for ...`).
 
 Offline test: `bash scripts/test_deploy_ui.sh` (stub `docker` and `curl`). The health check proves the page is served, not that it works.
+
+---
+
+### Alert history retention (W-64a): 365 days, warn at 300, the owner deletes
+
+`alert_history` (Postgres) is kept 365 days (Nate, 2026-11-30). Nothing deletes it automatically: not the backend, not a
+timer. `GET /api/system/health` carries `alertHistory` with `status` (`ok`, `warn` from 300 days, or `unavailable`) and
+`oldestRemovableRowAgeDays`; the backend also logs a warning when it reads a row that old. No screen shows it yet.
+
+Each alert's latest raised or resolved row is kept however old, because it says whether that alert is still open; those
+rows are not counted in the age.
+
+Run on the M920q, from the repository checkout. The first form only lists:
+
+```bash
+scripts/host/cabin-alert-history-prune
+```
+
+Check the count, make sure a current database backup exists, then delete (it asks you to type the count). There is no
+undo outside a backup:
+
+```bash
+scripts/host/cabin-alert-history-prune --apply
+```
+
+`--list` also prints the rows (the first 200). `--days N` keeps longer (never less than 365). `--apply` deletes in one
+statement that is undone if the number of rows differs from the number you typed. The health figures follow
+`cabin.alert-history.retention-days` (365) and `cabin.alert-history.warn-after-days` (300); they change what is
+reported, not what the script deletes. Tests: `bash scripts/host/test_cabin_alert_history_prune.sh`.
 
 ---
 

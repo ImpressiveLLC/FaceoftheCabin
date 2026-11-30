@@ -1,5 +1,6 @@
 package com.cabin.orchestrator.api;
 
+import com.cabin.orchestrator.alerts.AlertHistoryRetentionService;
 import com.cabin.orchestrator.devices.DeviceHealthMonitor;
 import com.cabin.orchestrator.platforminfo.PlatformInfoService;
 import com.cabin.orchestrator.security.GoogleAuthInterceptor;
@@ -9,6 +10,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -19,15 +21,21 @@ public class SystemController {
     private final DeviceHealthMonitor healthMonitor;
     private final PlatformInfoService platformInfoService;
 
-    public SystemController(DeviceHealthMonitor healthMonitor, PlatformInfoService platformInfoService) {
+    private final AlertHistoryRetentionService alertHistoryRetention;
+
+    public SystemController(DeviceHealthMonitor healthMonitor, PlatformInfoService platformInfoService,
+                            AlertHistoryRetentionService alertHistoryRetention) {
         this.healthMonitor = healthMonitor;
         this.platformInfoService = platformInfoService;
+        this.alertHistoryRetention = alertHistoryRetention;
     }
 
-    /** Overall platform health: device counts, Z2M bridge state, stale device list. */
+    /** Overall platform health: device counts, Z2M bridge state, stale device list, alert-history age (W-64a). */
     @GetMapping("/health")
     public Map<String, Object> systemHealth() {
-        return healthMonitor.getSystemHealth();
+        Map<String, Object> health = new LinkedHashMap<>(healthMonitor.getSystemHealth());
+        health.put("alertHistory", alertHistoryRetention.summary());
+        return health;
     }
 
     /**

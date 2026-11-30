@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Append-only alert history (W-64). Holds only what no other table does:
@@ -16,7 +17,7 @@ import java.util.Map;
  * stateless by design) and every acknowledgment action. Automation alerts
  * are NOT copied here -- they already live in cabin_event.
  *
- * Rows are never updated or deleted by application code. Same idempotent
+ * Rows are never updated or deleted by application code (retention is the owner's script, W-64a). Same idempotent
  * CREATE TABLE IF NOT EXISTS pattern as JdbcAlertAcknowledgmentStore.
  */
 @Repository
@@ -93,6 +94,20 @@ public class JdbcAlertHistoryStore {
             rs.getString("alert_key"), rs.getString("kind"), rs.getString("device_id"), rs.getString("condition"),
             rs.getString("action"), rs.getLong("n"),
             rs.getTimestamp("first_at").toInstant(), rs.getTimestamp("last_at").toInstant()), args.toArray());
+    }
+
+    /**
+     * W-64a: the time of the oldest row retention could remove, i.e. any row except each alert key's latest
+     * RAISED/RESOLVED row, which says whether that alert is open and is kept however old. Same rule as
+     * scripts/host/alert-history-prune.sql.
+     */
+    public Optional<Instant> oldestRemovable() {
+        Timestamp oldest = jdbc.queryForObject("""
+            SELECT MIN(occurred_at) FROM alert_history WHERE id NOT IN (
+              SELECT DISTINCT ON (alert_key) id FROM alert_history
+              WHERE action IN ('RAISED','RESOLVED')
+              ORDER BY alert_key, occurred_at DESC, id DESC)""", Timestamp.class);
+        return Optional.ofNullable(oldest).map(Timestamp::toInstant);
     }
 
     /** alertKey -> latest of its RAISED/RESOLVED rows' action. A key is "open" iff its value is RAISED. */
