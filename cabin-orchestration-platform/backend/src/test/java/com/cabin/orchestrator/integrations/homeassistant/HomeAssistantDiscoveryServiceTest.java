@@ -130,6 +130,46 @@ class HomeAssistantDiscoveryServiceTest {
         }
     }
 
+    private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
+    private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
+
+    private void report(String site, String entityId, String state) {
+        when(adapter.discover(site)).thenReturn(List.of(
+            new HomeAssistantAdapter.DiscoveredEntity(entityId, state, Map.of("attribution", "synthetic"))));
+        service.discoverLocation(site);
+    }
+
+    @Test
+    void auroraAlertExposesOnAndOffAndNeverKeepsAnOldValue() {
+        report("cabin", AURORA_ALERT, "on");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "on");
+        report("cabin", AURORA_ALERT, "off");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "off");
+        for (String state : List.of("unavailable", "unknown", "", "1")) {
+            report("cabin", AURORA_ALERT, "on");
+            report("cabin", AURORA_ALERT, state);
+            assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "unavailable");
+        }
+    }
+
+    @Test
+    void noOtherBinarySensorOrSiteExposesItsValue() {
+        report("cabin", "binary_sensor.front_door", "on");
+        report("home", AURORA_ALERT, "on");
+        assertThat(registry.get("ha-cabin-binary-sensor-front-door").attributes()).doesNotContainKey("value");
+        assertThat(registry.get("ha-home-binary-sensor-aurora-visibility-visibility-alert").attributes())
+            .doesNotContainKey("value");
+    }
+
+    @Test
+    void auroraAlertValueStaysOutOfEventPayloadsAndLeavesTheCandidateDisabled() {
+        report("cabin", AURORA_ALERT, "off");
+        report("cabin", AURORA_ALERT, "on");
+        assertThat(eventPublisher.published).isEmpty();
+        assertThat(registry.get(AURORA_ALERT_ID).attributes())
+            .containsEntry("candidate", true).containsEntry("enabled", false);
+    }
+
     @BeforeEach
     void setUp() {
         adapter = mock(HomeAssistantAdapter.class);
