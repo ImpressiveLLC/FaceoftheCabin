@@ -975,6 +975,13 @@ describe("SensorHistoryPanel", () => {
   });
 });
 
+// jsdom has no PointerEvent; a MouseEvent carrying the pointer fields reaches the same React handlers.
+function pointer(type, clientX, clientY) {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX, clientY });
+  Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: "mouse" } });
+  return event;
+}
+
 describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)", () => {
   afterEach(() => { cleanup(); localStorage.clear(); });
 
@@ -994,7 +1001,7 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
       location: "cabin", attributes: { temperature: 99, enabled: false } };
     const { container } = render(
       <AppContext.Provider value={{ displayConfigs: {} }}>
-        <MnSeeView devices={[tempA, disabled]} activeLocation="cabin" active={false} reorderMode={false} />
+        <MnSeeView devices={[tempA, disabled]} activeLocation="cabin" active={false} />
       </AppContext.Provider>
     );
     const kpiGrid = container.querySelector(".kpi-grid");
@@ -1007,7 +1014,7 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
       state: "ONLINE", location: "cabin", attributes: { occupancy: true, battery: 100 } };
     const renderWith = (auth) => render(
       <AppContext.Provider value={{ displayConfigs: {} }}>
-        <MnSeeView devices={[tempA, motion]} activeLocation="cabin" active={false} reorderMode={false} auth={auth} />
+        <MnSeeView devices={[tempA, motion]} activeLocation="cabin" active={false} auth={auth} />
       </AppContext.Provider>
     );
 
@@ -1030,7 +1037,7 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
       state:"ONLINE",attributes:{enabled:true,parentDeviceId:"legacy-parent",entityId:"sensor.watts",
         serviceRole:"measurement",sourceReportedFields:["power"],power:0}};
     const {container}=render(<AppContext.Provider value={{displayConfigs:{}}}>
-      <MnSeeView devices={[parent,service]} activeLocation="cabin" active={false} reorderMode={false}/>
+      <MnSeeView devices={[parent,service]} activeLocation="cabin" active={false}/>
     </AppContext.Provider>);
     const grid=container.querySelector(".kpi-grid");
     expect(within(grid).getByText("Dehumidifier")).toBeTruthy();
@@ -1041,15 +1048,14 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
     expect(parent.attributes.enabled).toBe(false);
   });
 
-  it("opens the parent device from a service tile by click and keyboard, but not while reordering", () => {
+  it("opens the parent device from a service tile by click and keyboard", () => {
     const parent={...tempA,deviceId:"parent"};
     const service={...tempB,attributes:{temperature:22,parentDeviceId:"parent"}};
     const focus=vi.fn(), panel=vi.fn();
-    const renderTiles=reorder=>render(<AppContext.Provider value={{displayConfigs:{},
+    render(<AppContext.Provider value={{displayConfigs:{},
       devices:[parent,service],setPendingDeviceFocus:focus,setActivePanel:panel}}>
-      <MnSeeView devices={[service]} activeLocation="cabin" active={false} reorderMode={reorder}/>
+      <MnSeeView devices={[service]} activeLocation="cabin" active={false}/>
     </AppContext.Provider>);
-    const view=renderTiles(false);
     const tile=screen.getByRole("button",{name:"Open Temp B in Devices"});
     fireEvent.click(tile);
     expect(focus).toHaveBeenLastCalledWith("parent");
@@ -1057,10 +1063,6 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
     fireEvent.keyDown(tile,{key:"Enter"});
     fireEvent.keyDown(tile,{key:" "});
     expect(focus).toHaveBeenCalledTimes(3);
-    view.unmount(); focus.mockClear(); panel.mockClear();
-    const reordered=renderTiles(true);
-    fireEvent.click(reordered.container.querySelector(".kpi-tile"));
-    expect(focus).not.toHaveBeenCalled();
   });
 
   it("renders tiles in the saved order, not the old fixed type-bucket order", () => {
@@ -1070,7 +1072,7 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["lock-a", "temp-b", "temp-a"]));
     const { container } = render(
       <AppContext.Provider value={{ displayConfigs: {} }}>
-        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} reorderMode={false} />
+        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} />
       </AppContext.Provider>
     );
     // Scoped to .kpi-grid -- SensorHistoryPanel's own sensor picker also
@@ -1083,20 +1085,19 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
   it("drags the real grid tile itself, not a separate list row, and persists the new order", () => {
     const { container } = render(
       <AppContext.Provider value={{ displayConfigs: {} }}>
-        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} reorderMode={true} />
+        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} />
       </AppContext.Provider>
     );
     const kpiGrid = container.querySelector(".kpi-grid");
     const tileA = within(kpiGrid).getByText("Temp A").closest(".kpi-tile");
     const tileLock = within(kpiGrid).getByText("Lock A").closest(".kpi-tile");
-    expect(tileA.getAttribute("draggable")).toBe("true");
 
-    // jsdom's synthetic drag events need dataTransfer supplied explicitly
-    // -- a real browser always populates it, jsdom does not.
-    const dataTransfer = {};
-    fireEvent.dragStart(tileA, { dataTransfer });
-    fireEvent.dragOver(tileLock, { dataTransfer });
-    fireEvent.drop(tileLock, { dataTransfer });
+    // jsdom does no layout, so say which element is under the pointer.
+    document.elementFromPoint = () => tileLock;
+    fireEvent(tileA, pointer("pointerdown", 0, 0));
+    fireEvent(window, pointer("pointermove", 40, 40));
+    fireEvent(window, pointer("pointerup", 40, 40));
+    delete document.elementFromPoint;
 
     // No saved order existed beforehand, so natural array order was
     // [temp-a, temp-b, lock-a] (indices 0,1,2). Dragging temp-a (0) onto

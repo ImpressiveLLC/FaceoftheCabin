@@ -18,9 +18,9 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
 
-function View({ devices, enabled = true, location = "cabin", reorderMode = false }) {
+function View({ devices, enabled = true, location = "cabin" }) {
   return <AppContext.Provider value={{ displayConfigs: {} }}>
-    <MnSeeView devices={devices} activeLocation={location} active={false} reorderMode={reorderMode}
+    <MnSeeView devices={devices} activeLocation={location} active={false}
       sharedPreferencesEnabled={enabled} />
   </AppContext.Provider>;
 }
@@ -41,20 +41,20 @@ describe("Monitoring read-through contract", () => {
     expect(() => validateMonitoringPreferences(value, "cabin")).toThrow();
   });
 
-  it("flag-off neither fetches preferences nor changes saved order and drag", () => {
+  it("flag-off neither fetches preferences nor changes saved order", () => {
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["b", "a"]));
-    const view = render(<View devices={[temperature("a"), temperature("b")]} enabled={false} reorderMode />);
+    const view = render(<View devices={[temperature("a"), temperature("b")]} enabled={false} />);
     expect(labels(view.container)[0]).toContain("b");
-    expect(view.container.querySelector('[draggable="true"]')).not.toBeNull();
+    expect(view.container.querySelector(".kpi-movable")).not.toBeNull();
     expect(fetch.mock.calls.some(([url]) => url.includes("monitoring-preferences"))).toBe(false);
   });
 
-  it("shared order ignores browser order and disables misleading local drag", async () => {
+  it("shared order ignores an old browser order and writes nothing until a tile is dropped", async () => {
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["b", "a"]));
-    const view = render(<View devices={[temperature("a"), temperature("b")]} reorderMode />);
+    const view = render(<View devices={[temperature("a"), temperature("b")]} />);
     await waitFor(() => expect(labels(view.container)[0]).toContain("a"));
-    expect(view.container.querySelector('[draggable="true"]')).toBeNull();
-    expect(within(view.container).getByText(/Tile drag is off in shared mode/)).toBeTruthy();
+    expect(within(view.container).getByText(/Changes stay only on this screen/)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/shared mode|Tile drag is off/i);
     expect(fetch.mock.calls.every(([, options]) => !options?.method || options.method === "GET")).toBe(true);
   });
 
@@ -94,7 +94,7 @@ describe("Monitoring read-through contract", () => {
     localStorage.setItem("order.monitoring.cabin", JSON.stringify(["b", "a"]));
     preferences.cabin = { broken: true };
     const view = render(<View devices={[temperature("a"), temperature("b")]} />);
-    await within(view.container).findByText(/preferences unavailable/);
+    await within(view.container).findByText(/saved order unavailable/i);
     expect(labels(view.container)[0]).toContain("b");
   });
 
