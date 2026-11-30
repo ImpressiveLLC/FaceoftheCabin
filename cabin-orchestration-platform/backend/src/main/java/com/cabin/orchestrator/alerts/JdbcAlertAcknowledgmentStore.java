@@ -45,8 +45,9 @@ public class JdbcAlertAcknowledgmentStore {
             ack.acknowledgedBy(), Timestamp.from(ack.acknowledgedAt()), ack.acknowledgedSeverity());
     }
 
-    public void clear(String alertKey) {
-        jdbc.update("DELETE FROM alert_acknowledgment WHERE alert_key = ?", alertKey);
+    /** True when there was an acknowledgment to remove. */
+    public boolean clear(String alertKey) {
+        return jdbc.update("DELETE FROM alert_acknowledgment WHERE alert_key = ?", alertKey) > 0;
     }
 
     /**

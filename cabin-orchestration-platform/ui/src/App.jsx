@@ -1690,6 +1690,12 @@ export function checkinStatusLabel(state, checkinStatus) {
   }
 }
 
+// A row the hub has not heard from since it started reads as waiting, not as an unknown fault.
+const awaitingFirstReport = device => device?.attributes?.awaitingFirstReport === true;
+export function deviceStateText(device, state = device?.state) {
+  return state === "UNKNOWN" && awaitingFirstReport(device) ? "Waiting for report" : state;
+}
+
 function useCheckinStatuses(apiBase, authedFetch = fetch) {
   const [statuses, setStatuses] = useState({});
   useEffect(() => {
@@ -5116,7 +5122,7 @@ export const DmDeviceRow = forwardRef(function DmDeviceRow(
         </span>
       )}
       <span className={`state-badge ${override ? override.cls : stateColor(device.state)}`}>
-        {override ? override.text : device.state}
+        {override ? override.text : deviceStateText(device)}
       </span>
       {auth && <DmPowerToggle device={device} auth={auth} />}
       {onToggled && <DmRowEnableToggle device={device} onToggled={onToggled} auth={auth} />}
@@ -5203,11 +5209,12 @@ export function DmDeviceDetail({ device, checkinStatus, checkinDetail, onConfigu
         <div className="dm-detail-row"><span>Location</span><span>{device.location}</span></div>
         <div className="dm-detail-row"><span>State</span>
           <span className={`state-badge ${override ? override.cls : stateColor(device.state)}`}>
-            {override ? override.text : device.state}
+            {override ? override.text : deviceStateText(device)}
           </span>
         </div>
         <div className="dm-detail-row"><span>Last seen</span>
-          <span>{device.lastSeen ? new Date(device.lastSeen).toLocaleString() : "—"}</span>
+          <span>{awaitingFirstReport(device) ? "No report since the hub restarted"
+            : device.lastSeen ? new Date(device.lastSeen).toLocaleString() : "—"}</span>
         </div>
       </div>
       {checkinDetail?.reason && (
@@ -5270,7 +5277,7 @@ export function DmDeviceDetail({ device, checkinStatus, checkinDetail, onConfigu
               "Previously exposed device" card above instead. The three import
               provenance keys have the "Imported from" row above -- only when
               importedFrom is set, so an unrelated originalId is never hidden. */}
-          {Object.entries(device.attributes)
+          {Object.entries(device.attributes).filter(([key]) => key !== "awaitingFirstReport")
             .filter(([k]) => !["category", "capabilities", "parentDeviceId", "lifecycleUpdatedAt"].includes(k))
             .filter(([k]) => !(device.attributes.importedFrom && ["importedFrom", "originalId", "registeredAt"].includes(k)))
             .map(([k, v]) => v != null && (
@@ -5571,6 +5578,8 @@ export function DmEditForm({ device, onSaved, onOpenDiscovery, workflows, onMana
 // ── Self-discovery / assisted-onboarding overlay ──
 // mode="new": a CANDIDATE being reviewed -- "Import" accepts + configures
 //   it in one step (backend: applyLifecycleAction(ACCEPT) + saveConfiguration()).
+//   Takes name and enabled only; a suggested type or capabilities is shown as
+//   text, to be changed afterwards through mode="replace" (W-178).
 // mode="replace": an already-configured device's re-sync -- "Replace" merges
 //   only the checked fields into the live descriptor (backend:
 //   replaceConfiguration()), never touches enabled state.
@@ -5619,8 +5628,8 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
           const top = body.matches?.[0];
           setSelectedFields({
             name: !!top?.suggestedName,
-            type: mode === "new" && !!top?.suggestedType,
-            capabilities: mode === "new" && (top?.suggestedCapabilities || []).length > 0,
+            type: false,
+            capabilities: false,
             enabled: false,
           });
           clearTimers();
@@ -5743,15 +5752,15 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                   <span className="discovery-field-value">{match.suggestedName}</span>
                 </label>
               )}
-              {match.suggestedType && (
+              {mode === "replace" && match.suggestedType && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.type} onChange={() => toggleField("type")} />
                   <span className="discovery-field-label">Type</span>
-                  {mode === "replace" && <span className="discovery-field-current">{device.type} →</span>}
+                  <span className="discovery-field-current">{device.type} →</span>
                   <span className="discovery-field-value">{match.suggestedType}</span>
                 </label>
               )}
-              {(match.suggestedCapabilities || []).length > 0 && (
+              {mode === "replace" && (match.suggestedCapabilities || []).length > 0 && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.capabilities} onChange={() => toggleField("capabilities")} />
                   <span className="discovery-field-label">Capabilities</span>
@@ -5765,6 +5774,14 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                 </label>
               )}
             </div>
+
+            {mode === "new" && (match.suggestedType || (match.suggestedCapabilities || []).length > 0) && (
+              <p className="config-hint">
+                Import keeps this device's current type and capabilities. Suggested:{" "}
+                {[match.suggestedType, (match.suggestedCapabilities || []).join(", ")].filter(Boolean).join("; ")}.
+                {" "}To change them, import first, then use Re-check device info under Change.
+              </p>
+            )}
 
             <div className="dm-why-card">
               <strong>Setup / install info{match.installGuide.mode !== "linkonly" ? ` (${match.installGuide.mode})` : ""}</strong>
@@ -7923,7 +7940,8 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
   const stCls          = severityClass(cfg?.severityOverride) || stateColor(state);
-  const badgeLabel     = cfg?.stateLabelMap?.[state] || state || "UNKNOWN";
+  const badgeLabel     = cfg?.stateLabelMap?.[state]
+    || deviceStateText(devices.find(d => d.deviceId === deviceId), state) || "UNKNOWN";
 
   return (
     <div
@@ -9539,6 +9557,15 @@ function MetaChips({ items }) {
   );
 }
 
+function RulesFocusNotice({ text, onDismiss }) {
+  if (!text) return null;
+  return (
+    <p className="config-hint" role="status">
+      {text} <button type="button" className="active-condition-link" onClick={onDismiss}>Dismiss</button>
+    </p>
+  );
+}
+
 function WorkflowRow({ workflow, auth, devices = [], onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -9774,6 +9801,21 @@ export function WorkflowRulesCard({ workflows = [], auth, devices = [], defaultL
   const [creating, setCreating] = useState(false);
   const { isCollapsed, toggle } = useCollapsedSections("collapsed.workflowList");
   const collapsed = isCollapsed("main");
+  const { pendingRulesFocus, setPendingRulesFocus, workflowsLoaded } = useApp() || {};
+  const [focusNotice, setFocusNotice] = useState(null);
+  // A listed target is consumed by its WorkflowRow, which needs the list open. A target that is not listed
+  // is reported and cleared here, so it cannot open something on a later visit (W-64b).
+  useEffect(() => {
+    if (pendingRulesFocus?.kind !== "workflow") return;
+    if (workflows.some(w => w.workflowId === pendingRulesFocus.id)) {
+      setFocusNotice(null);
+      if (collapsed) toggle("main");
+      return;
+    }
+    if (!workflowsLoaded) return;
+    setFocusNotice("That workflow isn't in this list. It may have been removed, belong to another location, or the list may not have loaded.");
+    setPendingRulesFocus?.(null);
+  }, [pendingRulesFocus, setPendingRulesFocus, workflows, workflowsLoaded, collapsed, toggle]);
   return (
     <div className="sidebar-card">
       <div className="sidebar-card-header">
@@ -9790,6 +9832,7 @@ export function WorkflowRulesCard({ workflows = [], auth, devices = [], defaultL
         )}
       </div>
       <p className="config-hint">Real, persisted trigger → action rules (separate from the rules below and from Node-RED).</p>
+      <RulesFocusNotice text={focusNotice} onDismiss={() => setFocusNotice(null)} />
       <RecentExecutionsList workflows={workflows} activeLocation={activeLocation} auth={auth} />
       {workflows.length === 0 && <p className="config-hint">No workflows configured yet.</p>}
       {!collapsed && workflows.length > 0 && (
@@ -9998,14 +10041,19 @@ function BuiltinRules({ location, auth }) {
   const { pendingRulesFocus, setPendingRulesFocus } = useApp() || {};
   const [focusedRuleId, setFocusedRuleId] = useState(null);
   const focusedRowRef = useRef(null);
-  // Only consumed once the catalog has loaded and actually contains the
-  // rule -- otherwise the focus would be cleared before there is a row to
-  // scroll to.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [focusNotice, setFocusNotice] = useState(null);
+  // Consumed only once the catalog load has finished, so there is a row to scroll to. A rule that is not
+  // there is reported and cleared (W-64b).
   useEffect(() => {
-    if (pendingRulesFocus?.kind !== "rule" || !rules?.some(r => r.ruleId === pendingRulesFocus.id)) return;
-    setFocusedRuleId(pendingRulesFocus.id);
+    if (pendingRulesFocus?.kind !== "rule" || (!rules && !loadFailed)) return;
+    const found = !!rules?.some(r => r.ruleId === pendingRulesFocus.id);
+    setFocusedRuleId(found ? pendingRulesFocus.id : null);
+    setFocusNotice(found ? null : rules
+      ? "That rule isn't in this location's backend rules."
+      : "The rule catalog could not be loaded, so that rule can't be shown.");
     setPendingRulesFocus?.(null);
-  }, [pendingRulesFocus, rules, setPendingRulesFocus]);
+  }, [pendingRulesFocus, rules, loadFailed, setPendingRulesFocus]);
   useEffect(() => { if (focusedRuleId) focusedRowRef.current?.scrollIntoView?.({ block: "nearest" }); }, [focusedRuleId]);
 
   useEffect(() => {
@@ -10016,9 +10064,11 @@ function BuiltinRules({ location, auth }) {
         return response.json();
       })
       .then(list => {
-        if (!cancelled) setRules(Array.isArray(list) ? list.filter(rule => rule?.ruleId) : []);
+        if (cancelled) return;
+        setLoadFailed(false);
+        setRules(Array.isArray(list) ? list.filter(rule => rule?.ruleId) : []);
       })
-      .catch(() => { if (!cancelled) setRules(null); });
+      .catch(() => { if (!cancelled) { setRules(null); setLoadFailed(true); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.apiBase, auth]);
@@ -10027,6 +10077,7 @@ function BuiltinRules({ location, auth }) {
     <div className="sidebar-card">
       <strong>{loc.label} Backend Rules</strong>
       <p className="config-hint">Read from the backend evaluator. These are separate from the Node-RED and Home Assistant flows.</p>
+      <RulesFocusNotice text={focusNotice} onDismiss={() => setFocusNotice(null)} />
       {rules === null && <p className="config-hint">Rule catalog unavailable — no status inferred.</p>}
       {rules?.map(r => (
         <div key={r.ruleId} className={`rule-row${focusedRuleId === r.ruleId ? " rule-row-focused" : ""}`}
@@ -10675,6 +10726,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
   useEffect(() => localStorage.setItem("deviceCountMode", deviceCountMode), [deviceCountMode]);
   const [devices,        setDevices]        = useState([]);
   const [workflows,      setWorkflows]      = useState([]);
+  const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
   const [config,         setConfig]         = useState({});
   const [connected,      setConnected]      = useState(false);
   const [apiError,       setApiError]       = useState(null); // { message, at } | null -- see refreshDevices
@@ -10800,7 +10852,11 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
       attempts.push(fetch(`${LOCATIONS.home.apiBase}/api/rules/workflows`)
         .then(r => r.ok ? r.json() : []).catch(() => []));
     }
-    Promise.all(attempts).then(results => { const next = results.flat(); setWorkflows(prev => keepIfSame(prev, next)); });
+    Promise.all(attempts).then(results => {
+      const next = results.flat();
+      setWorkflows(prev => keepIfSame(prev, next));
+      setWorkflowsLoaded(true);
+    });
   }, [activeLocation]);
 
   useEffect(() => {
@@ -10841,7 +10897,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
       lifecycleLabels,
       setActivePanel,
       pendingDeviceFocus, setPendingDeviceFocus,
-      pendingRulesFocus, setPendingRulesFocus,
+      pendingRulesFocus, setPendingRulesFocus, workflowsLoaded,
     }}>
       <div className="app-shell">
         <NavRail active={activePanel} onSelect={setActivePanel} alertLevels={alertLevels} />

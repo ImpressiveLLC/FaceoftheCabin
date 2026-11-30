@@ -197,6 +197,15 @@ public class CabinEventService implements DeviceEventLookup {
         return rows.isEmpty() ? null : fromRow(rows.get(0));
     }
 
+    /** The newest TELEMETRY row of each device at or after {@code since}. */
+    public List<CabinEvent> latestTelemetryByDevice(Instant since) {
+        return jdbc.queryForList("""
+            SELECT DISTINCT ON (device_id) * FROM cabin_event
+            WHERE event_type = 'TELEMETRY' AND time >= ? AND device_id IS NOT NULL
+            ORDER BY device_id, time DESC
+            """, java.sql.Timestamp.from(since)).stream().map(this::fromRow).toList();
+    }
+
     /**
      * Same as recent(), plus real server-side pagination (offset) and an
      * eventType-prefix filter -- added 2026-08-07 (Phase 7 §4a/§4c) so

@@ -710,7 +710,14 @@ right now"; it is not the history. Things worth knowing when debugging:
   (`"WORKFLOW_" + workflowId`, or a built-in rule id); a
   `WORKFLOW_UNCONFIRMED_` alert is a failed command confirmation and links
   to its device only. They hand off through `pendingRulesFocus`, the twin
-  of `pendingDeviceFocus`.
+  of `pendingDeviceFocus`. When the target is not there (removed, another
+  location, or the list did not load), the card says so and clears the
+  request (W-64b).
+- **Paging stops at the newest 500 entries** (`PER_SOURCE_CAP`). A page that
+  crosses it is cut there, and an `offset` of 500 or more gets 400. Filter
+  by `deviceId` to see further back. The table itself has no retention yet.
+- **UN_IGNORED means something was silenced.** Clearing a key that has no
+  acknowledgment succeeds and logs nothing.
 - **IGNORED has no expiry.** Un-ignore now exists in the UI (Alert History →
   "Silenced right now"); before W-64 the only way back was the DELETE API.
 
@@ -2269,6 +2276,14 @@ SONOFF SNZB-02P sensor. Four symptoms, three causes.
 *A working incident log — real problems found and fixed, kept here so
 the next person (or session) doesn't have to rediscover them.*
 
+### Recognize this device offered Type and Capabilities and ignored them (found 2026-11-30, W-178)
+
+**Symptom.** In the lookup overlay for a candidate, Type and Capabilities were ticked by default. Import reported success, but the device kept its old type and capabilities.
+
+**Root cause.** `POST /api/devices/{id}/discovery/apply` with `mode=new` read only `name` and `enabled`. On `main` that day the Python lookup providers sent no suggested type or capabilities; the backend's local-only fallback (lookup service unreachable) suggested the device's current ones.
+
+**Fix.** The overlay shows suggestions as text in new mode and sends neither. The endpoint rejects a `mode=new` request that would change either, before accepting the candidate; values equal to the current ones are accepted, so a page loaded before the deploy keeps working. To change type or capabilities, import first, then use *Re-check device info* (`mode=replace`).
+
 ### Two Kidde temperatures (72.5 °F and 48.9 °F): the 72.5 is a frozen retained MQTT test message, not a second reporter (found 2026-11-22, cleanup pending)
 
 **Symptom.** The cabin shows two Kidde temperature tiles at once, 72.5 °F and 48.9 °F, with humidity 45.2 % and 46.7 %. They look like one device reporting twice.
@@ -3282,6 +3297,23 @@ D29 and the backlog): unknown devices held until the catalog matches them (W-162
 read from the catalog (W-163), and source staleness from a source-reported time for the Kidde unit
 (W-171). D29 is recorded and still waits for Nate's direct confirmation. A required online lookup at add
 or edit that fetches check-in intervals was not found in these records or in the code.
+
+## Device state after a backend restart
+
+Live device state is held in memory. At startup, `LastReportRestore` gives each MQTT device that has not
+reported yet its newest `TELEMETRY` row from the last 7 days: readings and that row's time as last seen. A
+broker's retained replay is not a report: values and state it already set are kept, and the time is still
+restored. The row is `ALARM` if it already was, or its combined values hold a leak, smoke or alarm flag;
+otherwise an unheard `UNKNOWN` row becomes `ONLINE`. It publishes no event. A write assembled before the
+restore and applied after it still carries the start time; the registry keeps the restored time and lays
+that write's values over the restored ones, or ignores them if a live report has arrived since. The check-in monitor
+then judges the real time, so a long-silent device reads late or not responding. Home Assistant rows are not
+restored; the next poll (about a minute) reads them.
+
+A row with no report since startup carries `awaitingFirstReport`. The app shows "Waiting for report" instead
+of `UNKNOWN`, and does not show the start time as Last seen. Cameras and network-scan rows send no
+`TELEMETRY`, so they stay waiting until their own adapter updates them. If many sensors wait after a deploy,
+look for "Restored the last report for" in the backend log.
 
 ## Humidity band on a Monitoring tile (W-177 P3)
 

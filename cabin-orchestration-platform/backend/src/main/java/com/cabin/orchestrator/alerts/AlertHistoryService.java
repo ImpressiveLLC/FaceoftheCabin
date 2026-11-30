@@ -18,7 +18,11 @@ import java.util.List;
 public class AlertHistoryService {
 
     static final List<String> AUTOMATION_EVENT_TYPES = List.of("AUTOMATION_ALERT", "WORKFLOW_ACTION", "WORKFLOW_UNCONFIRMED");
-    private static final int PER_SOURCE_CAP = 500;
+    /**
+     * Each source is read newest-first up to this many rows, so only the newest this-many merged entries are
+     * known to be complete. Nothing past it is returned.
+     */
+    public static final int PER_SOURCE_CAP = 500;
 
     private final JdbcAlertHistoryStore store;
     private final CabinEventService events;
@@ -40,8 +44,9 @@ public class AlertHistoryService {
             merged.add(fromEvent(e));
         }
         merged.sort(Comparator.comparing(AlertHistoryEntry::occurredAt).reversed());
-        int from = Math.min(Math.max(offset, 0), merged.size());
-        int to = Math.min(from + Math.max(limit, 0), merged.size());
+        int complete = Math.min(merged.size(), PER_SOURCE_CAP);
+        int from = Math.min(Math.max(offset, 0), complete);
+        int to = Math.min(from + Math.max(limit, 0), complete);
         return merged.subList(from, to);
     }
 

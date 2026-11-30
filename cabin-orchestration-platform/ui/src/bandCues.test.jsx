@@ -75,6 +75,12 @@ describe("bandCue", () => {
     });
   });
 
+  it("judges the stored reading, not the rounded one the tile shows", () => {
+    // Both display as 50%.
+    expect(cue(50.4).attn).toBe("watch");
+    expect(cue(49.6).attn).toBe("normal");
+  });
+
   it("does not classify a missing reading", () => {
     expect(cue(undefined).text).toBe("Humidity not classified: no valid reading");
   });

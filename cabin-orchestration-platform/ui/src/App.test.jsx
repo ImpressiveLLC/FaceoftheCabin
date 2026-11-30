@@ -3582,6 +3582,47 @@ describe("DeviceDiscoveryOverlay", () => {
     expect(body.fields.name).toBe("SONOFF SNZB-04P Contact Sensor");
   });
 
+  it("new mode does not offer type or capabilities, says how to change them, and does not send them (W-178)", async () => {
+    mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [{ ...realMatch, suggestedType: "WATER_LEAK_SENSOR" }] });
+    const onApplied = vi.fn();
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={onApplied} />);
+    await screen.findByText(realMatch.summary);
+
+    expect(screen.queryByRole("checkbox", { name: /type/i })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /capabilities/i })).toBeNull();
+    const note = screen.getByText(/import keeps this device's current type and capabilities/i);
+    expect(note.textContent).toContain("WATER_LEAK_SENSOR");
+    expect(note.textContent).toContain("TELEMETRY, ACCESS_CONTROL");
+    expect(note.textContent).toContain("Re-check device info");
+
+    fireEvent.click(screen.getByRole("button", { name: /import this device/i }));
+
+    await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    const applyCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/discovery/apply"));
+    expect(JSON.parse(applyCall[1].body).fields).toEqual({ name: realMatch.suggestedName, enabled: false });
+  });
+
+  it("replace mode sends type and capabilities only once a person checks them", async () => {
+    mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
+    const onApplied = vi.fn();
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="replace" onClose={() => {}} onApplied={onApplied} />);
+    await screen.findByText(realMatch.summary);
+
+    const type = screen.getByRole("checkbox", { name: /type/i });
+    const capabilities = screen.getByRole("checkbox", { name: /capabilities/i });
+    expect(type.checked).toBe(false);
+    expect(capabilities.checked).toBe(false);
+    fireEvent.click(type);
+    fireEvent.click(capabilities);
+    fireEvent.click(screen.getByRole("button", { name: /replace device settings with new definitions/i }));
+
+    await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    const applyCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/discovery/apply"));
+    const { fields } = JSON.parse(applyCall[1].body);
+    expect(fields.type).toBe("CONTACT_SENSOR");
+    expect(fields.capabilities).toEqual(realMatch.suggestedCapabilities);
+  });
+
   it("replace mode shows the current value struck through next to the suggested value", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
     const assignedDevice = { ...candidateDevice, name: "Old name", type: "MOTION_SENSOR" };
@@ -4965,18 +5006,62 @@ describe("rules focus lands on the matching row (W-64)", () => {
     expect(screen.getByText("Safety Alarm").closest(".rule-row").className).not.toContain("rule-row-focused");
   });
 
-  it("ignores a focus request for a workflow that isn't listed", async () => {
+  const oneWorkflow = [{ workflowId: "wf-a", name: "A", location: "cabin", enabled: true, actions: [] }];
+  function renderWorkflowFocus(workflowsLoaded, id = "gone") {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
     const setPendingRulesFocus = vi.fn();
     render(
-      <AppContext.Provider value={{ pendingRulesFocus: { kind: "workflow", id: "gone" }, setPendingRulesFocus }}>
-        <WorkflowRulesCard workflows={[{ workflowId: "wf-a", name: "A", location: "cabin", enabled: true, actions: [] }]} auth={{ signedIn: false }} />
+      <AppContext.Provider value={{ pendingRulesFocus: { kind: "workflow", id }, setPendingRulesFocus, workflowsLoaded }}>
+        <WorkflowRulesCard workflows={oneWorkflow} auth={{ signedIn: false }} />
       </AppContext.Provider>
     );
+    return setPendingRulesFocus;
+  }
+
+  it("says so and clears the request when the workflow is gone", async () => {
+    const setPendingRulesFocus = renderWorkflowFocus(true);
+
+    expect(await screen.findByText(/that workflow isn't in this list/i)).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
+    expect(screen.queryByRole("button", { name: "Hide history" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/that workflow isn't in this list/i)).toBeNull();
+  });
+
+  it("keeps the request while the workflow list is still loading", async () => {
+    const setPendingRulesFocus = renderWorkflowFocus(false);
 
     await screen.findByText("A");
     expect(setPendingRulesFocus).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Hide history" })).toBeNull();
+    expect(screen.queryByText(/that workflow isn't in this list/i)).toBeNull();
+  });
+
+  it("opens a collapsed list to reach the workflow", async () => {
+    localStorage.setItem("collapsed.workflowList", JSON.stringify({ main: true }));
+    const setPendingRulesFocus = renderWorkflowFocus(true, "wf-a");
+
+    expect(await screen.findByRole("button", { name: "Hide history" })).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
+    localStorage.clear();
+  });
+
+  it.each([
+    ["is not in the catalog", { ok: true, json: async () => [] }, /that rule isn't in this location's backend rules/i],
+    ["cannot be loaded", { ok: false, status: 503, json: async () => ({}) }, /the rule catalog could not be loaded/i],
+  ])("says so and clears the request when a built-in rule %s", async (_, response, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    const authedFetch = vi.fn((url) => Promise.resolve(
+      url.includes("/api/alerts/rules") ? response : { ok: true, json: async () => [] }));
+    const setPendingRulesFocus = vi.fn();
+    render(
+      <AppContext.Provider value={{ activeLocation: "cabin", activeAlertLocations: [], activeAlerts: [], alertAcknowledgments: [],
+        pendingRulesFocus: { kind: "rule", id: "GONE" }, setPendingRulesFocus }}>
+        <RulesPanel auth={{ authedFetch }} />
+      </AppContext.Provider>
+    );
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
   });
 });
 
