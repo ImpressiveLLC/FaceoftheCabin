@@ -1,0 +1,96 @@
+# Meaning bands for readings (W-177). B2 (ratified 2026-11-27): profiles are separate, versioned records
+# that reference ontology measurement elements. This file is the only place a band number is written.
+#
+# After any edit run:  python scripts/ontology/generate_attention_profiles.py
+# which validates this file against docs/ontology.yaml and writes ui/src/attentionProfiles.json.
+#
+# range is interval notation: [ ] includes the bound, ( ) excludes it, inf is unbounded.
+# ontology_range names a docs/ontology.yaml normal_range key; the band must share that boundary.
+# A changed band needs a new profile version.
+profiles:
+  - id: indoor-rh
+    version: 1
+    element: humidity_percent
+    unit: "%"
+    domain: "[0, 100]"
+    coverage: complete
+    selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
+    sources: [epa-rh]
+    note: "Indoor room air only, not outdoor, attic or duct humidity. Normal means only this range."
+    bands:
+      - {state: watch, direction: low, range: "[0, 30)", label: "Dry", ontology_range: dry}
+      - {state: normal, range: "[30, 50]", label: "Preferred moisture range"}
+      - {state: watch, direction: high, range: "(50, 60)", label: "Elevated moisture"}
+      - {state: alert, direction: high, range: "[60, 100]", label: "High moisture; investigate", ontology_range: mold_risk}
+
+  - id: ambient-local
+    version: 1
+    element: temperature_celsius
+    unit: Cel
+    coverage: complete
+    selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
+    sources: [local-ontology]
+    note: "Occupied indoor air. Local preference, not a health or device standard."
+    bands:
+      - {state: alert, direction: low, range: "(-inf, 3.3)", label: "Local freeze precaution", ontology_range: freeze_risk}
+      - {state: watch, direction: low, range: "[3.3, 15.5)", label: "Cool", ontology_range: cold}
+      - {state: normal, range: "[15.5, 26.6]", label: "Local preferred band", ontology_range: comfortable}
+      - {state: watch, direction: high, range: "(26.6, 35]", label: "Warm", ontology_range: warm}
+      - {state: alert, direction: high, range: "(35, inf)", label: "Hot; review context", ontology_range: hot}
+
+  - id: freeze-precaution
+    version: 1
+    element: temperature_celsius
+    unit: Cel
+    coverage: complete
+    selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
+    sources: [local-ontology, redcross]
+    note: "Ambient air, not pipe temperature. Normal is not a guarantee that a pipe is protected."
+    bands:
+      - {state: alert, direction: low, range: "(-inf, 3.3)", label: "Local freeze precaution", ontology_range: freeze_risk}
+      # 115/9 is exactly 55 F; a rounded decimal would put a 55 F reading in Watch.
+      - {state: watch, direction: low, range: "[3.3, 115/9)", label: "Below proposed cold-weather precaution"}
+      - {state: normal, range: "[115/9, inf)", label: "Above proposed lower precaution; not a pipe guarantee"}
+
+  - id: co2-ventilation
+    version: 1
+    element: carbon_dioxide_concentration
+    unit: ppm
+    domain: "[0, inf)"
+    coverage: complete
+    selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
+    sources: [mdh-co2, hse-co2]
+    note: "A ventilation proxy for an occupied room, never a statement that the air is safe."
+    bands:
+      - {state: normal, range: "[0, 1000)", label: "Below screening threshold"}
+      - {state: watch, direction: high, range: "[1000, 1500]", label: "Review ventilation trend"}
+      - {state: alert, direction: high, range: "(1500, inf)", label: "High ventilation concern when persistent"}
+
+  - id: battery-local
+    version: 1
+    element: battery_percent
+    unit: "%"
+    domain: "[0, 100]"
+    coverage: complete
+    selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
+    sources: [local-ontology]
+    note: "Local rule, not chemistry-aware and not a remaining-runtime estimate."
+    bands:
+      - {state: alert, direction: low, range: "[0, 10)", label: "Battery below 10%", ontology_range: critical}
+      - {state: watch, direction: low, range: "[10, 20)", label: "Battery below 20%", ontology_range: warn}
+      - {state: normal, range: "[20, 100]", label: "Battery at or above 20%", ontology_range: ok}
+
+  # Feeder-configured: the number is Home Assistant's, not an ontology range. The core aurora binary sensor
+  # is on when forecast > int(options.get("forecast_threshold", 75)), so exactly 75 is not an alert.
+  # The cabin's option was unset when read (#244 comment 7272673511). Alert only: below it there is no band.
+  - id: aurora-forecast
+    version: 1
+    feeder: "Home Assistant aurora integration, option forecast_threshold (default 75)"
+    unit: "%"
+    domain: "[0, 100]"
+    coverage: partial
+    selected: "Meaning-bands proposal section 6 (feeder-configured profile)"
+    sources: [home-assistant-aurora]
+    note: "NOAA estimate for the cabin. Alert above 75%."
+    bands:
+      - {state: alert, direction: high, range: "(75, 100]", label: "Above the 75% alert threshold"}
