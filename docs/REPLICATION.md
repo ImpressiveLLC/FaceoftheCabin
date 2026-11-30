@@ -476,6 +476,12 @@ the extra steps mid-setup:
    Treat a direct `.env` edit as a temporary patch, not the actual fix,
    until the vault matches it.
 
+**Example: Aurora tiles (site-specific binding).** Add the Home Assistant Aurora integration for the
+site's location, then check the two entity ids it creates. The shipped tiles bind this reference
+instance's ids at the `cabin` site (`auroraTile.js`, and `EXPOSED_BINARY_STATES` in
+`HomeAssistantDiscoveryService`). A different instance, location name or second site gets no aurora
+tile until its own ids are added in both places. The alert threshold is set in Home Assistant.
+
 ## 7. Security & credential handling posture
 
 Worth being explicit about, since this differs meaningfully by surface:

@@ -37,6 +37,12 @@ public class HomeAssistantDiscoveryService {
         "binary_sensor", "sensor", "lock", "climate", "switch", "light", "cover", "camera",
         "number", "select");
 
+    // C2 aurora (W-167): the binary entities whose on/off value is exposed as "binaryState", keyed
+    // "location|entity_id". Device reads need no sign-in, so this is an explicit list of public
+    // provider data. Door, motion and occupancy sensors must never be added by a domain-wide rule.
+    private static final Set<String> EXPOSED_BINARY_STATES =
+        Set.of("cabin|binary_sensor.aurora_visibility_visibility_alert");
+
     private final HomeAssistantAdapter adapter;
     private final DeviceRegistry registry;
     private final PresenceSignalRegistry presenceSignals;
@@ -216,6 +222,8 @@ public class HomeAssistantDiscoveryService {
             Map<String, Object> merged = new LinkedHashMap<>(current.attributes());
             merged.putAll(attrs);
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), merged);
+            // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
+            exposeBinaryState(location, entity, merged);
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
                 DeviceType.WATER_LEAK_SENSOR).contains(registered.type()) && isPresent(entity.state());
             String newState = safetyAlarm ? "ALARM" : adapter.normalizedState(entity.state());
@@ -437,6 +445,18 @@ public class HomeAssistantDiscoveryService {
         eventPublisher.publish(new CabinEvent(
             UUID.randomUUID().toString(), deviceId, "TELEMETRY",
             AlertSeverityClassifier.classify(payload), Instant.now(), payload));
+    }
+
+    /**
+     * "ON" or "OFF" for a listed binary entity. Any other reported state (unavailable, unknown,
+     * empty) removes the key, so a missing value is never "OFF" and an old value is never kept.
+     */
+    private static void exposeBinaryState(String location, HomeAssistantAdapter.DiscoveredEntity entity,
+            Map<String, Object> merged) {
+        if (!EXPOSED_BINARY_STATES.contains(location + "|" + entity.entityId())) return;
+        merged.remove("binaryState");
+        String state = String.valueOf(entity.state()).toLowerCase(Locale.ROOT);
+        if (state.equals("on") || state.equals("off")) merged.put("binaryState", state.toUpperCase(Locale.ROOT));
     }
 
     private String domain(String entityId) {

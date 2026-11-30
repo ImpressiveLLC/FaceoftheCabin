@@ -75,6 +75,46 @@ class HomeAssistantDiscoveryServiceTest {
         service.discoverLocation("cabin");
         assertThat(registry.get("ha-cabin-sensor-plug-energy").attributes()).doesNotContainKey("energy");
     }
+    private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
+    private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
+
+    private void report(String site, String entityId, String state) {
+        when(adapter.discover(site)).thenReturn(List.of(
+            new HomeAssistantAdapter.DiscoveredEntity(entityId, state, Map.of("attribution", "synthetic"))));
+        service.discoverLocation(site);
+    }
+
+    @Test
+    void auroraAlertExposesOnAndOffAndDropsAnUnavailableValue() {
+        report("cabin", AURORA_ALERT, "on");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("binaryState", "ON");
+        report("cabin", AURORA_ALERT, "off");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("binaryState", "OFF");
+        for (String state : List.of("unavailable", "unknown", "", "1")) {
+            report("cabin", AURORA_ALERT, "on");
+            report("cabin", AURORA_ALERT, state);
+            assertThat(registry.get(AURORA_ALERT_ID).attributes()).doesNotContainKey("binaryState");
+        }
+    }
+
+    @Test
+    void noOtherBinarySensorOrSiteExposesItsValue() {
+        report("cabin", "binary_sensor.front_door", "on");
+        report("home", AURORA_ALERT, "on");
+        assertThat(registry.get("ha-cabin-binary-sensor-front-door").attributes()).doesNotContainKey("binaryState");
+        assertThat(registry.get("ha-home-binary-sensor-aurora-visibility-visibility-alert").attributes())
+            .doesNotContainKey("binaryState");
+    }
+
+    @Test
+    void auroraAlertValueStaysOutOfEventPayloadsAndLeavesTheCandidateDisabled() {
+        report("cabin", AURORA_ALERT, "off");
+        report("cabin", AURORA_ALERT, "on");
+        assertThat(eventPublisher.published).isEmpty();
+        assertThat(registry.get(AURORA_ALERT_ID).attributes())
+            .containsEntry("candidate", true).containsEntry("enabled", false);
+    }
+
     @BeforeEach
     void setUp() {
         adapter = mock(HomeAssistantAdapter.class);
