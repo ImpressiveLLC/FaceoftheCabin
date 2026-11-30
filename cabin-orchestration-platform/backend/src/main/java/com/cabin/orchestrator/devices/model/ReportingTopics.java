@@ -57,6 +57,7 @@ public final class ReportingTopics {
         Map.entry("co", COMFORT_AIR),
         Map.entry("co2", COMFORT_AIR),
         Map.entry("air_quality_index", COMFORT_AIR),
+        Map.entry("pm2_5", COMFORT_AIR),
         Map.entry("power", ENERGY),
         Map.entry("energy", ENERGY),
         // "occupancy" here is Z2M's real field name for a PIR motion

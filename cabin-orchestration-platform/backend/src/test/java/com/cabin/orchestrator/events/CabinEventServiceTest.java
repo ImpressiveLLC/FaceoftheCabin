@@ -335,6 +335,26 @@ class CabinEventServiceTest {
     private static final Instant FIXTURE_NOW = Instant.parse("2026-11-27T21:00:00Z"); // 15:00 CST
     private static final Instant SPIKE_AT = Instant.parse("2026-11-27T20:37:12Z");    // 14:37:12 CST
 
+    // PM2.5 slice: the payload discovery publishes for a PM2_5_SENSOR charts at 5 minutes under "pm2_5".
+    @Test
+    void pm25TelemetryChartsAtFiveMinutesUnderItsOwnField() {
+        saveTelemetry("pm-1", "ha-synthetic-pm", SPIKE_AT,
+            Map.of("pm2_5", 0.4, "unit_of_measurement", "μg/m³", "value", "0.4"));
+        saveTelemetry("pm-2", "ha-synthetic-pm", SPIKE_AT.plusSeconds(60),
+            Map.of("pm2_5", 1.2, "unit_of_measurement", "μg/m³", "value", "1.2"));
+        saveTelemetry("pm-gap", "ha-synthetic-pm", SPIKE_AT.plusSeconds(90), Map.of("value", "unavailable"));
+
+        assertThat(service.intradayAggregates(List.of("ha-synthetic-pm"), "pm2_5", 1,
+                HistoryBucket.FIVE_MINUTES, CENTRAL, FIXTURE_NOW))
+            .singleElement().satisfies(p -> {
+                assertThat(p.avg()).isEqualTo(0.8, org.assertj.core.data.Offset.offset(1e-9));
+                assertThat(p.max()).isEqualTo(1.2);
+                assertThat(p.sampleCount()).isEqualTo(2);
+            });
+        assertThat(service.reportedFieldsByDevice().get("ha-synthetic-pm")).contains("pm2_5")
+            .doesNotContain("airQualityIndex");
+    }
+
     private void saveSameDaySpike() {
         // Six hours of quiet readings every 10 minutes, one short spike inside them.
         for (int i = 0; i < 36; i++) {

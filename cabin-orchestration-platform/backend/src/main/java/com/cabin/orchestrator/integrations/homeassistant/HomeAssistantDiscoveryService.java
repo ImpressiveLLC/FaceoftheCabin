@@ -37,6 +37,11 @@ public class HomeAssistantDiscoveryService {
         "binary_sensor", "sensor", "lock", "climate", "switch", "light", "cover", "camera",
         "number", "select");
 
+    // Micrograms per cubic metre as Home Assistant writes it (Greek mu, U+03BC), with the micro sign
+    // (U+00B5) and in ASCII. No other unit is accepted and nothing is converted.
+    private static final Set<String> PM2_5_UNITS =
+        Set.of("\u03bcg/m\u00b3", "\u00b5g/m\u00b3", "ug/m3");
+
     private final HomeAssistantAdapter adapter;
     private final DeviceRegistry registry;
     private final PresenceSignalRegistry presenceSignals;
@@ -165,7 +170,10 @@ public class HomeAssistantDiscoveryService {
                 // "unavailable" during a brief cloud-poll gap -- so a
                 // stray non-numeric value never lands in a numeric column.
                 String semanticField = semanticFieldFor(type);
-                if (semanticField != null) {
+                if (type == DeviceType.PM2_5_SENSOR) {
+                    Double concentration = concentrationOrNull(entity.state());
+                    if (concentration != null) attrs.put(semanticField, concentration);
+                } else if (semanticField != null) {
                     try {
                         double reading = Double.parseDouble(entity.state());
                         // "temperature" is the one semantic field this app's
@@ -216,6 +224,8 @@ public class HomeAssistantDiscoveryService {
             Map<String, Object> merged = new LinkedHashMap<>(current.attributes());
             merged.putAll(attrs);
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), merged);
+            // An unavailable reading or a changed unit or class must not leave the last PM2.5 value shown.
+            if (!attrs.containsKey("pm2_5")) merged.remove("pm2_5");
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
                 DeviceType.WATER_LEAK_SENSOR).contains(registered.type()) && isPresent(entity.state());
             String newState = safetyAlarm ? "ALARM" : adapter.normalizedState(entity.state());
@@ -508,6 +518,12 @@ public class HomeAssistantDiscoveryService {
             String friendlyName = String.valueOf(attrs.getOrDefault("friendly_name", "")).toLowerCase(Locale.ROOT);
             if (friendlyName.contains("co level") || friendlyName.contains("co-level")) return DeviceType.CO_SENSOR;
         }
+        // Exact domain, class and unit: another PM size, a mass-concentration unit this list does not
+        // name, or a non-sensor entity stays a generic entity.
+        if ("sensor".equals(domain) && deviceClass.equals("pm25")
+                && PM2_5_UNITS.contains(String.valueOf(attrs.getOrDefault("unit_of_measurement", "")))) {
+            return DeviceType.PM2_5_SENSOR;
+        }
         return DeviceType.HOME_ASSISTANT_ENTITY;
     }
 
@@ -540,8 +556,19 @@ public class HomeAssistantDiscoveryService {
             case CO2_SENSOR -> "co2";
             case AIR_QUALITY_SENSOR -> "airQualityIndex";
             case CO_SENSOR -> "co";
+            case PM2_5_SENSOR -> "pm2_5";
             default -> null;
         };
+    }
+
+    /** A finite concentration of zero or more, or null: "unavailable", "NaN" and negatives are not readings. */
+    private static Double concentrationOrNull(String state) {
+        try {
+            double value = Double.parseDouble(state);
+            return Double.isFinite(value) && value >= 0 ? value : null;
+        } catch (NumberFormatException | NullPointerException notANumber) {
+            return null;
+        }
     }
 
     private Set<DeviceCapability> inferCapabilities(String domain, DeviceType type) {

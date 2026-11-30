@@ -3155,3 +3155,17 @@ out-of-range value reads "unavailable", never 0%. The binary alert entity
 (`binary_sensor.aurora_visibility_visibility_alert`) has no tile because the device API exposes no state
 value for it; do not read ONLINE as "alert off". Still open for a later PR: provider timestamps, a
 freshness policy, closed-vocabulary and Java parity, and first-enrollment defaults in the shared preferences.
+
+## PM2.5 sensor tile (SEN66 slice)
+
+A Home Assistant `sensor` entity with `device_class` `pm25` and the unit µg/m³ (written with the Greek
+mu U+03BC or the micro sign U+00B5, or `ug/m3`) is discovered as `PM2_5_SENSOR` and stores the field
+`pm2_5`. Nothing is converted. It is a mass concentration: no air quality index is computed, no
+threshold or alarm applies, and `airQualityIndex` is never written from it. PM1, PM4, PM10 and any
+other unit stay generic entities.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile.
+A device someone already configured keeps the type it was given; change the type there. History starts
+at the first reading stored under `pm2_5`; earlier generic readings are not backfilled. The bridge
+gives no source reading time, so the tile says "freshness unknown". An unavailable, non-numeric or
+negative state shows a dash, not zero.
