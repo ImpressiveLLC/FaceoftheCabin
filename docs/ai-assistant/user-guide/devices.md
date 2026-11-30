@@ -22,7 +22,7 @@ Audience: household. Every device is in one of five states. The State filter and
 | Saved for later | Someone chose **Not now**. Kept for a later decision, hidden from the normal list and from Monitoring, and not checked or commanded. Find it with **Review previously exposed**. |
 | Ignored | Someone chose **Ignore**, or removed the device. Hidden the same way, with its data kept. |
 
-**A new device showed up, what do I do?** Open it in See. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name and type; nothing changes until you confirm. A decision is saved; an undecided candidate found by pairing or scanning is not, so after a hub restart it appears again only when its integration next reports it.
+**A new device showed up, what do I do?** Open it in See. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name; nothing changes until you confirm. Importing from there keeps the device's type and capabilities, even when the lookup shows suggested ones. To change them, import first, then use **Re-check device info** in Change and tick Type or Capabilities. A decision is saved; an undecided candidate found by pairing or scanning is not, so after a hub restart it appears again only when its integration next reports it.
 
 Evidence: `DeviceLifecycleState`, `DeviceLifecycleAction` (ACCEPT to AVAILABLE, DEFER to DEFERRED, IGNORE to IGNORED, REVIEW to CANDIDATE), `DeviceRegistry.applyLifecycleAction` (every decision leaves the device disabled) and `saveConfiguration` (a saved change moves Available to Assigned; enabling a candidate assigns it), `DeviceHealthMonitor.getCheckinDetails`; `LIFECYCLE_LABELS` and `DmDeviceDetail` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx).
 
@@ -150,6 +150,8 @@ Audience: household. The badge on a device comes from its check-ins, not from a 
 | Not responding | No report for three times its usual interval (for Home Assistant devices, also a direct check failed). Its state then reads OFFLINE. |
 
 Saved for later and Ignored devices show no check-in badge at all, only their raw state.
+
+**Why does a device say Waiting for report?** The hub restarted and has not heard from it since. Zigbee and other MQTT sensors get their last report back at startup, with the time it really arrived, so this is mostly cameras, network devices and sensors silent for over a week.
 
 Usual intervals: mains-powered Zigbee devices 10 minutes, battery Zigbee sensors 26 hours (they sleep between reports), cameras 5 minutes; thermostats, locks, smoke and CO alarms, appliances (dishwasher, washer, dryer) and power meters 15 minutes; everything else 30 minutes. A device can also carry its own expected interval, which replaces these. A sensor that only reports when something changes (the CO sensor) is never marked late for being quiet.
 

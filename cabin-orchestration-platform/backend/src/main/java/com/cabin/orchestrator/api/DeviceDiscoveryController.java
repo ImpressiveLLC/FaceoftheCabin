@@ -145,6 +145,8 @@ public class DeviceDiscoveryController {
      *                 (applyLifecycleAction(ACCEPT) then saveConfiguration()
      *                 -- the exact same two calls the manual review flow
      *                 makes, just pre-filled from the discovery result).
+     *                 Takes name and enabled only; a request that would also
+     *                 change type or capabilities is rejected whole (W-178).
      * mode=replace -- "replace device settings with new definitions" for an
      *                 already-configured device's re-sync
      *                 (DeviceRegistry.replaceConfiguration()).
@@ -180,12 +182,27 @@ public class DeviceDiscoveryController {
         if (current == DeviceLifecycleState.ASSIGNED) {
             throw new IllegalStateException("Device is already assigned -- use mode=replace to update its configuration");
         }
+        // Before ACCEPT, so a rejected request leaves the candidate untouched. Type decides
+        // whether this is a safety device, so it only ever changes through mode=replace.
+        if (changesTypeOrCapabilities(existing, fields)) {
+            throw new IllegalArgumentException("mode=new cannot change type or capabilities -- "
+                + "import the device first, then use mode=replace");
+        }
         if (current == DeviceLifecycleState.CANDIDATE) {
             registry.applyLifecycleAction(deviceId, DeviceLifecycleAction.ACCEPT);
         }
         String name = fields.containsKey("name") ? String.valueOf(fields.get("name")) : existing.name();
         boolean enabled = Boolean.TRUE.equals(fields.get("enabled"));
         return registry.saveConfiguration(deviceId, name, enabled);
+    }
+
+    /** A value that only restates the current one is not a change: the local-only fallback suggests exactly that. */
+    private static boolean changesTypeOrCapabilities(DeviceDescriptor existing, Map<String, Object> fields) {
+        if (fields.containsKey("type") && !existing.type().name().equals(fields.get("type"))) return true;
+        if (!fields.containsKey("capabilities")) return false;
+        Set<Object> current = new HashSet<>();
+        existing.capabilities().forEach(capability -> current.add(capability.name()));
+        return !(fields.get("capabilities") instanceof List<?> requested && current.equals(new HashSet<>(requested)));
     }
 
     private DeviceRegistry.ConfigurationSaveResult applyReplace(String deviceId, DeviceDescriptor existing,

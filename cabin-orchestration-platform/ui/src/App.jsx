@@ -1689,6 +1689,12 @@ export function checkinStatusLabel(state, checkinStatus) {
   }
 }
 
+// A row the hub has not heard from since it started reads as waiting, not as an unknown fault.
+const awaitingFirstReport = device => device?.attributes?.awaitingFirstReport === true;
+export function deviceStateText(device, state = device?.state) {
+  return state === "UNKNOWN" && awaitingFirstReport(device) ? "Waiting for report" : state;
+}
+
 function useCheckinStatuses(apiBase, authedFetch = fetch) {
   const [statuses, setStatuses] = useState({});
   useEffect(() => {
@@ -5115,7 +5121,7 @@ export const DmDeviceRow = forwardRef(function DmDeviceRow(
         </span>
       )}
       <span className={`state-badge ${override ? override.cls : stateColor(device.state)}`}>
-        {override ? override.text : device.state}
+        {override ? override.text : deviceStateText(device)}
       </span>
       {auth && <DmPowerToggle device={device} auth={auth} />}
       {onToggled && <DmRowEnableToggle device={device} onToggled={onToggled} auth={auth} />}
@@ -5202,11 +5208,12 @@ export function DmDeviceDetail({ device, checkinStatus, checkinDetail, onConfigu
         <div className="dm-detail-row"><span>Location</span><span>{device.location}</span></div>
         <div className="dm-detail-row"><span>State</span>
           <span className={`state-badge ${override ? override.cls : stateColor(device.state)}`}>
-            {override ? override.text : device.state}
+            {override ? override.text : deviceStateText(device)}
           </span>
         </div>
         <div className="dm-detail-row"><span>Last seen</span>
-          <span>{device.lastSeen ? new Date(device.lastSeen).toLocaleString() : "—"}</span>
+          <span>{awaitingFirstReport(device) ? "No report since the hub restarted"
+            : device.lastSeen ? new Date(device.lastSeen).toLocaleString() : "—"}</span>
         </div>
       </div>
       {checkinDetail?.reason && (
@@ -5269,7 +5276,7 @@ export function DmDeviceDetail({ device, checkinStatus, checkinDetail, onConfigu
               "Previously exposed device" card above instead. The three import
               provenance keys have the "Imported from" row above -- only when
               importedFrom is set, so an unrelated originalId is never hidden. */}
-          {Object.entries(device.attributes)
+          {Object.entries(device.attributes).filter(([key]) => key !== "awaitingFirstReport")
             .filter(([k]) => !["category", "capabilities", "parentDeviceId", "lifecycleUpdatedAt"].includes(k))
             .filter(([k]) => !(device.attributes.importedFrom && ["importedFrom", "originalId", "registeredAt"].includes(k)))
             .map(([k, v]) => v != null && (
@@ -5570,6 +5577,8 @@ export function DmEditForm({ device, onSaved, onOpenDiscovery, workflows, onMana
 // ── Self-discovery / assisted-onboarding overlay ──
 // mode="new": a CANDIDATE being reviewed -- "Import" accepts + configures
 //   it in one step (backend: applyLifecycleAction(ACCEPT) + saveConfiguration()).
+//   Takes name and enabled only; a suggested type or capabilities is shown as
+//   text, to be changed afterwards through mode="replace" (W-178).
 // mode="replace": an already-configured device's re-sync -- "Replace" merges
 //   only the checked fields into the live descriptor (backend:
 //   replaceConfiguration()), never touches enabled state.
@@ -5618,8 +5627,8 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
           const top = body.matches?.[0];
           setSelectedFields({
             name: !!top?.suggestedName,
-            type: mode === "new" && !!top?.suggestedType,
-            capabilities: mode === "new" && (top?.suggestedCapabilities || []).length > 0,
+            type: false,
+            capabilities: false,
             enabled: false,
           });
           clearTimers();
@@ -5742,15 +5751,15 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                   <span className="discovery-field-value">{match.suggestedName}</span>
                 </label>
               )}
-              {match.suggestedType && (
+              {mode === "replace" && match.suggestedType && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.type} onChange={() => toggleField("type")} />
                   <span className="discovery-field-label">Type</span>
-                  {mode === "replace" && <span className="discovery-field-current">{device.type} →</span>}
+                  <span className="discovery-field-current">{device.type} →</span>
                   <span className="discovery-field-value">{match.suggestedType}</span>
                 </label>
               )}
-              {(match.suggestedCapabilities || []).length > 0 && (
+              {mode === "replace" && (match.suggestedCapabilities || []).length > 0 && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.capabilities} onChange={() => toggleField("capabilities")} />
                   <span className="discovery-field-label">Capabilities</span>
@@ -5764,6 +5773,14 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                 </label>
               )}
             </div>
+
+            {mode === "new" && (match.suggestedType || (match.suggestedCapabilities || []).length > 0) && (
+              <p className="config-hint">
+                Import keeps this device's current type and capabilities. Suggested:{" "}
+                {[match.suggestedType, (match.suggestedCapabilities || []).join(", ")].filter(Boolean).join("; ")}.
+                {" "}To change them, import first, then use Re-check device info under Change.
+              </p>
+            )}
 
             <div className="dm-why-card">
               <strong>Setup / install info{match.installGuide.mode !== "linkonly" ? ` (${match.installGuide.mode})` : ""}</strong>
@@ -7917,7 +7934,8 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
   const stCls          = severityClass(cfg?.severityOverride) || stateColor(state);
-  const badgeLabel     = cfg?.stateLabelMap?.[state] || state || "UNKNOWN";
+  const badgeLabel     = cfg?.stateLabelMap?.[state]
+    || deviceStateText(devices.find(d => d.deviceId === deviceId), state) || "UNKNOWN";
 
   return (
     <div

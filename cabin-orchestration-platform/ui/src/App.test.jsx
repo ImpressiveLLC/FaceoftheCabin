@@ -3582,6 +3582,47 @@ describe("DeviceDiscoveryOverlay", () => {
     expect(body.fields.name).toBe("SONOFF SNZB-04P Contact Sensor");
   });
 
+  it("new mode does not offer type or capabilities, says how to change them, and does not send them (W-178)", async () => {
+    mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [{ ...realMatch, suggestedType: "WATER_LEAK_SENSOR" }] });
+    const onApplied = vi.fn();
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={onApplied} />);
+    await screen.findByText(realMatch.summary);
+
+    expect(screen.queryByRole("checkbox", { name: /type/i })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /capabilities/i })).toBeNull();
+    const note = screen.getByText(/import keeps this device's current type and capabilities/i);
+    expect(note.textContent).toContain("WATER_LEAK_SENSOR");
+    expect(note.textContent).toContain("TELEMETRY, ACCESS_CONTROL");
+    expect(note.textContent).toContain("Re-check device info");
+
+    fireEvent.click(screen.getByRole("button", { name: /import this device/i }));
+
+    await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    const applyCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/discovery/apply"));
+    expect(JSON.parse(applyCall[1].body).fields).toEqual({ name: realMatch.suggestedName, enabled: false });
+  });
+
+  it("replace mode sends type and capabilities only once a person checks them", async () => {
+    mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
+    const onApplied = vi.fn();
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="replace" onClose={() => {}} onApplied={onApplied} />);
+    await screen.findByText(realMatch.summary);
+
+    const type = screen.getByRole("checkbox", { name: /type/i });
+    const capabilities = screen.getByRole("checkbox", { name: /capabilities/i });
+    expect(type.checked).toBe(false);
+    expect(capabilities.checked).toBe(false);
+    fireEvent.click(type);
+    fireEvent.click(capabilities);
+    fireEvent.click(screen.getByRole("button", { name: /replace device settings with new definitions/i }));
+
+    await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+    const applyCall = fetch.mock.calls.find(([url]) => String(url).endsWith("/discovery/apply"));
+    const { fields } = JSON.parse(applyCall[1].body);
+    expect(fields.type).toBe("CONTACT_SENSOR");
+    expect(fields.capabilities).toEqual(realMatch.suggestedCapabilities);
+  });
+
   it("replace mode shows the current value struck through next to the suggested value", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
     const assignedDevice = { ...candidateDevice, name: "Old name", type: "MOTION_SENSOR" };
