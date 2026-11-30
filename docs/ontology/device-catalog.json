@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "328e4bf94ab1a4bd8822a80de32e4bcf4fbd7a86bd1f8ab80c905c55fa8dbaaa",
+ "catalog_hash": "0d792bfee0c1cbdeb0db899995b5b9f7162cbe3f03c2a2e6fe1e2f7eb1c25e3e",
  "entries": [
   {
    "category": "CLIMATE",
@@ -506,6 +506,37 @@
     "reported_fields": "DeviceType.java",
     "triggers_naming_type": "docs/ontology.yaml"
    },
+   "id": "NOX_INDEX_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "nox_index"
+   ],
+   "stamp": {
+    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "97b2be7ad3e6e693eef41bd447fb5ec26e7d2a31f616a858186fea0d8a8296a0"
+   },
+   "status": "enum",
+   "triggers_naming_type": []
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
    "id": "PM2_5_SENSOR",
    "match_rule_ids": [
     "ha-16-pm2-5"
@@ -767,6 +798,37 @@
    "triggers_naming_type": []
   },
   {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "VOC_INDEX_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "voc_index"
+   ],
+   "stamp": {
+    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "0852cfe47c509254c36482dda2ae1bf9120047cbfcec71d9fdb9019537edf7ce"
+   },
+   "status": "enum",
+   "triggers_naming_type": []
+  },
+  {
    "category": "APPLIANCES",
    "checkin_minutes": {
     "non_zigbee": 15,
@@ -902,7 +964,7 @@
   }
  ],
  "generated_from": {
-  "device_type_source_sha256": "52d49873eae4db23a6f3c2e55160cb44b97b6c75fc55148eb49c0a5e7fb517b8",
+  "device_type_source_sha256": "e4ccc3ddba890eee5239e3b0991d9a20eabb1cd00ec9a3ff4aa1ecea6ba8788a",
   "generator_version": 1,
   "ontology_sha256": "6dffe897c7fed2dec275fe0ae0b4c1c2cfcf4e0edbd8483c2baf14435f32070a",
   "ontology_version_label": "0.6.0",

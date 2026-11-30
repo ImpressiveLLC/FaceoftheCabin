@@ -130,6 +130,58 @@ class HomeAssistantDiscoveryServiceTest {
         }
     }
 
+    private static final String VOC = "sensor.box_3_sen66_voc_index";
+    private static final String NOX = "sensor.box_3_sen66_nox_index";
+    private static final String VOC_ID = "ha-cabin-sensor-box-3-sen66-voc-index";
+    private static final String NOX_ID = "ha-cabin-sensor-box-3-sen66-nox-index";
+
+    private void reportIndex(String site, String entityId, String state, Map<String, Object> attributes) {
+        when(adapter.discover(site)).thenReturn(List.of(
+            new HomeAssistantAdapter.DiscoveredEntity(entityId, state, attributes)));
+        service.discoverLocation(site);
+    }
+
+    @Test
+    void theBoundSen66ChannelsBecomeIndexSensorsAndNeverAnAirQualityIndex() {
+        reportIndex("cabin", VOC, "101", Map.of("state_class", "measurement"));
+        reportIndex("cabin", NOX, "1", Map.of("state_class", "measurement"));
+        assertThat(registry.get(VOC_ID).type()).isEqualTo(DeviceType.VOC_INDEX_SENSOR);
+        assertThat(registry.get(VOC_ID).attributes()).containsEntry("voc_index", 101.0)
+            .containsEntry("reportsFields", List.of("voc_index")).doesNotContainKey("airQualityIndex");
+        assertThat(registry.get(NOX_ID).type()).isEqualTo(DeviceType.NOX_INDEX_SENSOR);
+        assertThat(registry.get(NOX_ID).attributes()).containsEntry("nox_index", 1.0)
+            .doesNotContainKey("airQualityIndex");
+    }
+
+    @Test
+    void aLookalikeNameOrAnotherSiteIsNotBound() {
+        reportIndex("cabin", "sensor.other_voc_index", "101", Map.of("friendly_name", "SEN66 VOC index"));
+        reportIndex("home", VOC, "101", Map.of());
+        for (String id : List.of("ha-cabin-sensor-other-voc-index", "ha-home-sensor-box-3-sen66-voc-index")) {
+            assertThat(registry.get(id).type()).as(id).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+            assertThat(registry.get(id).attributes()).doesNotContainKey("voc_index");
+        }
+    }
+
+    @Test
+    void aBoundChannelOutsideTheIndexRangeOrWithAUnitOrClassKeepsNoValue() {
+        for (String state : List.of("unavailable", "unknown", "", "NaN", "Infinity", "0", "0.9", "501", "-1")) {
+            reportIndex("cabin", VOC, "500", Map.of());
+            assertThat(registry.get(VOC_ID).attributes()).containsEntry("voc_index", 500.0);
+            reportIndex("cabin", VOC, state, Map.of());
+            assertThat(registry.get(VOC_ID).attributes()).as(state).doesNotContainKey("voc_index");
+        }
+        for (Map<String, Object> changed : List.<Map<String, Object>>of(
+                Map.of("unit_of_measurement", "ppb"), Map.of("device_class", "aqi"),
+                Map.of("unit_of_measurement", "ppm"))) {
+            setUp();
+            reportIndex("cabin", VOC, "101", changed);
+            assertThat(registry.get(VOC_ID).type()).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+            assertThat(registry.get(VOC_ID).attributes())
+                .doesNotContainKey("voc_index").doesNotContainKey("airQualityIndex");
+        }
+    }
+
     private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
     private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
 

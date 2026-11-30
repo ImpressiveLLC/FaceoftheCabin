@@ -3189,3 +3189,20 @@ Monitoring card and in the device detail view: at most 2, 3, 3 and 2 decimals, w
 dropped. A nonzero value that would round to zero keeps two significant digits. The device detail
 tooltip shows the stored value. Stored values, API payloads and rules are unchanged. If a long number
 still appears, find the view that prints the attribute without `formatReading` or `formatAttribute`.
+
+## VOC and NOx index tiles (SEN66 slice)
+
+Two Home Assistant entities are bound by exact site and id in `INDEX_CHANNELS`
+(`HomeAssistantDiscoveryService`): `sensor.box_3_sen66_voc_index` and `sensor.box_3_sen66_nox_index`
+at the cabin. Nothing is classified from a name. They become `VOC_INDEX_SENSOR` and `NOX_INDEX_SENSOR`
+and store `voc_index` and `nox_index`.
+
+Each value is a Sensirion relative index from 1 to 500. It has no unit, is not ppb or ppm, and is not an
+air quality index; `airQualityIndex` is never written from it. No threshold or alarm applies. A value
+outside 1 to 500 (0 is the sensor's "not ready"), an unavailable state, or a unit or device_class on a
+bound entity stores nothing and removes the last value.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile. A
+device someone already configured keeps its type. If a tile is missing after a rename in Home Assistant,
+add the new id to `INDEX_CHANNELS`. The catalog comparison shows these two as different from the rules,
+because the binding is not a rule. History starts at the first stored reading.

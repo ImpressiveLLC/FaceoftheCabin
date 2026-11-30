@@ -341,19 +341,30 @@ class CabinEventServiceTest {
     private static final Instant FIXTURE_NOW = Instant.parse("2026-11-27T21:00:00Z"); // 15:00 CST
     private static final Instant SPIKE_AT = Instant.parse("2026-11-27T20:37:12Z");    // 14:37:12 CST
 
-    // PM2.5 slice (ruling 7251776937): one synthetic path from the Home Assistant bridge, through the event
-    // discovery publishes, to 5-minute history. The UI test reads the same fixture for the screen and CSV.
+    // SEN66 slices (ruling 7251776937): one synthetic path from the Home Assistant bridge, through the event
+    // discovery publishes, to 5-minute history. The UI tests read the same fixtures for the screen and CSV.
     @Test
     void pm25BridgeStatesBecomeFiveMinuteHistoryInTheSharedFixture() throws Exception {
+        assertBridgeHistory("pm25-history.json");
+    }
+
+    @Test
+    void vocIndexBridgeStatesBecomeFiveMinuteHistoryInTheSharedFixture() throws Exception {
+        assertBridgeHistory("sen66-voc-history.json");
+    }
+
+    private void assertBridgeHistory(String fixtureFile) throws Exception {
         var json = com.fasterxml.jackson.databind.json.JsonMapper.builder()
             .addModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
             .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
             .build();
-        var fixture = json.readTree(java.nio.file.Path.of("../contracts/pm25-history.json").toFile());
+        var fixture = json.readTree(java.nio.file.Path.of("../contracts", fixtureFile).toFile());
         String location = fixture.get("location").asText();
         String entityId = fixture.get("entityId").asText();
         String deviceId = fixture.get("deviceId").asText();
-        String unit = fixture.get("unit").asText();
+        String field = fixture.get("field").asText();
+        Map<String, Object> haAttributes = json.convertValue(fixture.get("attributes"),
+            new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
 
         var adapter = org.mockito.Mockito.mock(HomeAssistantAdapter.class);
         org.mockito.Mockito.when(adapter.normalizedState(org.mockito.ArgumentMatchers.anyString())).thenReturn("ONLINE");
@@ -368,7 +379,7 @@ class CabinEventServiceTest {
         for (var sample : fixture.get("samples")) {
             org.mockito.Mockito.when(adapter.discover(location)).thenReturn(List.of(
                 new HomeAssistantAdapter.DiscoveredEntity(entityId, sample.get("state").asText(),
-                    Map.of("device_class", "pm25", "unit_of_measurement", unit))));
+                    haAttributes)));
             published.clear();
             discovery.discover();
             boolean valid = sample.get("valid").asBoolean();
@@ -377,24 +388,23 @@ class CabinEventServiceTest {
             else if (valid) assertThat(published).hasSize(1);
             for (CabinEvent event : published) {
                 assertThat(event.eventType()).isEqualTo("TELEMETRY");
-                assertThat(event.payload()).containsEntry("unit_of_measurement", unit)
-                    .doesNotContainKey("airQualityIndex");
-                assertThat(event.payload().containsKey("pm2_5")).isEqualTo(valid);
+                assertThat(event.payload()).containsAllEntriesOf(haAttributes).doesNotContainKey("airQualityIndex");
+                assertThat(event.payload().containsKey(field)).isEqualTo(valid);
                 // Stored at the fixture's time instead of the wall clock, with the bridge's payload unchanged.
-                saveTelemetry("pm-" + sample.get("time").asText(), event.sourceDeviceId(),
+                saveTelemetry("bridge-" + sample.get("time").asText(), event.sourceDeviceId(),
                     Instant.parse(sample.get("time").asText()), event.payload());
             }
         }
-        assertThat(registry.get(deviceId).attributes()).containsEntry("unit_of_measurement", unit)
+        assertThat(registry.get(deviceId).attributes()).containsAllEntriesOf(haAttributes)
             .doesNotContainKey("airQualityIndex");
 
         var history = fixture.get("history");
         assertThat(HistoryBucket.FIVE_MINUTES.code()).isEqualTo(history.get("bucket").asText());
         assertThat(CENTRAL.getId()).isEqualTo(history.get("timezone").asText());
-        var points = service.intradayAggregates(List.of(deviceId), "pm2_5", 1, HistoryBucket.FIVE_MINUTES,
+        var points = service.intradayAggregates(List.of(deviceId), field, 1, HistoryBucket.FIVE_MINUTES,
             CENTRAL, Instant.parse(fixture.get("now").asText()));
         assertThat(json.readTree(json.writeValueAsString(points))).isEqualTo(history.get("points"));
-        assertThat(service.reportedFieldsByDevice().get(deviceId)).contains("pm2_5")
+        assertThat(service.reportedFieldsByDevice().get(deviceId)).contains(field)
             .doesNotContain("airQualityIndex");
     }
 

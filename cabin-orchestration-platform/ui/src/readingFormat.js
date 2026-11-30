@@ -10,6 +10,8 @@ export const READING_PRECISION = {
   co:              { decimals: 2 },
   airQualityIndex: { decimals: 1 },
   pm2_5:           { decimals: 1 },
+  voc_index:       { decimals: 0 },
+  nox_index:       { decimals: 0 },
   psi:             { decimals: 1 },
   power:           { decimals: 2 },
   energy:          { decimals: 3 },
@@ -52,6 +54,7 @@ export function readingText(field, value, unit = "") {
 const DETAIL_ATTRIBUTE_FIELDS = {
   temperature: "temperature", current_temperature: "temperature", humidity: "humidity",
   co2: "co2", co: "co", airQualityIndex: "airQualityIndex", pm2_5: "pm2_5", psi: "psi",
+  voc_index: "voc_index", nox_index: "nox_index",
   power: "power", energy: "energy", current: "current", voltage: "voltage",
 };
 export function formatAttribute(key, value) {
