@@ -1,4 +1,5 @@
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
+import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
@@ -5551,6 +5552,8 @@ export function DmEditForm({ device, onSaved, onOpenDiscovery, workflows, onMana
           onChange={e => { setRoom(e.target.value); setSaved(false); setSaveError(null); }}/>
       </label>
       <DmAreaEditor device={device} apiBase={apiBase} auth={auth} onSaved={onSaved} />
+      <CheckinIntervalField device={device} apiBase={apiBase} authedFetch={auth?.authedFetch}
+        signedIn={!!auth?.signedIn && !auth?.demo} />
       <label>Parent device
         <select value={parentDeviceId}
           onChange={e => { setParentDeviceId(e.target.value); setSaved(false); setSaveError(null); }}>

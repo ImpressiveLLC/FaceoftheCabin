@@ -3356,6 +3356,7 @@ How the running code decides that a device is late, and what is designed but not
 
 1. The device attribute `expectedCheckinMinutes`. The only writer is `Zigbee2MqttAdapter`: 1560 for
    `power_source` battery, otherwise it removes the attribute. No add or edit endpoint accepts it.
+   A person's declared interval (W-181, below) is separate and never changes this window.
 2. A `z2m-` device: battery (power source, or a battery attribute) 1560 minutes, otherwise 10.
 3. By `DeviceType`: `CAMERA` 5; `THERMOSTAT`, `LOCK`, `SMOKE_ALARM`, `CO_ALARM`, `DISHWASHER`,
    `WASHING_MACHINE`, `DRYER`, `POWER_METER` 15.
@@ -3384,6 +3385,13 @@ D29 and the backlog): unknown devices held until the catalog matches them (W-162
 read from the catalog (W-163), and source staleness from a source-reported time for the Kidde unit
 (W-171). D29 is recorded and still waits for Nate's direct confirmation. A required online lookup at add
 or edit that fetches check-in intervals was not found in these records or in the code.
+
+**Declared interval and its source (W-181).** `checkin-details` also carries `source` (`declared`, `adapter`,
+`catalog_default`, `unknown`) and, only for the first two, `freshnessMinutes`: how long a reading may be called current.
+A signed-in person sets it with `PUT /api/devices/{id}/checkin-interval` (`{"minutes": 1..10080}`) or the device edit
+screen, and clears it with `DELETE`. It is stored in `device_checkin_declaration` with who and when; who is not returned
+by any open route. It changes freshness only, never LATE or MISSED. For leak, valve, lock, CO and smoke types it may not
+exceed the check-in window. A removed device keeps its row. No interval is looked up online.
 
 ## Device state after a backend restart
 

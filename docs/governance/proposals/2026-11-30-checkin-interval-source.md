@@ -30,7 +30,7 @@ with no source time stays unclassified whatever interval is declared.
 
 | # | Source | `source` value | Exists today | Counts for freshness |
 |---|---|---|---|---|
-| 1 | Interval declared on the reporting contract for this device and measurement (set or accepted by a person) | `declared` | No | Yes |
+| 1 | Interval declared for this device row (set or accepted by a signed-in person; Cowork 7294313442: one per row) | `declared` | W-181 | Yes |
 | 2 | Interval the protocol adapter reports for the device (`expectedCheckinMinutes`; today Zigbee2MQTT battery devices, 1560) | `adapter` | Yes | Yes |
 | 3 | Device catalog default for the assigned type or protocol (`checkin_minutes`, W-163 makes the monitor read it) | `catalog_default` | Recorded, not read | Open question Q1 |
 | 4 | Nothing | `unknown` | The monitor falls back to 30 minutes | No |
