@@ -26,13 +26,24 @@ Status: **proposal for Nate, 2026-11-29 (Cowork).** Trigger: Nate, 2026-11-29 23
 | P5 derived and standards | Dew point, absolute humidity and AQI named-method profiles through the B3 derived-service path; the "row and column" standards model (W-168). | B2 build; W-104 source verification |
 | P6 history | Sensor History draws the profile bands as shaded ranges behind the line (same data as the tile, so a spike like the spray-foam event reads as "left Normal at 14:20"). | P3 |
 
-## 3. Decisions for Nate (one word each)
+## 3. Decisions (Nate, 2026-11-29 23:2x CST, answered in chat)
 
-1. **"Outside normal but still good."** The spec has three states. Proposal: keep three, and express "high but fine" as Watch with the word "Normal range exceeded, no action needed" only where a profile says the Watch band is informational (for example CO2 800 to 1000 ppm in the Canadian 24 h reference). Alternative: add a fourth state "Acceptable". A fourth state costs a hue, a pattern and an icon in W-109 and W-111, and weakens "Watch means look at it". Recommendation: three states plus a per-profile Watch wording.
-2. **Which profile is the default where two disagree** (for example RH 60% mold line versus a comfort range). Recommendation: the spec's single local profile per measurement and context, shown with its source; alternatives selectable later, never silently.
-3. **First pilot set** for P3. Recommendation: humidity, temperature, CO2, freeze, battery, since all five profiles are already fully specified and the foam work makes humidity and CO2 the live interest.
-4. **Source gate.** The spec records no OSHA, ASHRAE or building-code source yet (W-168). Recommendation: P3 ships only profiles whose source is already registered (EPA RH, MDH and HSE CO2, local freeze, local battery and LQI); OSHA and HVAC-code profiles wait for W-104 verification rather than being typed from memory.
+1. **Three states.** Normal / Watch / Alert (plus Unclassified and stale). "High but still fine" is Watch with softer per-profile wording ("above normal, no action needed"). No fourth state.
+2. **One default range per reading and context, with its source shown.** Alternatives selectable later, never silently.
+3. **Pilot tiles:** humidity, temperature, CO2, freeze, battery.
+4. **No source gate; research then vote (replaces the earlier "registered sources only" proposal).** Nate: no evaluation until there is a real product to evaluate, so the result is implemented, not held for review.
+   - a) **Candidates from work already done.** Pull the deep-researched thresholds in framework section 10.5 and its source register (10.4) as the leading candidate for each profile.
+   - b) **Unknowns.** For every profile with no adopted range, deep-dive user-driven implementations and commercial product or service thresholds (for example consumer air-quality monitors, building-automation and HVAC vendor defaults, code and guideline bodies) and record each as a dated, cited candidate.
+   - c) **Selection by ranked-choice vote.** When a and b are both covered for a profile, the ontology reviewer panel ranks the candidates and instant-runoff picks the winner. No panel exists in the repository yet, so it is created (section 5). The winner is implemented as the versioned profile.
+
+## 5. Ontology reviewer panel (new, for decision 4c)
+
+- Panel: five independent fresh-context reviewers, each given only the candidate table, sources and the profile's context (never the proposer's conclusion), each with one lens: occupant safety, building science and moisture, HVAC and commercial practice, observer clarity (does the cue read right at a glance), evidence quality and licensing.
+- Ballot: a full ranking of every candidate, plus one line of reason per rank and a "none acceptable" option, which leaves the profile Unclassified (never a green default).
+- Count: instant-runoff voting; ties broken by the safety lens's ranking, then the earlier source date. Ballots, counts and the winning candidate are committed per profile under `docs/governance/ontology-panel/` with source links and the retrieval date.
+- Limits that stay fixed regardless of the vote: a value that is a manufacturer relative index is never shown as a concentration or AQI; a proprietary index is never EPA AQI; "Normal" means only that profile's criterion, never "safe air"; no profile may lower an existing safety alert (leak, freeze below 3.3 C, CO alarm); a range with no usable source stays Unclassified.
+- Cost tier: T2 per profile batch (several independent readers). Pilot batch is the five pilot tiles.
 
 ## 4. Not done here
 
-No tile, token, profile value or ontology file is changed by this document. Range numbers above come from section 10.5 of the framework and are proposals pending its ratification; "Normal" means only that profile's criterion, never "safe air".
+No tile, token, profile value or ontology file is changed by this document. Range numbers in section 1 come from section 10.5 of the framework and are leading candidates for the vote, not adopted values; "Normal" means only that profile's criterion, never "safe air".
