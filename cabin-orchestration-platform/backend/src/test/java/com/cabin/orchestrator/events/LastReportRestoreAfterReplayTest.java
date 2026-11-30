@@ -124,6 +124,103 @@ class LastReportRestoreAfterReplayTest {
         assertThat(status.attributes()).containsEntry("battery", 52);
     }
 
+    /** A write built from the row before the restore, applied after it (a replay callback overtaken). */
+    private void applyLate(DeviceStatus captured, String state, Map<String, Object> extra) {
+        Map<String, Object> attrs = new java.util.LinkedHashMap<>(captured.attributes());
+        attrs.putAll(extra);
+        registry.update(new DeviceStatus(ID, captured.type(), captured.name(), state, captured.lastSeen(), attrs,
+            captured.location()));
+    }
+
+    @Test
+    void aWriteCapturedBeforeTheRestoreCannotBringBackTheStartTime() {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", false, "battery", 60));
+
+        applyLate(captured, "ONLINE", Map.of());
+
+        DeviceStatus status = registry.get(ID);
+        assertThat(status.lastSeen()).isEqualTo(reportedAt);
+        assertThat(status.state()).isEqualTo("ONLINE");
+        assertThat(status.attributes()).containsEntry("battery", 60)
+            .doesNotContainKey(DeviceRegistry.AWAITING_FIRST_REPORT);
+    }
+
+    @Test
+    void aCapturedReplaysValuesLandOnTopOfTheRestoredOnes() {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", false, "battery", 60, "voltage", 3000));
+
+        applyLate(captured, "ONLINE", Map.of("battery", 55));
+
+        assertThat(registry.get(ID).attributes()).containsEntry("battery", 55).containsEntry("voltage", 3000);
+        assertThat(registry.get(ID).lastSeen()).isEqualTo(reportedAt);
+    }
+
+    @Test
+    void aCapturedAvailabilityWriteDoesNotClearARestoredLeak() {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", true));
+
+        applyLate(captured, "ONLINE", Map.of());
+
+        assertThat(registry.get(ID).state()).isEqualTo("ALARM");
+        assertThat(registry.get(ID).attributes()).containsEntry("water_leak", true);
+    }
+
+    @Test
+    void aCapturedLeakReplayRaisesTheAlarmAfterTheRestore() {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", false));
+
+        applyLate(captured, "ALARM", Map.of("water_leak", true));
+
+        assertThat(registry.get(ID).state()).isEqualTo("ALARM");
+        assertThat(registry.get(ID).lastSeen()).isEqualTo(reportedAt);
+    }
+
+    @Test
+    void aCapturedOfflineWriteIsStillOffline() {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", false));
+
+        applyLate(captured, "OFFLINE", Map.of());
+
+        assertThat(registry.get(ID).state()).isEqualTo("OFFLINE");
+        assertThat(registry.get(ID).lastSeen()).isEqualTo(reportedAt);
+    }
+
+    @Test
+    void aLiveReportAfterTheRestoreBeatsACapturedWrite() throws Exception {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", false, "battery", 60));
+        Thread.sleep(5);
+        send(TOPIC, "{\"water_leak\":false,\"battery\":52,\"linkquality\":90}", false);
+        Instant live = registry.get(ID).lastSeen();
+
+        applyLate(captured, "ALARM", Map.of("battery", 55, "water_leak", true));
+
+        DeviceStatus status = registry.get(ID);
+        assertThat(status.lastSeen()).isEqualTo(live);
+        assertThat(status.state()).isEqualTo("ONLINE");
+        assertThat(status.attributes()).containsEntry("battery", 52).containsEntry("water_leak", false);
+    }
+
+    @Test
+    void aLiveReportAssembledBeforeTheRestoreStillWins() throws Exception {
+        DeviceStatus captured = registry.get(ID);
+        restoreWith(Map.of("water_leak", true));
+        Thread.sleep(5);
+        Instant live = Instant.now();
+
+        registry.update(new DeviceStatus(ID, captured.type(), captured.name(), "ONLINE", live,
+            captured.attributes(), captured.location()));
+
+        assertThat(registry.get(ID).lastSeen()).isEqualTo(live);
+        assertThat(registry.get(ID).state()).isEqualTo("ONLINE");
+        assertThat(registry.get(ID).attributes()).doesNotContainKey(DeviceRegistry.AWAITING_FIRST_REPORT);
+    }
+
     @Test
     void aReplayAfterTheRestoreKeepsTheRestoredTime() throws Exception {
         restoreWith(Map.of("water_leak", false, "linkquality", 80));

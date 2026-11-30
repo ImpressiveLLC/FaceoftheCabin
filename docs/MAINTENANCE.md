@@ -3296,7 +3296,9 @@ Live device state is held in memory. At startup, `LastReportRestore` gives each 
 reported yet its newest `TELEMETRY` row from the last 7 days: readings and that row's time as last seen. A
 broker's retained replay is not a report: values and state it already set are kept, and the time is still
 restored. The row is `ALARM` if it already was, or its combined values hold a leak, smoke or alarm flag;
-otherwise an unheard `UNKNOWN` row becomes `ONLINE`. It publishes no event. The check-in monitor
+otherwise an unheard `UNKNOWN` row becomes `ONLINE`. It publishes no event. A write assembled before the
+restore and applied after it still carries the start time; the registry keeps the restored time and lays
+that write's values over the restored ones, or ignores them if a live report has arrived since. The check-in monitor
 then judges the real time, so a long-silent device reads late or not responding. Home Assistant rows are not
 restored; the next poll (about a minute) reads them.
 

@@ -43,6 +43,10 @@ public class DeviceRegistry {
     /** Attribute on a row that has not reported since this start. */
     public static final String AWAITING_FIRST_REPORT = "awaitingFirstReport";
 
+    /** What a restore replaced (the start-time placeholder) and the report time it put there. */
+    private record Restored(Instant placeholder, Instant reportedAt) {}
+    private final Map<String, Restored> restoredReports = new java.util.concurrent.ConcurrentHashMap<>();
+
     @Autowired
     public DeviceRegistry(List<ProtocolAdapter> adapterList, DeviceLifecycleStore lifecycleStore,
                            DeviceRepository deviceRepository) {
@@ -650,6 +654,10 @@ public class DeviceRegistry {
         synchronized (lockFor(status.deviceId())) {
             DeviceStatus current = statuses.get(status.deviceId());
             if (current == null) return; // deleted devices are not resurrected by a stale runtime write
+            Restored restored = restoredReports.get(status.deviceId());
+            if (restored != null && restored.placeholder().equals(status.lastSeen())) {
+                status = onTopOfRestore(current, status, current.lastSeen().equals(restored.reportedAt()));
+            }
             DeviceDescriptor descriptor = descriptors.get(status.deviceId());
             Map<String, Object> attrs = new LinkedHashMap<>(status.attributes());
             // A runtime update may have been assembled just before a concurrent
@@ -899,13 +907,37 @@ public class DeviceRegistry {
             attrs.values().removeIf(java.util.Objects::isNull);
             attrs.putAll(current.attributes()); // configuration and lifecycle stay authoritative
             attrs.remove(AWAITING_FIRST_REPORT);
-            boolean alarm = "ALARM".equals(current.state()) || java.util.stream.Stream.of("water_leak", "smoke", "alarm")
-                .anyMatch(key -> Boolean.TRUE.equals(attrs.get(key)));
+            boolean alarm = "ALARM".equals(current.state()) || hasAlarmFlag(attrs);
             String state = alarm ? "ALARM" : "UNKNOWN".equals(current.state()) ? "ONLINE" : current.state();
             statuses.put(deviceId, new DeviceStatus(deviceId, current.type(), current.name(),
                 state, reportedAt, attrs, current.location()));
+            restoredReports.put(deviceId, new Restored(current.lastSeen(), reportedAt));
             return true;
         }
+    }
+
+    /**
+     * A write assembled from the row as it stood before its restore, applied afterwards: it still carries the
+     * start-time placeholder, so it is not a report and must not bring that time back. With nothing newer than
+     * the restore, its values and state are the broker's latest and go on top of the restored ones, and an
+     * alarm flag in the result stays an alarm. If a live report has arrived since, that report wins.
+     */
+    private static DeviceStatus onTopOfRestore(DeviceStatus current, DeviceStatus late, boolean nothingNewer) {
+        Map<String, Object> attrs = new LinkedHashMap<>(nothingNewer ? current.attributes() : late.attributes());
+        attrs.putAll(nothingNewer ? late.attributes() : current.attributes());
+        attrs.remove(AWAITING_FIRST_REPORT);
+        String state = current.state();
+        if (nothingNewer) {
+            if ("ALARM".equals(late.state()) || hasAlarmFlag(attrs)) state = "ALARM";
+            else if (!"UNKNOWN".equals(late.state())) state = late.state();
+        }
+        return new DeviceStatus(late.deviceId(), late.type(), late.name(), state, current.lastSeen(), attrs,
+            late.location());
+    }
+
+    private static boolean hasAlarmFlag(Map<String, Object> attrs) {
+        return java.util.stream.Stream.of("water_leak", "smoke", "alarm")
+            .anyMatch(key -> Boolean.TRUE.equals(attrs.get(key)));
     }
 
     private static void putLifecycleAttributes(Map<String, Object> attrs,
