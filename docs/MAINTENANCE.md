@@ -3237,8 +3237,8 @@ generator refuses gaps, overlaps, a boundary that differs from the named `normal
 `docs/ontology.yaml`, and a temperature profile that narrows the freeze alert below 3.3 C. The catalog gate
 runs its tests. It does not compare a changed band with the previous version: the reviewer checks that.
 
-`bandFor` in `ui/src/bandFor.js` evaluates a stored value before display rounding. No tile calls it yet,
-and it does not raise, clear or change any alert. Normal needs a reading proven current. No profile defines
+`bandFor` in `ui/src/bandFor.js` evaluates a stored value before display rounding. Only the humidity tile
+line below calls it, and it does not raise, clear or change any alert. Normal needs a reading proven current. No profile defines
 a freshness limit, so without a `maxAgeMs` from the caller a value inside the Normal range is
 `unclassified` with reason `freshness_unknown`. VOC and NOx indices have no profile.
 
@@ -3282,3 +3282,23 @@ D29 and the backlog): unknown devices held until the catalog matches them (W-162
 read from the catalog (W-163), and source staleness from a source-reported time for the Kidde unit
 (W-171). D29 is recorded and still waits for Nate's direct confirmation. A required online lookup at add
 or edit that fetches check-in intervals was not found in these records or in the code.
+
+## Humidity band on a Monitoring tile (W-177 P3)
+
+A tile shows a band line only when its device id is in a profile's `bindings`; today that is
+`indoor-rh` on `z2m-temp_kitchen`. To add one, edit `docs/ontology/attention-profiles.yaml`, run the
+generator and commit the JSON. Bind only a sensor that measures indoor room air.
+
+The freshness limit is the device's check-in window (`expectedMinutes` from
+`/api/devices/checkin-details`, 26 hours for a battery sensor; ruling #244 7289203449). The report time is
+the newest telemetry row that carries the value on screen, read from `/api/events`, which needs a signed-in
+session. Signed out, with a demo link, or when no row matches, a value in the Normal range reads
+"not classified"; Watch and Alert still show, marked "freshness unknown".
+
+The report time is when the device last reported. Zigbee2MQTT sends the whole cached state with each report,
+so it is not proof that humidity was measured at that moment. A retained replay after a backend restart is
+not logged as a report; a cached state that Zigbee2MQTT itself republishes would be.
+
+The Signal theme adds the W-109 chip icon and colour to the line; other themes show the words. The tile
+border still shows device state only. If the line is missing, check the device id and that the tile is the
+native Zigbee device, not its Home Assistant entity.

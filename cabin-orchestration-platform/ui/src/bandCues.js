@@ -1,0 +1,89 @@
+// W-177 P3: the humidity band line on a Monitoring tile (Cowork ruling 7289203449). A tile gets one only when
+// a profile binds its device id. Nothing here raises, clears or changes an alert.
+import { useEffect, useState } from "react";
+import data from "./attentionProfiles.json";
+import { bandFor } from "./bandFor";
+import { readingNumber } from "./readingFormat";
+
+const PROFILE_ID = "indoor-rh";
+const FIELD = "humidity";
+// Longer than the longest check-in window (26 h), so a reading that has gone stale is still found and named.
+const LOOKBACK = "48h";
+const REFRESH_MS = 60000;
+
+export const bandBound = (deviceId) => data.profiles[PROFILE_ID].bindings.includes(deviceId);
+
+// The time of the report that carried the value on screen, or null when no report is known to carry it.
+export function reportTime(rows, deviceId, shown) {
+  const value = readingNumber(shown);
+  const row = Array.isArray(rows) && rows.find((r) =>
+    r?.sourceDeviceId === deviceId && readingNumber(r.payload?.[FIELD]) !== null);
+  return row && value !== null && readingNumber(row.payload[FIELD]) === value ? row.timestamp : null;
+}
+
+function age(observedAt, now) {
+  const minutes = Math.floor((now - Date.parse(observedAt)) / 60000);
+  if (!Number.isFinite(minutes) || minutes < 0) return null;
+  return minutes < 60 ? `reported ${minutes} min ago` : `reported ${Math.floor(minutes / 60)} h ago`;
+}
+
+const stateWords = ({ state, direction }) => (direction ? `${state}, ${direction}` : state);
+
+// { text, attn, age, title } for one bound device. attn is the W-109 chip state.
+export function bandCue({ device, observedAt = null, expectedMinutes, now, signedIn = false }) {
+  const profile = data.profiles[PROFILE_ID];
+  const preferred = profile.bands.find((b) => b.state === "normal");
+  const maxAgeMs = Number.isFinite(expectedMinutes) ? expectedMinutes * 60000 : undefined;
+  const result = bandFor(PROFILE_ID, device.attributes?.[FIELD], observedAt, now, { maxAgeMs });
+  const title = `Profile ${PROFILE_ID} version ${result.version}. ${profile.note}`;
+  const cue = (text, attn) => ({ text, attn, age: observedAt ? age(observedAt, now) : null, title });
+
+  if (result.state === "stale") {
+    const last = result.lastKnown;
+    return cue(`Humidity reading is stale${last ? `. Last known ${stateWords(last)}: ${last.label}` : ""}`,
+      last?.state === "alert" ? "last-known-alert" : "unavailable");
+  }
+  if (result.state === "unclassified") {
+    const why = result.reason === "no_value" || result.reason === "out_of_domain" ? "no valid reading"
+      : !signedIn ? "sign in to check how recent it is" : "freshness unknown";
+    return cue(`Humidity not classified: ${why}`, "unavailable");
+  }
+  const range = result.state === "normal" ? "" : ` (preferred ${preferred.min} to ${preferred.max}%)`;
+  const unproven = result.reason ? ", freshness unknown" : "";
+  return cue(`Humidity ${stateWords(result)}: ${result.label}${range}${unproven}`, result.state);
+}
+
+// Band cues by device id for the bound devices in this list. Reads nothing when none is bound. The check-in
+// window is open to read; report times need a signed-in session, so a signed-out tile can never say Normal.
+export function useBandCues(devices, apiBase, authedFetch, signedIn) {
+  const ids = devices.map((d) => d.deviceId).filter(bandBound).join(",");
+  const [windows, setWindows] = useState({});
+  const [reports, setReports] = useState({});
+
+  useEffect(() => {
+    if (!ids) return undefined;
+    let cancelled = false;
+    const doFetch = authedFetch || fetch;
+    const json = (url) => doFetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const load = async () => {
+      const details = await json(`${apiBase}/api/devices/checkin-details`);
+      if (!cancelled) setWindows(details || {});
+      if (!signedIn) { if (!cancelled) setReports({}); return; }
+      const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(
+        `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=5`)]));
+      if (!cancelled) setReports(Object.fromEntries(rows));
+    };
+    load();
+    const timer = setInterval(load, REFRESH_MS);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [ids, apiBase, authedFetch, signedIn]);
+
+  const now = Date.now();
+  return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId, bandCue({
+    device,
+    observedAt: reportTime(reports[device.deviceId], device.deviceId, device.attributes?.[FIELD]),
+    expectedMinutes: windows[device.deviceId]?.expectedMinutes,
+    now,
+    signedIn,
+  })]));
+}
