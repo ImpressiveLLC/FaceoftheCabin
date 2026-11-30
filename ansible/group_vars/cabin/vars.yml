@@ -164,4 +164,8 @@ google_client_id: "434674277184-7666hg0mhh9o3k0dk1rhv17c6o05qvtt.apps.googleuser
 # — see docker-compose.m920q.yml's cabin-grafana GF_AUTH_GOOGLE_ENABLED).
 google_client_secret: "{{ vault_google_client_secret | default('') }}"
 admin_emails: "nhsmrekar@gmail.com"
+# Node-RED sign-in with Google (playbooks/enable-nodered-google-auth.yml): these accounts get the full flow
+# editor, nobody else. The address is the one Google redirects back to.
+nodered_google_admin_emails: "{{ admin_emails }},smrekarfamilia@gmail.com"
+nodered_public_url: "https://nates-little-m920q.tailb20f8b.ts.net"
 home_ha_url: ""

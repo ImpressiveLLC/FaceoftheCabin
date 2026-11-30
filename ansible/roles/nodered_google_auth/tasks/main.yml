@@ -1,0 +1,150 @@
+---
+# Signs people in to the Node-RED editor with their Google account instead of a password.
+#
+# settings.js is not rewritten: one marked block at its end replaces adminAuth with
+# require("./google-auth.js"). Removing the block restores whatever adminAuth was there before.
+# httpNodeAuth is left alone.
+#
+# Node-RED runs real automations. The module is loaded inside the container before settings.js is touched,
+# and if Node-RED does not come back with Google sign-in the block is removed and it is restarted.
+
+- name: Check the requested state
+  ansible.builtin.assert:
+    that:
+      - nodered_google_auth_state in ['present', 'absent']
+    fail_msg: "nodered_google_auth_state must be present or absent"
+
+- name: Turn Google sign-in on
+  when: nodered_google_auth_state == 'present'
+  block:
+    - name: Require the Google client secret, the admin list and the public address
+      ansible.builtin.assert:
+        that:
+          - google_client_secret | default('') | length > 0
+          - google_client_id | default('') | length > 0
+          - nodered_google_admin_emails | default('') | length > 0
+          - nodered_public_url | default('') is match('^https://')
+        quiet: true
+        fail_msg: >
+          Missing input. The client secret comes from vault_google_client_secret in
+          group_vars/cabin/vault.yml (Google Cloud Console, the web client's "Client secret").
+          Nothing was changed.
+
+    - name: Install the Google sign-in module into Node-RED's data directory
+      ansible.builtin.command:
+        argv:
+          - docker
+          - exec
+          - "{{ nodered_google_auth_container }}"
+          - npm
+          - install
+          - --prefix
+          - /data
+          - --save-exact
+          - --no-audit
+          - --no-fund
+          - "passport-google-oauth20@{{ nodered_google_auth_passport_version }}"
+      register: nodered_google_install
+      changed_when: "'added' in nodered_google_install.stdout or 'changed' in nodered_google_install.stdout"
+
+    - name: Copy the sign-in module
+      ansible.builtin.copy:
+        src: google-auth.js
+        dest: "{{ nodered_google_auth_dir }}/google-auth.js"
+        mode: "0644"
+      register: nodered_google_module
+
+    - name: Write the sign-in settings, including the client secret
+      ansible.builtin.copy:
+        content: >-
+          {{ {'clientID': google_client_id,
+              'clientSecret': google_client_secret,
+              'callbackURL': (nodered_public_url | regex_replace('/+$', '')) + '/auth/strategy/callback',
+              'adminEmails': nodered_google_admin_emails} | to_nice_json }}
+        dest: "{{ nodered_google_auth_dir }}/google-auth.json"
+        mode: "0600"
+      no_log: true
+      register: nodered_google_settings
+
+    - name: Load the module inside the container before settings.js is touched
+      ansible.builtin.command:
+        argv: [docker, exec, "{{ nodered_google_auth_container }}", node, -e, "require('/data/google-auth.js')"]
+      changed_when: false
+
+    - name: Back up settings.js (timestamped, never overwritten)
+      ansible.builtin.copy:
+        src: "{{ nodered_google_auth_dir }}/settings.js"
+        dest: "{{ nodered_google_auth_dir }}/settings.js.bak-{{ ansible_date_time.iso8601_basic_short }}"
+        remote_src: true
+        mode: preserve
+
+    - name: Switch sign-in and prove it, or put things back
+      block:
+        - name: Use Google sign-in
+          ansible.builtin.blockinfile:
+            path: "{{ nodered_google_auth_dir }}/settings.js"
+            marker: "// {mark} ANSIBLE nodered_google_auth"
+            block: 'module.exports.adminAuth = require("./google-auth.js");'
+            insertafter: EOF
+          register: nodered_google_block
+
+        - name: Restart Node-RED
+          ansible.builtin.command:
+            argv: [docker, restart, "{{ nodered_google_auth_container }}"]
+          when: >
+            nodered_google_block.changed or nodered_google_module.changed
+            or nodered_google_settings.changed or nodered_google_install.changed
+
+        - name: Wait for Node-RED to offer Google sign-in
+          ansible.builtin.uri:
+            url: http://localhost:1880/auth/login
+            return_content: true
+          register: nodered_google_login
+          until: nodered_google_login.status == 200 and nodered_google_login.json.type == 'strategy'
+          retries: 30
+          delay: 2
+
+        - name: Confirm the flows still require sign-in
+          ansible.builtin.uri:
+            url: http://localhost:1880/flows
+            status_code: 401
+      rescue:
+        - name: Remove Google sign-in
+          ansible.builtin.blockinfile:
+            path: "{{ nodered_google_auth_dir }}/settings.js"
+            marker: "// {mark} ANSIBLE nodered_google_auth"
+            state: absent
+
+        - name: Restart Node-RED with the earlier sign-in
+          ansible.builtin.command:
+            argv: [docker, restart, "{{ nodered_google_auth_container }}"]
+
+        - name: Report the failure
+          ansible.builtin.fail:
+            msg: >
+              Node-RED did not come back with Google sign-in. The change was removed and Node-RED restarted
+              with its earlier sign-in. Check `docker logs {{ nodered_google_auth_container }}`.
+
+- name: Turn Google sign-in off
+  when: nodered_google_auth_state == 'absent'
+  block:
+    - name: Remove Google sign-in
+      ansible.builtin.blockinfile:
+        path: "{{ nodered_google_auth_dir }}/settings.js"
+        marker: "// {mark} ANSIBLE nodered_google_auth"
+        state: absent
+      register: nodered_google_removed
+
+    - name: Restart Node-RED with the earlier sign-in
+      ansible.builtin.command:
+        argv: [docker, restart, "{{ nodered_google_auth_container }}"]
+      when: nodered_google_removed.changed
+
+    - name: Confirm the flows still require sign-in
+      ansible.builtin.uri:
+        url: http://localhost:1880/flows
+        status_code: 401
+      register: nodered_google_reverted
+      until: nodered_google_reverted.status == 401
+      retries: 30
+      delay: 2

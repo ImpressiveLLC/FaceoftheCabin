@@ -1569,6 +1569,41 @@ http://localhost:1880/`, which stays `200` by design even when
 
 ---
 
+## Node-RED sign-in with Google
+
+Replaces the editor's username and password with the owner's Google sign-in
+(`ansible/roles/nodered_google_auth`). Only the addresses in `nodered_google_admin_emails`
+(`ansible/group_vars/cabin/vars.yml`) are admitted, each with full permission. Not yet run on a host.
+
+Setup, once:
+
+1. In Google Cloud Console, open the web OAuth client the apps already use and add the authorized redirect
+   URI `https://nates-little-m920q.tailb20f8b.ts.net/auth/strategy/callback`.
+2. The vault needs `vault_google_client_secret` (that client's secret). The playbook stops before changing
+   anything if it is empty.
+3. On the M920q, from `ansible/`:
+   ```bash
+   ansible-playbook -i inventory.ini playbooks/enable-nodered-google-auth.yml \
+     --limit cabin -c local -e ansible_become=false --vault-password-file ~/.ansible_vault_pass
+   ```
+
+The playbook installs `passport-google-oauth20` (needs npm registry access), writes `google-auth.js` and
+`google-auth.json` (the secret, mode 0600) beside `settings.js`, backs up `settings.js`, appends one marked
+block and restarts Node-RED, which pauses flows for a few seconds. If Node-RED does not come back offering
+Google sign-in, the block is removed and Node-RED restarted with the earlier sign-in.
+
+Undo: the same command with `-e nodered_google_auth_state=absent`. The username and password below then
+apply again. `httpNodeAuth` is not changed either way.
+
+Sign in with **Open ↗** on Rules & Alerts, which opens the editor in its own tab, over Tailscale. Google
+does not run inside the embedded panel, and the panel may still ask to sign in because the browser can keep
+its storage separate from the tab. A sign-in lasts seven days (Node-RED's default).
+
+If Google refuses with `redirect_uri_mismatch`, the URI in step 1 differs from `nodered_public_url`. If the
+page returns to the sign-in button, the account is not listed.
+
+---
+
 ## Grafana — Off-Tailscale Access via Cloudflare + Google OAuth
 
 **UPDATE 2026-08-08: the embedded panel's white-screen is NOT fixable

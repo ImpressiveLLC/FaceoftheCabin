@@ -502,6 +502,14 @@ groups:
   - id: host
     label: Host and tooling (not pinned in Git)
     items:
+      - id: host.nodered-google-signin
+        name: passport-google-oauth20 (Node-RED Google sign-in)
+        kind: host
+        keys: []
+        declared: "2.0.0 when installed by playbook"
+        track: unmanaged
+        sources: []
+        note: "Installed into Node-RED's data directory by ansible/playbooks/enable-nodered-google-auth.yml; the version is set in that role's defaults."
       - id: host.os
         name: Ubuntu
         kind: host

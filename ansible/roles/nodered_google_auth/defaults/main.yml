@@ -1,0 +1,9 @@
+---
+# present: sign in with Google. absent: remove it, which brings back the sign-in settings.js already had.
+nodered_google_auth_state: present
+# The live Node-RED data directory on the host (/data inside the container) and its container name
+# (infra/production-stack/docker-compose.yml).
+nodered_google_auth_dir: /storage/services/nodered
+nodered_google_auth_container: nodered
+# Installed from the npm registry into the data directory. Also listed in platform-specs.yaml.
+nodered_google_auth_passport_version: "2.0.0"
