@@ -5577,6 +5577,8 @@ export function DmEditForm({ device, onSaved, onOpenDiscovery, workflows, onMana
 // ── Self-discovery / assisted-onboarding overlay ──
 // mode="new": a CANDIDATE being reviewed -- "Import" accepts + configures
 //   it in one step (backend: applyLifecycleAction(ACCEPT) + saveConfiguration()).
+//   Takes name and enabled only; a suggested type or capabilities is shown as
+//   text, to be changed afterwards through mode="replace" (W-178).
 // mode="replace": an already-configured device's re-sync -- "Replace" merges
 //   only the checked fields into the live descriptor (backend:
 //   replaceConfiguration()), never touches enabled state.
@@ -5625,8 +5627,8 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
           const top = body.matches?.[0];
           setSelectedFields({
             name: !!top?.suggestedName,
-            type: mode === "new" && !!top?.suggestedType,
-            capabilities: mode === "new" && (top?.suggestedCapabilities || []).length > 0,
+            type: false,
+            capabilities: false,
             enabled: false,
           });
           clearTimers();
@@ -5749,15 +5751,15 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                   <span className="discovery-field-value">{match.suggestedName}</span>
                 </label>
               )}
-              {match.suggestedType && (
+              {mode === "replace" && match.suggestedType && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.type} onChange={() => toggleField("type")} />
                   <span className="discovery-field-label">Type</span>
-                  {mode === "replace" && <span className="discovery-field-current">{device.type} →</span>}
+                  <span className="discovery-field-current">{device.type} →</span>
                   <span className="discovery-field-value">{match.suggestedType}</span>
                 </label>
               )}
-              {(match.suggestedCapabilities || []).length > 0 && (
+              {mode === "replace" && (match.suggestedCapabilities || []).length > 0 && (
                 <label className="discovery-field-row">
                   <input type="checkbox" checked={!!selectedFields.capabilities} onChange={() => toggleField("capabilities")} />
                   <span className="discovery-field-label">Capabilities</span>
@@ -5771,6 +5773,14 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
                 </label>
               )}
             </div>
+
+            {mode === "new" && (match.suggestedType || (match.suggestedCapabilities || []).length > 0) && (
+              <p className="config-hint">
+                Import keeps this device's current type and capabilities. Suggested:{" "}
+                {[match.suggestedType, (match.suggestedCapabilities || []).join(", ")].filter(Boolean).join("; ")}.
+                {" "}To change them, import first, then use Re-check device info under Change.
+              </p>
+            )}
 
             <div className="dm-why-card">
               <strong>Setup / install info{match.installGuide.mode !== "linkonly" ? ` (${match.installGuide.mode})` : ""}</strong>

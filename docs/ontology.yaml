@@ -1111,6 +1111,11 @@ elements:
       tested DeviceRegistry paths the manual review UI already used
       (saveConfiguration()/applyLifecycleAction() for a new candidate,
       the new replaceConfiguration() for an existing device's re-sync).
+      mode=new takes name and enabled only (W-178, 2026-11-30): the overlay
+      shows a suggested type or capabilities as text, and the endpoint
+      rejects a request that would change either, before the candidate is
+      accepted. Type decides whether a device is a safety device, so both
+      change only through mode=replace, field by field, unchecked by default.
       Every match carries a confidence tier (high/medium/low) and a
       sources list with real url/title/snippet/fetchedAt provenance.
       "High" is never used by any provider today -- a single search
