@@ -54,3 +54,11 @@ Two localized follow-ups recovered during the answer review: (1) Q02 exposes a l
 ## Completion accounting
 
 Freeze the reviewed capability list, count documented applicable normal/failure paths and report the denominator. A row with only a link is not “complete.” Source mapping, prose review, local eval, live verification and clean-room verification are separate statuses. Reuse existing canonical sections; close gaps through evidence-bearing PRs and retain superseded records for audit.
+
+## Check-in windows (2026-11-30)
+
+[Devices guide](../user-guide/devices.md#why-a-device-says-not-responding-late-or-has-a-blank-card) now
+says where a check-in interval comes from and what Last seen means for a Home Assistant device; it is the
+section `device_health` already selects. Open gaps: no question set covers interval origin or frozen Home
+Assistant values; the words "stale" and "how often" are not routing patterns. Not verified: whether the
+deployed hub serves this text to Ask.
