@@ -196,6 +196,18 @@ class AlertControllerTest {
     }
 
     @Test
+    void unIgnoringSomethingThatWasNotIgnoredLogsNothing() {
+        String key = "device:leak_mech_room:missed-checkin";
+        assertEquals(HttpStatus.OK, controller.clearAcknowledgment(key, authedRequest("nate@example.com")).getStatusCode());
+        assertTrue(history().isEmpty());
+
+        controller.acknowledge(new AcknowledgeAlertRequest(key, "IGNORED", null), authedRequest("nate@example.com"));
+        controller.clearAcknowledgment(key, authedRequest("nate@example.com"));
+        controller.clearAcknowledgment(key, authedRequest("nate@example.com"));
+        assertEquals(List.of("UN_IGNORED", "IGNORED"), history().stream().map(AlertHistoryEntry::action).toList());
+    }
+
+    @Test
     void reAcknowledgingTheSameKeyUpdatesRatherThanDuplicates() {
         controller.acknowledge(new AcknowledgeAlertRequest("device:leak_mech_room:missed-checkin", "IGNORED", null),
             authedRequest("nate@example.com"));

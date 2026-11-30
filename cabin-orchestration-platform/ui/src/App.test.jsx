@@ -4965,18 +4965,62 @@ describe("rules focus lands on the matching row (W-64)", () => {
     expect(screen.getByText("Safety Alarm").closest(".rule-row").className).not.toContain("rule-row-focused");
   });
 
-  it("ignores a focus request for a workflow that isn't listed", async () => {
+  const oneWorkflow = [{ workflowId: "wf-a", name: "A", location: "cabin", enabled: true, actions: [] }];
+  function renderWorkflowFocus(workflowsLoaded, id = "gone") {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
     const setPendingRulesFocus = vi.fn();
     render(
-      <AppContext.Provider value={{ pendingRulesFocus: { kind: "workflow", id: "gone" }, setPendingRulesFocus }}>
-        <WorkflowRulesCard workflows={[{ workflowId: "wf-a", name: "A", location: "cabin", enabled: true, actions: [] }]} auth={{ signedIn: false }} />
+      <AppContext.Provider value={{ pendingRulesFocus: { kind: "workflow", id }, setPendingRulesFocus, workflowsLoaded }}>
+        <WorkflowRulesCard workflows={oneWorkflow} auth={{ signedIn: false }} />
       </AppContext.Provider>
     );
+    return setPendingRulesFocus;
+  }
+
+  it("says so and clears the request when the workflow is gone", async () => {
+    const setPendingRulesFocus = renderWorkflowFocus(true);
+
+    expect(await screen.findByText(/that workflow isn't in this list/i)).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
+    expect(screen.queryByRole("button", { name: "Hide history" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/that workflow isn't in this list/i)).toBeNull();
+  });
+
+  it("keeps the request while the workflow list is still loading", async () => {
+    const setPendingRulesFocus = renderWorkflowFocus(false);
 
     await screen.findByText("A");
     expect(setPendingRulesFocus).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Hide history" })).toBeNull();
+    expect(screen.queryByText(/that workflow isn't in this list/i)).toBeNull();
+  });
+
+  it("opens a collapsed list to reach the workflow", async () => {
+    localStorage.setItem("collapsed.workflowList", JSON.stringify({ main: true }));
+    const setPendingRulesFocus = renderWorkflowFocus(true, "wf-a");
+
+    expect(await screen.findByRole("button", { name: "Hide history" })).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
+    localStorage.clear();
+  });
+
+  it.each([
+    ["is not in the catalog", { ok: true, json: async () => [] }, /that rule isn't in this location's backend rules/i],
+    ["cannot be loaded", { ok: false, status: 503, json: async () => ({}) }, /the rule catalog could not be loaded/i],
+  ])("says so and clears the request when a built-in rule %s", async (_, response, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => [] }));
+    const authedFetch = vi.fn((url) => Promise.resolve(
+      url.includes("/api/alerts/rules") ? response : { ok: true, json: async () => [] }));
+    const setPendingRulesFocus = vi.fn();
+    render(
+      <AppContext.Provider value={{ activeLocation: "cabin", activeAlertLocations: [], activeAlerts: [], alertAcknowledgments: [],
+        pendingRulesFocus: { kind: "rule", id: "GONE" }, setPendingRulesFocus }}>
+        <RulesPanel auth={{ authedFetch }} />
+      </AppContext.Provider>
+    );
+
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(setPendingRulesFocus).toHaveBeenCalledWith(null);
   });
 });
 

@@ -12,6 +12,7 @@ import com.cabin.orchestrator.automation.AutomationRuleService;
 import com.cabin.orchestrator.automation.AutomationRuleStatus;
 import com.cabin.orchestrator.security.GoogleAuthInterceptor;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -119,12 +121,14 @@ public class AlertController {
     /**
      * Un-ignore/un-snooze -- brings the alert back to "new" immediately instead of waiting out a snooze timer. Google-token gated, same reasoning as acknowledge() above.
      * Same transaction rule: a failed history insert keeps the original acknowledgment in place.
+     * A key with nothing to clear succeeds and logs nothing: the history records only what changed.
      */
     @Transactional
     @DeleteMapping("/acknowledgments/{alertKey}")
     public ResponseEntity<?> clearAcknowledgment(@PathVariable String alertKey, HttpServletRequest request) {
-        acknowledgments.clear(alertKey);
-        history.recordAcknowledgmentAction(alertKey, "UN_IGNORED", actorEmail(request), null, Instant.now());
+        if (acknowledgments.clear(alertKey)) {
+            history.recordAcknowledgmentAction(alertKey, "UN_IGNORED", actorEmail(request), null, Instant.now());
+        }
         return ResponseEntity.ok(Map.of("ok", true));
     }
 
@@ -136,12 +140,18 @@ public class AlertController {
      * guest-token check refuses it, and DemoAccessPolicy denies it): it lists
      * when doors opened and motion fired, and who silenced what, which is
      * exactly what the /api/events gate exists to protect.
+     * Only the newest PER_SOURCE_CAP entries can be paged; an offset at or past that is refused rather than
+     * answered with an empty list that reads as "no more history".
      */
     @GetMapping("/history")
     public List<AlertHistoryEntry> history(@RequestParam(defaultValue = "7d") String window,
                                             @RequestParam(defaultValue = "100") int limit,
                                             @RequestParam(defaultValue = "0") int offset,
                                             @RequestParam(required = false) String deviceId) {
+        if (offset >= AlertHistoryService.PER_SOURCE_CAP) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "offset must be below "
+                + AlertHistoryService.PER_SOURCE_CAP + ": only the newest entries can be paged; filter by deviceId");
+        }
         Instant since = Instant.now().minus(parseWindow(window));
         return history.history(since, deviceId, Math.min(Math.max(limit, 1), 500), Math.max(offset, 0));
     }

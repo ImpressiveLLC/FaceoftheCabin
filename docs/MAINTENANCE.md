@@ -710,7 +710,14 @@ right now"; it is not the history. Things worth knowing when debugging:
   (`"WORKFLOW_" + workflowId`, or a built-in rule id); a
   `WORKFLOW_UNCONFIRMED_` alert is a failed command confirmation and links
   to its device only. They hand off through `pendingRulesFocus`, the twin
-  of `pendingDeviceFocus`.
+  of `pendingDeviceFocus`. When the target is not there (removed, another
+  location, or the list did not load), the card says so and clears the
+  request (W-64b).
+- **Paging stops at the newest 500 entries** (`PER_SOURCE_CAP`). A page that
+  crosses it is cut there, and an `offset` of 500 or more gets 400. Filter
+  by `deviceId` to see further back. The table itself has no retention yet.
+- **UN_IGNORED means something was silenced.** Clearing a key that has no
+  acknowledgment succeeds and logs nothing.
 - **IGNORED has no expiry.** Un-ignore now exists in the UI (Alert History →
   "Silenced right now"); before W-64 the only way back was the DELETE API.
 

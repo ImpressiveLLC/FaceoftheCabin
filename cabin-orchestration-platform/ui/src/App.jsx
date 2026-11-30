@@ -9527,6 +9527,15 @@ function MetaChips({ items }) {
   );
 }
 
+function RulesFocusNotice({ text, onDismiss }) {
+  if (!text) return null;
+  return (
+    <p className="config-hint" role="status">
+      {text} <button type="button" className="active-condition-link" onClick={onDismiss}>Dismiss</button>
+    </p>
+  );
+}
+
 function WorkflowRow({ workflow, auth, devices = [], onChanged }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -9762,6 +9771,21 @@ export function WorkflowRulesCard({ workflows = [], auth, devices = [], defaultL
   const [creating, setCreating] = useState(false);
   const { isCollapsed, toggle } = useCollapsedSections("collapsed.workflowList");
   const collapsed = isCollapsed("main");
+  const { pendingRulesFocus, setPendingRulesFocus, workflowsLoaded } = useApp() || {};
+  const [focusNotice, setFocusNotice] = useState(null);
+  // A listed target is consumed by its WorkflowRow, which needs the list open. A target that is not listed
+  // is reported and cleared here, so it cannot open something on a later visit (W-64b).
+  useEffect(() => {
+    if (pendingRulesFocus?.kind !== "workflow") return;
+    if (workflows.some(w => w.workflowId === pendingRulesFocus.id)) {
+      setFocusNotice(null);
+      if (collapsed) toggle("main");
+      return;
+    }
+    if (!workflowsLoaded) return;
+    setFocusNotice("That workflow isn't in this list. It may have been removed, belong to another location, or the list may not have loaded.");
+    setPendingRulesFocus?.(null);
+  }, [pendingRulesFocus, setPendingRulesFocus, workflows, workflowsLoaded, collapsed, toggle]);
   return (
     <div className="sidebar-card">
       <div className="sidebar-card-header">
@@ -9778,6 +9802,7 @@ export function WorkflowRulesCard({ workflows = [], auth, devices = [], defaultL
         )}
       </div>
       <p className="config-hint">Real, persisted trigger → action rules (separate from the rules below and from Node-RED).</p>
+      <RulesFocusNotice text={focusNotice} onDismiss={() => setFocusNotice(null)} />
       <RecentExecutionsList workflows={workflows} activeLocation={activeLocation} auth={auth} />
       {workflows.length === 0 && <p className="config-hint">No workflows configured yet.</p>}
       {!collapsed && workflows.length > 0 && (
@@ -9986,14 +10011,19 @@ function BuiltinRules({ location, auth }) {
   const { pendingRulesFocus, setPendingRulesFocus } = useApp() || {};
   const [focusedRuleId, setFocusedRuleId] = useState(null);
   const focusedRowRef = useRef(null);
-  // Only consumed once the catalog has loaded and actually contains the
-  // rule -- otherwise the focus would be cleared before there is a row to
-  // scroll to.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [focusNotice, setFocusNotice] = useState(null);
+  // Consumed only once the catalog load has finished, so there is a row to scroll to. A rule that is not
+  // there is reported and cleared (W-64b).
   useEffect(() => {
-    if (pendingRulesFocus?.kind !== "rule" || !rules?.some(r => r.ruleId === pendingRulesFocus.id)) return;
-    setFocusedRuleId(pendingRulesFocus.id);
+    if (pendingRulesFocus?.kind !== "rule" || (!rules && !loadFailed)) return;
+    const found = !!rules?.some(r => r.ruleId === pendingRulesFocus.id);
+    setFocusedRuleId(found ? pendingRulesFocus.id : null);
+    setFocusNotice(found ? null : rules
+      ? "That rule isn't in this location's backend rules."
+      : "The rule catalog could not be loaded, so that rule can't be shown.");
     setPendingRulesFocus?.(null);
-  }, [pendingRulesFocus, rules, setPendingRulesFocus]);
+  }, [pendingRulesFocus, rules, loadFailed, setPendingRulesFocus]);
   useEffect(() => { if (focusedRuleId) focusedRowRef.current?.scrollIntoView?.({ block: "nearest" }); }, [focusedRuleId]);
 
   useEffect(() => {
@@ -10004,9 +10034,11 @@ function BuiltinRules({ location, auth }) {
         return response.json();
       })
       .then(list => {
-        if (!cancelled) setRules(Array.isArray(list) ? list.filter(rule => rule?.ruleId) : []);
+        if (cancelled) return;
+        setLoadFailed(false);
+        setRules(Array.isArray(list) ? list.filter(rule => rule?.ruleId) : []);
       })
-      .catch(() => { if (!cancelled) setRules(null); });
+      .catch(() => { if (!cancelled) { setRules(null); setLoadFailed(true); } });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.apiBase, auth]);
@@ -10015,6 +10047,7 @@ function BuiltinRules({ location, auth }) {
     <div className="sidebar-card">
       <strong>{loc.label} Backend Rules</strong>
       <p className="config-hint">Read from the backend evaluator. These are separate from the Node-RED and Home Assistant flows.</p>
+      <RulesFocusNotice text={focusNotice} onDismiss={() => setFocusNotice(null)} />
       {rules === null && <p className="config-hint">Rule catalog unavailable — no status inferred.</p>}
       {rules?.map(r => (
         <div key={r.ruleId} className={`rule-row${focusedRuleId === r.ruleId ? " rule-row-focused" : ""}`}
@@ -10663,6 +10696,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
   useEffect(() => localStorage.setItem("deviceCountMode", deviceCountMode), [deviceCountMode]);
   const [devices,        setDevices]        = useState([]);
   const [workflows,      setWorkflows]      = useState([]);
+  const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
   const [config,         setConfig]         = useState({});
   const [connected,      setConnected]      = useState(false);
   const [apiError,       setApiError]       = useState(null); // { message, at } | null -- see refreshDevices
@@ -10788,7 +10822,11 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
       attempts.push(fetch(`${LOCATIONS.home.apiBase}/api/rules/workflows`)
         .then(r => r.ok ? r.json() : []).catch(() => []));
     }
-    Promise.all(attempts).then(results => { const next = results.flat(); setWorkflows(prev => keepIfSame(prev, next)); });
+    Promise.all(attempts).then(results => {
+      const next = results.flat();
+      setWorkflows(prev => keepIfSame(prev, next));
+      setWorkflowsLoaded(true);
+    });
   }, [activeLocation]);
 
   useEffect(() => {
@@ -10829,7 +10867,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
       lifecycleLabels,
       setActivePanel,
       pendingDeviceFocus, setPendingDeviceFocus,
-      pendingRulesFocus, setPendingRulesFocus,
+      pendingRulesFocus, setPendingRulesFocus, workflowsLoaded,
     }}>
       <div className="app-shell">
         <NavRail active={activePanel} onSelect={setActivePanel} alertLevels={alertLevels} />
