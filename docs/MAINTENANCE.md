@@ -3167,3 +3167,11 @@ since the last backend restart. If Home Assistant cannot be reached, the last re
 the tile, which is why both tiles say freshness is unknown. Still open for a later PR: provider
 timestamps, a freshness policy, closed-vocabulary and Java parity, and first-enrollment defaults in
 the shared preferences.
+
+## Electrical reading digits (W-176)
+
+Power, energy, current and voltage use the shared precision in `ui/src/readingFormat.js` on the
+Monitoring card and in the device detail view: at most 2, 3, 3 and 2 decimals, with trailing zeros
+dropped. A nonzero value that would round to zero keeps two significant digits. The device detail
+tooltip shows the stored value. Stored values, API payloads and rules are unchanged. If a long number
+still appears, find the view that prints the attribute without `formatReading` or `formatAttribute`.
