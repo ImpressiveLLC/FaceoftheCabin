@@ -365,6 +365,9 @@ services:
 
   # ── Smrekar Family Hub (nginx, static files) ─────────────────────────
   family-hub:
+    # Tagged per deploy so the running image stays addressable for rollback (scripts/deploy-ui.sh, W-14);
+    # unset (a plain manual `compose up`) means the last healthy deploy, :latest.
+    image: family-hub:${UI_IMAGE_TAG:-latest}
     build:
       context: ../../family-hub
       dockerfile: Dockerfile
@@ -381,6 +384,7 @@ services:
 
   # ── FaceoftheCabin React UI (nginx, static build) ────────────────────
   cabin-ui:
+    image: cabin-ui:${UI_IMAGE_TAG:-latest}
     build:
       context: ../ui
       dockerfile: Dockerfile
