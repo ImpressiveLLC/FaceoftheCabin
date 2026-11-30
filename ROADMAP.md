@@ -796,7 +796,7 @@ ontology_version: "1.0"          # Add this — migration tooling needs a versio
       — this is its concrete motivating use case), deep-links to the
       triggering HA automation/Node-RED flow, and — sequenced last,
       highest-risk — disable/auto-rearm an automation directly from an
-      alert.
+      alert. <!-- → backlog W-185 -->
 - [x] Ontology schema v0.4.0 (partial) — `lifecycle_status` / `first_used` /
       `deprecated_date` fields defined (`docs/ontology.yaml`'s header
       comment) and applied to 3 entries (`hub_location`, `theme_preference`,
@@ -1055,7 +1055,7 @@ ontology_version: "1.0"          # Add this — migration tooling needs a versio
       serve both. **Not yet visually verified on a real mobile/kiosk
       viewport at all** — the browser tool was unavailable all session;
       today's flex-wrap layout is a reasonable default (same pattern as
-      the existing KPI tiles), not a confirmed one.
+      the existing KPI tiles), not a confirmed one. <!-- → backlog W-184 -->
 - [x] "No live messages from ws://..." in the Monitoring panel's Live
       MQTT tile was always going to show that, regardless of hostname —
       found investigating the user's report: mosquitto had no WebSocket
@@ -1117,7 +1117,7 @@ ontology_version: "1.0"          # Add this — migration tooling needs a versio
          called out as mattering most for **direct navigation** into
          cabin-ui (a deep link bypassing family-hub's own link-out flow).
       Scope this properly next session — this is real auth/UX
-      architecture work, not a quick patch.
+      architecture work, not a quick patch. <!-- → backlog W-183 -->
 - [x] **Device Manager showed every device regardless of the active
       location tab** (found 2026-08-08, user report: switching to Home
       still showed Cabin's devices) — `DmSeeView`/`DmChangeView`/
@@ -1238,7 +1238,7 @@ ontology_version: "1.0"          # Add this — migration tooling needs a versio
       (5) a native confidence-threshold-configurable functional-state UI
       for camera/presence detection, extending `CameraHealthPanel` rather
       than replacing it. See `docs/HANDOFF_2026-08-08_codex-fork.md`'s
-      Item 6 for the full framing if picked up on the fork.
+      Item 6 for the full framing if picked up on the fork. <!-- → backlog W-182 -->
 
 ### Phase 8 — Accessible Hardware Program: Local Collector Hubs (POC passed 2026-09-10)
 
@@ -1287,7 +1287,7 @@ reaches a location's HA instance today (a Tailscale-routed URL) — that
 existing pattern is the natural starting point for the forwarding
 mechanism, not something invented from scratch.
 
-**Required design work before hardware selection is fully actionable**
+**Required design work before hardware selection is fully actionable** <!-- → backlog W-186 -->
 (not yet scoped into an execution plan):
 1. Define exactly which services are "edge" vs. "central" (draft above
    is a starting point, not final).
