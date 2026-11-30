@@ -2271,6 +2271,21 @@ SONOFF SNZB-02P sensor. Four symptoms, three causes.
 
 ---
 
+### UI deploy health check and rollback (W-14)
+
+`deploy-family-hub.yml` runs `scripts/deploy-ui.sh`: it tags the running `family-hub` and `cabin-ui` images `:previous`, builds
+`:<short sha>`, starts them, and waits up to a minute for both to be running and to serve their page. If that fails it redeploys
+`:previous` through compose and the job still fails. A healthy deploy is promoted to `:latest`, which a plain manual
+`docker compose up` uses. Manual rollback on the host, from `cabin-orchestration-platform/infra`:
+
+```bash
+UI_IMAGE_TAG=previous docker compose -f docker-compose.yml -f docker-compose.m920q.yml up -d --no-deps --no-build family-hub cabin-ui
+```
+
+Offline test: `bash scripts/test_deploy_ui.sh` (stub `docker` and `curl`). The health check proves the page is served, not that it works.
+
+---
+
 ## Known Issues & Operational Lessons
 
 *A working incident log — real problems found and fixed, kept here so
