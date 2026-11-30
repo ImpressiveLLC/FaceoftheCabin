@@ -1048,14 +1048,15 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
     expect(parent.attributes.enabled).toBe(false);
   });
 
-  it("opens the parent device from a service tile by click and keyboard", () => {
+  it("opens the parent device from a service tile by click and keyboard, but not while reordering", () => {
     const parent={...tempA,deviceId:"parent"};
     const service={...tempB,attributes:{temperature:22,parentDeviceId:"parent"}};
     const focus=vi.fn(), panel=vi.fn();
-    render(<AppContext.Provider value={{displayConfigs:{},
+    const renderTiles=reorder=>render(<AppContext.Provider value={{displayConfigs:{},
       devices:[parent,service],setPendingDeviceFocus:focus,setActivePanel:panel}}>
-      <MnSeeView devices={[service]} activeLocation="cabin" active={false}/>
+      <MnSeeView devices={[service]} activeLocation="cabin" active={false} reorderMode={reorder}/>
     </AppContext.Provider>);
+    const view=renderTiles(false);
     const tile=screen.getByRole("button",{name:"Open Temp B in Devices"});
     fireEvent.click(tile);
     expect(focus).toHaveBeenLastCalledWith("parent");
@@ -1063,6 +1064,10 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
     fireEvent.keyDown(tile,{key:"Enter"});
     fireEvent.keyDown(tile,{key:" "});
     expect(focus).toHaveBeenCalledTimes(3);
+    view.unmount(); focus.mockClear(); panel.mockClear();
+    const reordered=renderTiles(true);
+    fireEvent.click(reordered.container.querySelector(".kpi-tile"));
+    expect(focus).not.toHaveBeenCalled();
   });
 
   it("renders tiles in the saved order, not the old fixed type-bucket order", () => {
@@ -1085,7 +1090,7 @@ describe("Monitoring reorder actually reaches the real grid (found 2026-08-25)",
   it("drags the real grid tile itself, not a separate list row, and persists the new order", () => {
     const { container } = render(
       <AppContext.Provider value={{ displayConfigs: {} }}>
-        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} />
+        <MnSeeView devices={[tempA, tempB, lock]} activeLocation="cabin" active={false} reorderMode />
       </AppContext.Provider>
     );
     const kpiGrid = container.querySelector(".kpi-grid");
