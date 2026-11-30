@@ -374,7 +374,9 @@ public class DeviceHealthMonitor {
                     case ASSIGNED -> "Assigned but disabled; enable it to start health monitoring.";
                     case DEFERRED, IGNORED -> "Previously exposed devices are not actively monitored.";
                 };
-                case ON_SCHEDULE -> isEventDriven(status.type())
+                case ON_SCHEDULE -> Boolean.TRUE.equals(status.attributes().get(DeviceRegistry.AWAITING_FIRST_REPORT))
+                    ? "No report since the hub restarted. Waiting for the next one."
+                    : isEventDriven(status.type())
                     ? "Event-driven service; resting silence between state changes is expected and healthy, not a sign of failure."
                     : battery
                         ? "Battery device is within its expected reporting window; it may sleep between reports."

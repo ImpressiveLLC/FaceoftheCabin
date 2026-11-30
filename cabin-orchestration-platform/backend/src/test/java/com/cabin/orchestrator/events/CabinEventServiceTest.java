@@ -408,6 +408,18 @@ class CabinEventServiceTest {
             .doesNotContain("airQualityIndex");
     }
 
+    @Test
+    void latestTelemetryByDeviceReturnsOnlyEachDevicesNewestTelemetryInTheWindow() {
+        Instant now = Instant.now();
+        saveTelemetry("restore-old", "restore-a", now.minusSeconds(120), Map.of("humidity", 40));
+        saveTelemetry("restore-new", "restore-a", now.minusSeconds(60), Map.of("humidity", 41));
+        saveTelemetry("restore-ancient", "restore-b", now.minusSeconds(30 * 86400), Map.of("humidity", 42));
+
+        assertThat(service.latestTelemetryByDevice(now.minusSeconds(86400)))
+            .filteredOn(e -> e.sourceDeviceId().startsWith("restore-"))
+            .extracting(CabinEvent::eventId).containsExactly("restore-new");
+    }
+
     private void saveSameDaySpike() {
         // Six hours of quiet readings every 10 minutes, one short spike inside them.
         for (int i = 0; i < 36; i++) {

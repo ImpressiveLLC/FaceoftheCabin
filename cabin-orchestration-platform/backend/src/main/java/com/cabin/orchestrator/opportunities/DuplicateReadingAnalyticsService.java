@@ -44,7 +44,8 @@ public class DuplicateReadingAnalyticsService {
 
     /** Keys that describe the link or the message, not a measurement. Everything else a device reports counts. */
     static final Set<String> NOT_A_MEASUREMENT = Set.of(
-        "linkquality", "update", "value", "state", "last_seen", "expectedCheckinMinutes");
+        "linkquality", "update", "value", "state", "last_seen", "expectedCheckinMinutes",
+        "awaitingFirstReport");
 
     @Value("${cabin.opportunities.duplicateReadings.enabled:true}")
     private boolean enabled;
