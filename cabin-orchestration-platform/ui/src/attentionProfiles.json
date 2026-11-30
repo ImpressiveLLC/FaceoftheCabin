@@ -55,6 +55,9 @@
           "max": 100,
           "maxInclusive": true
         }
+      ],
+      "bindings": [
+        "z2m-temp_kitchen"
       ]
     },
     "ambient-local": {
@@ -114,7 +117,8 @@
           "max": null,
           "maxInclusive": false
         }
-      ]
+      ],
+      "bindings": []
     },
     "freeze-precaution": {
       "version": 1,
@@ -156,7 +160,8 @@
           "max": null,
           "maxInclusive": false
         }
-      ]
+      ],
+      "bindings": []
     },
     "co2-ventilation": {
       "version": 1,
@@ -203,7 +208,8 @@
           "max": null,
           "maxInclusive": false
         }
-      ]
+      ],
+      "bindings": []
     },
     "battery-local": {
       "version": 1,
@@ -249,7 +255,8 @@
           "max": 100,
           "maxInclusive": true
         }
-      ]
+      ],
+      "bindings": []
     },
     "aurora-forecast": {
       "version": 1,
@@ -277,8 +284,9 @@
           "max": 100,
           "maxInclusive": true
         }
-      ]
+      ],
+      "bindings": []
     }
   },
-  "sourceSha256": "cd70aba3569e609facfd5ae61465ef4cfb1a5a59c388867cf787ffee52d50ae3"
+  "sourceSha256": "e6d774a41ea6ef669ca8bc32d3b0ad88348422d679475465096da0ca4ebfaef5"
 }

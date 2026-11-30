@@ -163,6 +163,14 @@ For a blank card, a card listed twice or power shown as unknown, see [A Zigbee p
 
 Evidence: `checkinStatusLabel`, `DmDeviceDetail` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); [DeviceHealthMonitor](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/devices/DeviceHealthMonitor.java) (`staleThresholdFor`: per-device `expectedCheckinMinutes`, then Zigbee mains/battery, then by type; MISSED_MULTIPLIER 3; event-driven exemption; only visible devices are checked, so Saved for later and Ignored get no check-in status); [Zigbee2MqttAdapter](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/zigbee/Zigbee2MqttAdapter.java) (sets the battery interval); [HomeAssistantDiscoveryService](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/homeassistant/HomeAssistantDiscoveryService.java) (`lastSeen` is the poll time); [DeviceDiscoveryController](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/api/DeviceDiscoveryController.java) (the lookup runs only on request). These last three were source-reviewed on 2026-11-30 and not run on the hub for this text.
 
+## What the humidity line on a tile means
+
+Audience: household. One tile, the kitchen temperature and humidity sensor, says what its humidity means: **normal** (30 to 50%), **watch** (below 30%, or above 50% and under 60%) or **alert** (60% or more), with how long ago the sensor reported. It describes indoor room humidity only and never turns an alert on or off.
+
+**Why does it say not classified?** The app only says normal when it can show the reading is recent: sign in, and the sensor must have reported inside its check-in window (26 hours for a battery sensor). Watch and alert show even when that cannot be proven. A reading older than the window says stale.
+
+Evidence: `bandCue` and `useBandCues` in [bandCues.js](../../../cabin-orchestration-platform/ui/src/bandCues.js); bands in [attention-profiles.yaml](../../ontology/attention-profiles.yaml). Source-reviewed on 2026-11-30, not run on the hub for this text.
+
 ## Change how a device shows on Monitoring
 
 Audience: administrator. Monitoring > **Change**, select a device. You can set a **Custom display name**, a **Severity override** (Default, OK, Warn or Alert, which sets the tile's color) and **State label overrides** (show a raw status such as ONLINE as your own word), then **Save overrides**.

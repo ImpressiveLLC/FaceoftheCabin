@@ -65,6 +65,22 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.source["profiles"].append(copy.deepcopy(self.profile("indoor-rh")))
         self.assert_refused("declared twice")
 
+    def test_only_the_ruled_first_tile_is_bound(self):
+        profiles = ga.build(self.source, self.ontology)["profiles"]
+        self.assertEqual(
+            {pid: p["bindings"] for pid, p in profiles.items() if p["bindings"]},
+            {"indoor-rh": ["z2m-temp_kitchen"]},
+        )
+
+    def test_a_binding_that_is_not_native_zigbee_is_refused(self):
+        self.profile("indoor-rh")["bindings"] = ["ha-cabin-sensor-humidity"]
+        self.assert_refused("not a native Zigbee device id")
+
+    def test_two_profiles_for_one_reading_are_refused(self):
+        self.profile("ambient-local")["bindings"] = ["z2m-temp_kitchen"]
+        self.profile("freeze-precaution")["bindings"] = ["z2m-temp_kitchen"]
+        self.assert_refused("already has a profile")
+
     def test_relative_indices_have_no_profile(self):
         elements = {p.get("element") or "" for p in self.source["profiles"]}
         self.assertFalse([e for e in elements if "voc" in e or "nox" in e])
