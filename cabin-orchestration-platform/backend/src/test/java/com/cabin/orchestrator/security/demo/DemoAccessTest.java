@@ -147,7 +147,7 @@ class DemoAccessTest {
                                    "/api/platform-import/records", "/api/tech-id/findings", "/api/managed-users",
                                    "/api/access-tokens", "/api/auth/session", "/api/devices/candidates",
                                    "/api/devices/previously-exposed", "/api/devices/x/config", "/api/devices/x/discovery/latest",
-                                   "/api/devices/x/jsonld", "/api/profiles", "/api/chores/completion", "/api/notes", "/api/schedule")) {
+                                   "/api/devices/x/jsonld", "/api/alerts/history", "/api/profiles", "/api/chores/completion", "/api/notes", "/api/schedule")) {
             MockFilterChain chain = new MockFilterChain();
             MockHttpServletResponse res = run("GET", path, t, chain);
             assertEquals(403, res.getStatus(), path);
