@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "c0a4dbae105a96c5b768871ad3b7e050c4e83b7c22ded6b6800f90fe074cdf41",
+ "catalog_hash": "afb42e65a0808503fce1d49b1754bcbd7b8eec230cab928739c130988f832731",
  "entries": [
   {
    "category": "CLIMATE",
@@ -355,7 +355,7 @@
    },
    "id": "HOME_ASSISTANT_ENTITY",
    "match_rule_ids": [
-    "ha-16-default",
+    "ha-17-default",
     "zb-07-zbminir-or-switch-description",
     "zb-17-default",
     "mb-06-default"
@@ -369,7 +369,7 @@
    "reported_fields": [],
    "stamp": {
     "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "seed_hash": "c379c0a75cda8376de98d5692dffc475b995fac6f21faf55db121f99081feeb2",
+    "seed_hash": "498f117db0a103bb602ec7e68fe2140edafda94c1668937b8f497b947d42d1d8",
     "source_hash": "2954ecd4a8169c5630796b22f64586fcacb0de395fe4e6b5a2ede92120826897"
    },
    "status": "enum",
@@ -489,6 +489,72 @@
     "trigger_motion_cleared",
     "trigger_motion_detected"
    ]
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "NOX_INDEX_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "nox_index"
+   ],
+   "stamp": {
+    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "97b2be7ad3e6e693eef41bd447fb5ec26e7d2a31f616a858186fea0d8a8296a0"
+   },
+   "status": "enum",
+   "triggers_naming_type": []
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "PM2_5_SENSOR",
+   "match_rule_ids": [
+    "ha-16-pm2-5"
+   ],
+   "protocols": [
+    "home_assistant"
+   ],
+   "reason": null,
+   "reported_fields": [
+    "pm2_5"
+   ],
+   "stamp": {
+    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "seed_hash": "059092abed1a626203c786b796e4ec0bed907029bd06902b61ca7c28699714c7",
+    "source_hash": "c035c0986ea65501f8c92d418d5c4d33c9f4d15627f80e77d5bc8324fa4748a5"
+   },
+   "status": "enum",
+   "triggers_naming_type": []
   },
   {
    "category": "UTILITIES",
@@ -732,6 +798,37 @@
    "triggers_naming_type": []
   },
   {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "VOC_INDEX_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "voc_index"
+   ],
+   "stamp": {
+    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "0852cfe47c509254c36482dda2ae1bf9120047cbfcec71d9fdb9019537edf7ce"
+   },
+   "status": "enum",
+   "triggers_naming_type": []
+  },
+  {
    "category": "APPLIANCES",
    "checkin_minutes": {
     "non_zigbee": 15,
@@ -867,11 +964,11 @@
   }
  ],
  "generated_from": {
-  "device_type_source_sha256": "32ca157ef6c6af47358215e7f79944938866afb4a3f964d2ee747cf9445f57fe",
+  "device_type_source_sha256": "e4ccc3ddba890eee5239e3b0991d9a20eabb1cd00ec9a3ff4aa1ecea6ba8788a",
   "generator_version": 1,
   "ontology_sha256": "0c756273ea0fcf4c5991d744c86ca0c3511c6d292d2c37ca45ebef3f3130b1e6",
   "ontology_version_label": "0.6.0",
-  "seed_sha256": "729bf19d11d6358ce1be06498a1e9a946276fa3d526dbc65f53bcd7c389c0104"
+  "seed_sha256": "72cc9115aa88cf51e4293b5726bc9bc1471083a1e63dac78ae3145e92945ae00"
  },
  "match_rules": [
   {
@@ -1260,8 +1357,60 @@
    }
   },
   {
+   "describes": "sensor domain, device_class pm25 and a micrograms per cubic metre unit",
+   "id": "ha-16-pm2-5",
+   "input": {
+    "attributes": {
+     "device_class": "pm25",
+     "unit_of_measurement": "μg/m³"
+    },
+    "domain": "sensor"
+   },
+   "returns": "PM2_5_SENSOR",
+   "site": "home_assistant",
+   "source": "inferType",
+   "when": {
+    "all": [
+     {
+      "equals": {
+       "field": "domain",
+       "value": "sensor"
+      }
+     },
+     {
+      "equals": {
+       "field": "device_class",
+       "value": "pm25"
+      }
+     },
+     {
+      "any": [
+       {
+        "equals": {
+         "field": "unit_of_measurement",
+         "value": "μg/m³"
+        }
+       },
+       {
+        "equals": {
+         "field": "unit_of_measurement",
+         "value": "µg/m³"
+        }
+       },
+       {
+        "equals": {
+         "field": "unit_of_measurement",
+         "value": "ug/m3"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
    "describes": "nothing matched: generic entity, no tile and no chart",
-   "id": "ha-16-default",
+   "id": "ha-17-default",
    "input": {
     "attributes": {},
     "domain": "light"

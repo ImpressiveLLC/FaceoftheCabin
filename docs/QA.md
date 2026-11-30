@@ -153,6 +153,27 @@ None yet — see Known gaps below.
 
 ---
 
+## Reading precision (W-174)
+
+Automated: `ui/src/readingFormat.test.jsx` (per-field precision, long humidity values, missing and
+non-numeric values, below-zero temperature, nonzero CO never zero, alarm state from the device,
+tile, device detail and Family Hub rows) and the guest and tile cases in `App.test.jsx`.
+`ui/src/readingFormatHistory.test.jsx` covers the Sensor History table, peaks, outdoor cells and
+the chart CSV.
+
+Manual after deploy: Monitoring humidity tiles show a whole percent on one line. Open a humidity
+device in Devices: the attribute is rounded and hovering it shows the stored value. In Sensor
+History, pick humidity: table, today's peak and Download CSV hold whole percentages.
+
+## Sensor History day dates (W-175)
+
+Automated: `ui/src/dayBucketDate.test.jsx` runs the table, both daily CSV row kinds and the guest
+page for an America/Chicago and a Pacific/Auckland viewer, across a year rollover.
+
+Manual after deploy: at 1 day, the newest row in Sensor History carries today's UTC date, and the
+downloaded CSV's last `date_utc` matches the last `day` of
+`/api/events/telemetry-history` for the same sensor. Live verification is pending deployment.
+
 ## Alert History (W-64)
 
 Spec: [`docs/PRODUCT_NOTES.md`](PRODUCT_NOTES.md) § "2026-10-12 — Alert History".
@@ -285,3 +306,42 @@ S61 energy: the Z2M definition for S61SZBTPB exposes state, power, current, volt
 Door contacts: nothing in code selects by `ACCESS_CONTROL` except the lock resolver (needs `COMMAND` too, which contacts
 lack) and the two door-contact trigger vocabulary rows' `appliesToCapability`, which is stored but read by no code or UI.
 Removing it from the contacts at re-detect is safe at runtime; the ontology rows still declare `ACCESS_CONTROL`.
+
+## Air quality tile units (W-174 follow-up)
+
+Automated: `ui/src/airQualityTile.test.jsx` covers source-reported VOC units, unitless AQI,
+missing metadata, raw value and alarm-state preservation, invalid readings, zero and tiny values.
+After deploy, compare a Total VOC tile with its source unit and the history view: ppb appears
+only on the VOC sensor; the separate AQI tile stays unitless. Device names remain unchanged.
+Live verification is pending deployment and a working browser session.
+
+## Sensor History intraday resolution (W-173)
+
+Automated: `HistoryBucketTest`, `CabinEventServiceTest` (same-day spike, zone independence,
+fall-back hour, partial bucket), `EventControllerTest` (bucket, zone, clamp, 400, unchanged day
+JSON), `GoogleAuthInterceptorTest` (anonymous day open and intraday 401, guest and viewer),
+`DemoAccessTest` (demo stays at day), `App.test.jsx` "intraday resolution" and "air quality units
+come from each sensor" (ppb on Total VOC, none on the unitless index).
+
+Manual after deploy: signed in, pick a CO2 sensor, Resolution 5 minutes: today's peak and time
+show and match the live tile history; Download CSV holds the same times with unit `ppm`.
+Signed out, choose 5 minutes: the panel asks you to sign in. Choose 1 day: unchanged.
+
+## Kidde source-report cue (W-171 bounded follow-up)
+
+Automated: `ui/src/kiddeSourceReport.test.jsx` covers the actual source offset,
+recent poll versus old source time, the always-shown relative age and its minute, hour and day boundaries, the one-minute refresh, a report landing after the last tick, 5 minute clock-skew tolerance, missing/invalid/
+future/ambiguous timestamps, wrong parent/entity/class/location, raw values, and
+rendered ALARM badge/style preservation in both shared and legacy Monitoring.
+The timestamp sibling need not have a visible tile. The age is always shown (no cutoff) and
+re-renders every minute; no fresh-measurement claim is made.
+
+Evidence: #244 comment 7231138991, independently confirmed by Codex's read-only
+API request on 2026-11-27 around 18:49 CST: timestamp entity value
+`2026-11-06T09:40:08-06:00` (same instant as `2026-11-06T15:40:08Z`), while registry
+lastSeen was `2026-11-28T00:48:55.602508124Z`. No reporting interval exposed.
+
+Ruling: Nate chose always show (chat 2026-11-27 22:31 CST, #244 7234105101), no 24-hour cutoff.
+After approved deployment, compare all eligible upstairs Kidde sibling tiles with
+the source timestamp and verify alarms remain visible/pinned. Live rendered
+verification is NOT_RUN; the API read is provenance evidence, not UI acceptance.

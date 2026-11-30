@@ -482,6 +482,15 @@ network path to a Tailscale-only host. Full setup/recovery runbook:
   Only covers the hot tier — once a month is archived, it drops out
   (see the retention entry above).
 
+  **Intraday resolution (W-173, 2026-11-27):** the same route takes
+  `bucket=5m|15m|1h|1d` (default `1d`, unchanged). The finer ones return
+  min, average, max, count and the time of the max per bucket, aligned to
+  `cabin.timezone` (named in the response), capped at the same 60 days.
+  They need a signed-in session or an `observations_read` guest link;
+  anonymous callers get 401 and demo links get day values. Any other
+  value is a 400. Example, today's CO2 at 5 minutes:
+  `GET /api/events/telemetry-history?deviceId=<id>&field=co2&days=1&bucket=5m`.
+
   **Why Grafana was dropped for this, not just fixed again (2026-08-25):**
   three real incidents in one evening — a datasource-provisioning crash-
   loop, a stale-panel-uid "no data" bug, and then a login wall blocking
@@ -2276,7 +2285,7 @@ the next person (or session) doesn't have to rediscover them.*
 
 **Why it looked new.** It is not a new reporter and the recent ontology work did not create one. The platform's own lifecycle rows for the dead entities were set to `ASSIGNED` on 2026-11-22 (06:25 and 06:34 UTC), which put them on the Devices list. And `lastSeen` on a platform row is the last HA poll, not the source's own timestamp, so a value that has not moved since July still reads `ONLINE` and current. **Rule: a reading that has not changed for days while its siblings move is a reason to investigate, not proof that it is stuck, because a healthy stable or event-driven reading can also stay unchanged; check `lastSeen` against the source before trusting it.**
 
-**Which reading is real.** 48.9 °F (the `kidde_homesafe` entity). Its own `Status` attribute reads `Bad`, which is Kidde's label, not a platform fault; it was not investigated further.
+**Which reading is real: neither (corrected 2026-11-24).** An earlier version of this entry named 48.9 °F as the real reading. That was wrong. The `kidde_homesafe` unit's own `…_last_seen` entity reads `11/6/2026 9:40:08 AM`, and its temperature (48.9 °F), humidity (46.69 %) and CO₂ (1017.97 ppm) have not been fresh since; the platform still shows the rows `ONLINE` because its `lastSeen` is the poll time. Treat the whole unit, including CO alarm state, as not reporting until the Kidde app or the Home Assistant integration shows a current `last_seen`.
 
 **Cleanup (a person runs it; agents may not write to the M920q broker).** Before deleting anything, the operator confirms that exactly these four topics belong to the retired test integration and that the live Kidde integration (`kidde_homesafe`, the Kidde cloud entities) stays intact. The scope stays these four topics. Then delete the four retained messages and remove the leftover HA entities:
 
@@ -3154,3 +3163,66 @@ Check it by hand against the host: `GET http://<m920q>:8090/api/system/storage` 
 ### Camera Health tile: idle Blink cameras read "Idle", not "No signal" (2026-10-21)
 
 `driveway` and `home_aldrich_front` are motion-gated Blink relays: Frigate reports exactly 0.0 fps for them until Blink's cloud sees motion, so the Monitoring "Camera Health" tile showed "No signal" for a healthy idle camera. `GET /api/frigate-metrics` now adds `motionGated` per camera (true for the keys of `cabin.devices.cameras.blinkCameraMap`, the same set the Frigate-stats heartbeat in `MqttBridgeService` uses), and the tile shows "Idle · waits for motion" for those at 0 fps. A continuous camera (`cabin_outside_reolink`) at 0 fps still reads "No signal". The panel also lists only cameras for its own site (`home_` prefix = Home), so `home_aldrich_front` no longer shows under Cabin. Design: `docs/governance/proposals/2026-10-19-blink-camera-health-design.md`.
+
+## Aurora visibility and alert tiles (C2)
+
+Monitoring shows two aurora tiles at the Cabin. The percentage tile binds the Home Assistant Aurora entity
+(`sensor.aurora_visibility_visibility`, device `ha-cabin-sensor-aurora-visibility-visibility`, unit `%`).
+A bare percent sensor, another site or a differently named entity gets no tile. The tile always says
+"NOAA estimate, freshness unknown": the Home Assistant bridge does not expose NOAA's observation or
+forecast-valid times, and the discovery poll time is not a provider time. A missing, non-numeric or
+out-of-range value reads "unavailable", never 0%.
+
+The alert tile binds `binary_sensor.aurora_visibility_visibility_alert` (device
+`ha-cabin-binary-sensor-aurora-visibility-visibility-alert`) and reads the attribute `value`.
+The backend sets it to `on` or `off` from Home Assistant's state for the entities listed in
+`EXPOSED_BINARY_VALUES` (`HomeAssistantDiscoveryService`), and to `unavailable` for any other state.
+Device reads need no sign-in, so add an entity to that list only when its value is public provider data;
+never a door, motion or occupancy sensor. On or Off reflects the threshold configured in the Home
+Assistant Aurora integration; Cabin sets no threshold and raises no alarm from it. Both tiles carry the same note. A disabled device
+gets no tile. Do not read ONLINE as "alert off".
+
+If a tile reads "unavailable": check the entity's state in Home Assistant, then that discovery has run
+since the last backend restart. If Home Assistant cannot be reached, the last reported value stays on
+the tile, which is why both tiles say freshness is unknown. Still open for a later PR: provider
+timestamps, a freshness policy, closed-vocabulary and Java parity, and first-enrollment defaults in
+the shared preferences.
+
+## PM2.5 sensor tile (SEN66 slice)
+
+A Home Assistant `sensor` entity with `device_class` `pm25` and the unit µg/m³ (written with the Greek
+mu U+03BC or the micro sign U+00B5, or `ug/m3`) is discovered as `PM2_5_SENSOR` and stores the field
+`pm2_5`. Nothing is converted. It is a mass concentration: no air quality index is computed, no
+threshold or alarm applies, and `airQualityIndex` is never written from it. PM1, PM4, PM10 and any
+other unit stay generic entities.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile.
+A device someone already configured keeps the type it was given; change the type there. History starts
+at the first reading stored under `pm2_5`; earlier generic readings are not backfilled. The bridge
+gives no source reading time, so the tile says "freshness unknown". An unavailable, non-numeric or
+negative state shows a dash, not zero.
+
+## Electrical reading digits (W-176)
+
+Power, energy, current and voltage use the shared precision in `ui/src/readingFormat.js` on the
+Monitoring card and in the device detail view: at most 2, 3, 3 and 2 decimals, with trailing zeros
+dropped. A nonzero value that would round to zero keeps two significant digits. The device detail
+tooltip shows the stored value. Stored values, API payloads and rules are unchanged. If a long number
+still appears, find the view that prints the attribute without `formatReading` or `formatAttribute`.
+
+## VOC and NOx index tiles (SEN66 slice)
+
+Two Home Assistant entities are bound by exact site and id in `INDEX_CHANNELS`
+(`HomeAssistantDiscoveryService`): `sensor.box_3_sen66_voc_index` and `sensor.box_3_sen66_nox_index`
+at the cabin. Nothing is classified from a name. They become `VOC_INDEX_SENSOR` and `NOX_INDEX_SENSOR`
+and store `voc_index` and `nox_index`.
+
+Each value is a Sensirion relative index from 1 to 500. It has no unit, is not ppb or ppm, and is not an
+air quality index; `airQualityIndex` is never written from it. No threshold or alarm applies. A value
+outside 1 to 500 (0 is the sensor's "not ready"), an unavailable state, or a unit or device_class on a
+bound entity stores nothing and removes the last value.
+
+A new entity arrives as a disabled candidate: enable and assign it in Device Manager to get the tile. A
+device someone already configured keeps its type. If a tile is missing after a rename in Home Assistant,
+add the new id to `INDEX_CHANNELS`. The catalog comparison shows these two as different from the rules,
+because the binding is not a rule. History starts at the first stored reading.

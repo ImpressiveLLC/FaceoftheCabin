@@ -62,6 +62,17 @@ class DemoAccessTest {
         return tokens.create("Agent preview", List.of("demo"), Duration.ofDays(30), "nate@example.com").token();
     }
 
+    @Test
+    void monitoringPreferencesAllowReadButDenyEveryWriteBeforeController() throws Exception {
+        String token = demoToken();
+        assertEquals(DemoAccessPolicy.RouteClass.ALLOW, DemoAccessPolicy.classify("/api/devices/monitoring-preferences"));
+        for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+            var chain = new MockFilterChain();
+            assertEquals(403, run(method, "/api/devices/monitoring-preferences", token, chain).getStatus());
+            assertNull(chain.getRequest(), "denied before reaching controller/persistence");
+        }
+    }
+
     private MockHttpServletResponse run(String method, String path, String token, MockFilterChain chain) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest(method, path);
         req.setRequestURI(path);
@@ -255,6 +266,25 @@ class DemoAccessTest {
         MockFilterChain chain2 = new MockFilterChain();
         filter.doFilter(req2, new MockHttpServletResponse(), chain2);
         assertEquals("1", ((HttpServletRequest) chain2.getRequest()).getParameter("days"));
+    }
+
+    // W-173: demo links keep the day resolution, whatever they ask for.
+    @Test
+    void aDemoRequestForAFinerBucketReachesTheControllerAsTheDayRequest() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/events/telemetry-history");
+        req.setRequestURI("/api/events/telemetry-history");
+        req.addHeader("Authorization", "CabinToken " + demoToken());
+        req.setParameter("deviceId", "temp.living");
+        req.setParameter("field", "temperature");
+        req.setParameter("bucket", "5m");
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(req, new MockHttpServletResponse(), chain);
+        HttpServletRequest wrapped = (HttpServletRequest) chain.getRequest();
+        assertNull(wrapped.getParameter("bucket"));
+        assertNull(wrapped.getParameterValues("bucket"));
+        assertFalse(wrapped.getParameterMap().containsKey("bucket"));
+        assertFalse(java.util.Collections.list(wrapped.getParameterNames()).contains("bucket"));
+        assertEquals("temperature", wrapped.getParameter("field"));
     }
 
     // ── 6. Creation rules ───────────────────────────────────────────────────

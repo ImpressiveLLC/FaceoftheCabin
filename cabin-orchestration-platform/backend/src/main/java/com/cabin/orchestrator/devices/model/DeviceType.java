@@ -50,6 +50,11 @@ public enum DeviceType {
     CO2_SENSOR(DeviceCategory.CLIMATE),
     AIR_QUALITY_SENSOR(DeviceCategory.CLIMATE),
     CO_SENSOR(DeviceCategory.CLIMATE),
+    // PM2.5 mass concentration in micrograms per cubic metre. Not an air quality index.
+    PM2_5_SENSOR(DeviceCategory.CLIMATE),
+    // Sensirion relative gas indexes, 1 to 500: not a concentration and not an air quality index.
+    VOC_INDEX_SENSOR(DeviceCategory.CLIMATE),
+    NOX_INDEX_SENSOR(DeviceCategory.CLIMATE),
     // Utilities
     WATER_PRESSURE_SENSOR(DeviceCategory.UTILITIES),
     POWER_METER(DeviceCategory.UTILITIES),
@@ -91,6 +96,9 @@ public enum DeviceType {
             case CO2_SENSOR -> Set.of("co2");
             case AIR_QUALITY_SENSOR -> Set.of("airQualityIndex");
             case CO_SENSOR -> Set.of("co");
+            case PM2_5_SENSOR -> Set.of("pm2_5");
+            case VOC_INDEX_SENSOR -> Set.of("voc_index");
+            case NOX_INDEX_SENSOR -> Set.of("nox_index");
             // D15 (Energy Device Ontology, 2026-09-05).
             case POWER_METER -> Set.of("power", "energy", "current", "voltage");
             default -> Set.of();

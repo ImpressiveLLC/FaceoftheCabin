@@ -19,9 +19,12 @@ WORKDIR /app
 COPY cabin-orchestration-platform/ui/package.json cabin-orchestration-platform/ui/package-lock.json ./
 RUN npm ci
 COPY cabin-orchestration-platform/ui/. .
-# App.test.jsx shares status-check identity cases with the backend suite.
-COPY cabin-orchestration-platform/contracts/status-check-keys.json /contracts/status-check-keys.json
+# Fixtures shared with the backend suite (status-check identity cases, sensor history). The whole
+# directory: a test that imports a file this image lacks fails the deploy, not the PR check.
+COPY cabin-orchestration-platform/contracts /contracts
 COPY family-hub/family-hub.html /family-hub/family-hub.html
+# scrollbarWidth.test.js checks the scrollbar rules of both apps.
+COPY family-hub/touch-display.css /family-hub/touch-display.css
 # ThemeSignal.test.jsx checks the bundled fonts in both apps (Signal theme, 2026-10-29).
 COPY family-hub/fonts /family-hub/fonts
 COPY docs/ontology.yaml /docs/ontology.yaml

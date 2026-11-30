@@ -28,7 +28,13 @@ public final class D7MeasurementTypes {
         // strings, not "motion"/"leak" -- matching every other entry in this
         // vocabulary's own convention of using the real protocol field name
         // verbatim, never a normalized synonym.
-        "occupancy", "contact", "water_leak");
+        "occupancy", "contact", "water_leak",
+        // PM2.5 mass concentration (Cowork ruling #244 7251776937, 2026-11-29): micrograms per cubic
+        // metre, ontology row pm2_5_mass_concentration. Never an air quality index.
+        "pm2_5",
+        // SEN66 relative gas indexes (#244 7251776937 item 3): dimensionless, never ppb, ppm or an
+        // air quality index. Ontology rows volatile_organic_compound_index and nitrogen_oxide_index.
+        "voc_index", "nox_index");
 
     private D7MeasurementTypes() {}
 

@@ -261,6 +261,25 @@ open it and it then asks you to log in, that's expected too as of
 
 ---
 
+## Sensor History: seeing a spike inside one day
+
+Monitoring > Sensor History has a **Resolution** control: 1 day (the default), 1 hour,
+15 minutes or 5 minutes. The finer ones need you to be signed in. Below 1 day the panel
+shows today's highest reading for each selected sensor with its time, and each row shows
+the average, the highest reading and the number of readings. Times are the property's
+timezone. **Download CSV** saves what is shown, with the unit in its own column. The table
+lists the newest 500 times; the chart and the CSV have all of them. The panel loads when
+you change a selection, so reload the page to pick up newer readings. The outdoor weather
+baseline is daily and appears only at 1 day.
+
+## Sensor History: which date a day row is
+
+At the 1 day resolution each row is a UTC day, so it starts at 6 PM Central (7 PM during daylight
+saving time) on the evening before the date shown, and an evening reading counts toward the next
+date. The table says **Date (UTC)**, the CSV column is `date_utc` (written year-month-day), and the
+guest page marks its latest daily reading "(UTC day)". The finer resolutions are in the property's
+timezone, as above.
+
 ## Who to ask
 
 For anything below the day-to-day feature level — adding a new camera,
@@ -277,3 +296,32 @@ This display does not turn the load on, enable devices, or alter history. Ambigu
 matches stay separate until reviewed. The SONOFF experimental converter currently has no kWh channel.
 
 Smart-switch tiles retain the reported ON/OFF relay state alongside watts and energy. ON with 0 W means the relay is closed but the load is drawing nothing (for example the appliance's own switch is off, it is idle, or it is faulty); zero consumption never implies OFF. Relay state is shown only when the source reports an unambiguous state.
+
+## How many digits a reading shows
+
+Air quality tiles keep their device names. VOC concentrations show the sensor's reported unit
+(for example, ppb); air quality indices stay unitless. A missing source unit is not guessed.
+Tile values use up to one decimal, retaining small nonzero readings instead of showing zero.
+
+Readings are rounded for reading. Humidity and CO2 are whole numbers, temperature and water
+pressure show up to one decimal, CO up to two, and electrical readings on tiles are shown as the
+device reports them. A small CO or air quality reading that is not zero is never shown as zero.
+The system still stores, checks and alerts on the full value; hover a reading in a device's
+detail view to see it. Sensor History and its Download CSV round the same way, except that
+electrical averages there show up to two or three decimals.
+
+## Kidde source-report cue (W-171 bounded follow-up)
+
+The upstairs Kidde unit's Monitoring tiles always show when the unit's source last reported, as
+`Source reported <age> ago (<UTC time>)`, for example `Source reported 5 min ago (2026-11-28 04:23 UTC)`.
+The age rounds down, refreshes every minute and is relative; the UTC time, to the minute, stays beside it. A source time up to 5 minutes ahead of the browser clock counts as just reported (clock skew). It is
+not a device reporting SLA or an alarm threshold. A missing, ambiguous, invalid or more-than-5-minutes-future source
+timestamp shows `Source freshness unknown`. The cue says when the source reported, not that an
+individual measurement is current.
+
+The cue comes from the unit's separate Last Seen sensor, linked by the recorded
+parent ID. It never uses the registry's poll timestamp. Readings, ONLINE/OFFLINE
+badges, alarm severity, pinning, enrollment and alerts are unchanged. An old source
+report does not prove the device is offline or identify why it stopped reporting.
+This bounded binding covers only the verified upstairs Kidde parent and siblings;
+W-171's broader package definition, mapping repairs and backend status remain open.
