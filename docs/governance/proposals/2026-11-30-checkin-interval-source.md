@@ -4,7 +4,8 @@
 - Ruling: board 2 (#656) comment 7292424353, item 1 (Cowork as Nate's proxy). Owner: Code. One Cowork review, then ratify.
 - Related: W-163 (check-in from the catalog), W-171 (source time for the Kidde unit), W-177 (meaning bands), D8
   (enrichment privacy), D29. Facts: `docs/MAINTENANCE.md`, "Check-in windows and reading freshness".
-- Backlog id: for Cowork to allocate.
+- Backlog id: **W-181** (allocated by Cowork, 2026-11-30).
+- Review: Cowork proxy ratification 2026-11-30 (comment 7293575958): Q1 (a) and Q3 (a); Q2 (a) ratified in the PR that merges this line (reading age always visible). Status stays proposed until the build merges.
 
 ## 1. Why
 
