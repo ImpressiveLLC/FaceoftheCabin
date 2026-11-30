@@ -1,0 +1,42 @@
+{"lens":"evidence","profiles":{
+"1":{"ranking":["1","2","5","3","4","6"],"reasons":{
+"1":"Only candidate with a full three-band shape; EPA primary source but repo-quoted, not re-fetched, and the mapping is local (BD/CF mix), so label it a product default",
+"2":"OSHA letter fetched and primary, but a workplace comfort recommendation with unstated edge rule and no Watch/Alert split",
+"5":"HA integration docs (~70% at cold surface) are medium evidence and building-damage relevant, but need temperature inputs, not room RH alone",
+"3":"Vendor blog; cold-weather lowering is relevant, but outdoor unit unstated so table UNVERIFIED",
+"4":"Awair optimal range is a vendor UX default with unpublished cutoffs; cannot build bands",
+"6":"Community integration, time-to-growth metric with no numeric RH cutoffs; not a band"},"none_acceptable":false},
+"2":{"ranking":["1","2","4","3","5"],"reasons":{
+"1":"Local operational policy, honestly labelled non-standard; keeps 3.3 C alert intact and is the only full three-band shape",
+"2":"OSHA fetched and primary but only a comfort recommendation with unstated edge rule and no Watch/Alert",
+"4":"Awair vendor default 20-25 C, cutoffs unpublished; UX only",
+"3":"Kidde range 67-82 F attributed to ASHRAE 55 which was not verified; UNVERIFIED attribution",
+"5":"Ecobee alert menu from an old manual of unverified date; not an occupied comfort band"},"none_acceptable":false},
+"3":{"ranking":["1","1b","2","5","7","6","3","8","4","9"],"reasons":{
+"1":"Only fully shaped ventilation-proxy bands from MDH/HSE (repo-quoted, not re-fetched); must be labelled a ventilation proxy and product default, not a health limit",
+"1b":"Health Canada based 24 h mean bands; defensible but valid only for averages, must not be applied to single readings",
+"2":"Health Canada 1,000 ppm re-fetched and verified HL guideline, but 24 h average only and a single edge",
+"5":"Aranet default via forum answer, edges unstated, official page not fetched; UX default",
+"7":"HA community blueprint defaults with persistence time; user-driven UX, not an authority",
+"6":"Netatmo help page content mismatched title; yellow/red only, green undefined",
+"3":"NIOSH occupational limits are verified but far above ventilation concern; ceiling only, no Watch edge",
+"8":"Awair below 600 ppm with unpublished cutoffs; stricter vendor default",
+"4":"ASHRAE brief is verified but offers no band; it is a caution that 1000 is a screening convention",
+"9":"Secondary Meraki citation of CDC, original not fetched; UNVERIFIED"},"none_acceptable":false},
+"4":{"ranking":["1","2","3","4","5","6"],"reasons":{
+"1":"55 F Normal edge matches three insurer sources; keeps Alert below 3.3 C so no safety weakening; Red Cross repo-quoted, not re-fetched; ambient figure proves no pipe is protected",
+"2":"Amica fetched, 55 F with caveats for extreme cold; insurer guidance, one edge only, no Watch/Alert",
+"3":"Chubb fetched, 55 F, insurer guidance with no caveats",
+"4":"State Farm 55 F, same insurer-level evidence",
+"5":"Nest 45 F from community thread with staff reply; equipment fail-safe not a monitoring band; supports Watch near 7 C only",
+"6":"Ecobee adjustable alert range with no default; not a band"},"none_acceptable":false},
+"5":{"ranking":["1","2","3","4","6","5","7","8"],"reasons":{
+"1":"Local ontology 20/10 bands, full shape; honestly a product default, not chemistry-aware",
+"2":"HA docs tutorial example of 20%; first-party docs but only an example",
+"3":"Blueprint default 20% fetched; user-driven, single threshold",
+"4":"Forum-user-stated default, second threshold unknown, no critical; weak",
+"6":"Verified constraint that battery_low boolean has no percent; not a band but keeps native boolean at Watch",
+"5":"Homey user guess, unconfirmed; UNVERIFIED",
+"7":"Aqara: no threshold given; NOT FOUND",
+"8":"Tuya/SwitchBot/Govee: NOT FOUND, not searched to exhaustion"},"none_acceptable":false}
+}}

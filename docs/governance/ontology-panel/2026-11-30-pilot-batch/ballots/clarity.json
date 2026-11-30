@@ -1,0 +1,42 @@
+{"lens":"clarity","profiles":{
+"1":{"ranking":["1","5","3","2","4","6"],"reasons":{
+"1":"Only full three-state table; 30-50 Normal, 50-60 and dry side Watch, 60+ Alert reads cleanly; hysteresis needed at 50 to avoid flapping.",
+"5":"Clear single Alert edge at 70 but needs indoor/outdoor temps, not an RH-alone tile; no Watch shape.",
+"3":"Seasonal lowering is sensible but moving bands confuse a glance and the outdoor unit is UNVERIFIED.",
+"2":"Single wide 20-60 range, no Watch or Alert; edge rule unstated; office guidance.",
+"4":"Narrow 40-50 would show Watch most of a winter cabin day: alarm fatigue; cutoffs unpublished.",
+"6":"Time-to-growth index, not an instantaneous band; no numeric edges."},"none_acceptable":false},
+"2":{"ranking":["1","4","2","3","5"],"reasons":{
+"1":"Full three bands; keeps Alert below 3.3 C so the freeze alert is not weakened; wide Watch is acceptable as look-at-this.",
+"4":"Tight 20-25 but cutoffs unpublished and no Alert edge; would over-flag.",
+"2":"Recommendation range only; no Watch/Alert edges.",
+"3":"Attribution to ASHRAE UNVERIFIED and upper end very wide; no Alert.",
+"5":"Not a band; alert range up to 1.5 C would weaken the 3.3 C safety alert, so last."},"none_acceptable":false},
+"3":{"ranking":["1","5","7","6","1b","2","8","9","4","3"],"reasons":{
+"1":"Clean 1000/1500 three-state shape, repo-quoted; closest to Normal/Watch/Alert; needs hysteresis near edges.",
+"5":"1000/1400 near-identical shape and common vendor default; forum-sourced, edges unstated.",
+"7":"Has persistence time which cuts flapping, but has a fourth Critical level; collapse to three.",
+"6":"Watch 1000-2000 is too wide and Alert comes late; green undefined.",
+"1b":"24 h mean is slow and lags at a glance; good as companion, not tile cue.",
+"2":"Single 1000 limit, no Watch/Alert shape.",
+"8":"Below 600 optimal would be Watch constantly: alarm fatigue; cutoffs unpublished.",
+"9":"Secondary citation UNVERIFIED, single 800 threshold.",
+"4":"A constraint, not a band.",
+"3":"Occupational toxicity ceiling, far above any ventilation Watch; no use as tile cue."},"none_acceptable":false},
+"4":{"ranking":["1","2","3","4","5","6"],"reasons":{
+"1":"Full three-state, Alert at 3.3 C preserved, 55 F Normal matches three insurers; Watch means check heat.",
+"2":"Same 55 F with useful caveat about extreme cold; single threshold only.",
+"3":"55 F, insurer guidance, single threshold.",
+"4":"55 F (12 C) rounded; single threshold.",
+"5":"Equipment floor of 45 F, forum-level source; supports Watch edge but no Alert and mis-signals Normal.",
+"6":"Menu range down to 1.5 C would weaken the 3.3 C alert; no default."},"none_acceptable":false},
+"5":{"ranking":["1","3","2","4","6","5","7","8"],"reasons":{
+"1":"Only three-state set: 20/10 edges read well; Watch at 10-20 is look-at-this, Alert under 10 is act.",
+"3":"20 percent default aligns with Watch edge; no Alert tier.",
+"2":"20 percent single threshold, docs example.",
+"4":"User-stated default, second threshold unknown.",
+"6":"Constraint: native boolean stays Watch; not a percent band.",
+"5":"Weak guess, UNVERIFIED.",
+"7":"Threshold NOT FOUND.",
+"8":"NOT FOUND, nothing to rank."},"none_acceptable":false}
+}}
