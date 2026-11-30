@@ -44,6 +44,10 @@ Status: **proposal for Nate, 2026-11-29 (Cowork).** Trigger: Nate, 2026-11-29 23
 - Limits that stay fixed regardless of the vote: a value that is a manufacturer relative index is never shown as a concentration or AQI; a proprietary index is never EPA AQI; "Normal" means only that profile's criterion, never "safe air"; no profile may lower an existing safety alert (leak, freeze below 3.3 C, CO alarm); a range with no usable source stays Unclassified.
 - Cost tier: T2 per profile batch (several independent readers). Pilot batch is the five pilot tiles.
 
+## 6. Aurora as a feeder-service source (Nate, 2026-11-29; evidence: Code, #244 comment 7272673511)
+
+The aurora tiles come from the Home Assistant core `aurora` integration, configured for the cabin's own coordinates, polling NOAA every 5 minutes. Facts read from the cabin HA (read-only, no coordinates): the alert threshold option `forecast_threshold` is unset, so the component default of 75 applies; the percent entity carries only `friendly_name`, `state_class` and `unit_of_measurement`; `last_updated` moves only when the value changes, so it is not a source-freshness signal. Consequences for W-177: the alert band is a feeder-configured profile (source: HA config, "alert at 75%"), the tile shows that threshold, and freshness stays "NOAA estimate, freshness unknown" until a source timestamp is available. Site binding is shown as the cabin's. The comparison line in the integration's binary sensor was not read and is a verification item before the band is implemented.
+
 ## 4. Not done here
 
 No tile, token, profile value or ontology file is changed by this document. Range numbers in section 1 come from section 10.5 of the framework and are leading candidates for the vote, not adopted values; "Normal" means only that profile's criterion, never "safe air".
