@@ -2276,6 +2276,14 @@ SONOFF SNZB-02P sensor. Four symptoms, three causes.
 *A working incident log — real problems found and fixed, kept here so
 the next person (or session) doesn't have to rediscover them.*
 
+### Recognize this device offered Type and Capabilities and ignored them (found 2026-11-30, W-178)
+
+**Symptom.** In the lookup overlay for a candidate, Type and Capabilities were ticked by default. Import reported success, but the device kept its old type and capabilities.
+
+**Root cause.** `POST /api/devices/{id}/discovery/apply` with `mode=new` read only `name` and `enabled`. On `main` that day the Python lookup providers sent no suggested type or capabilities; the backend's local-only fallback (lookup service unreachable) suggested the device's current ones.
+
+**Fix.** The overlay shows suggestions as text in new mode and sends neither. The endpoint rejects a `mode=new` request that would change either, before accepting the candidate; values equal to the current ones are accepted, so a page loaded before the deploy keeps working. To change type or capabilities, import first, then use *Re-check device info* (`mode=replace`).
+
 ### Two Kidde temperatures (72.5 °F and 48.9 °F): the 72.5 is a frozen retained MQTT test message, not a second reporter (found 2026-11-22, cleanup pending)
 
 **Symptom.** The cabin shows two Kidde temperature tiles at once, 72.5 °F and 48.9 °F, with humidity 45.2 % and 46.7 %. They look like one device reporting twice.
