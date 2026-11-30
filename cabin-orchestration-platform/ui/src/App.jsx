@@ -6,7 +6,8 @@ import { ExpandableList, COLLAPSED_LIMIT } from "./ExpandableList";
 import { DEVICE_KIND_OPTIONS, batteryLevel, makeKindOf } from "./deviceKinds";
 import { BatteryMaintenanceCard } from "./BatteryMaintenanceCard";
 import { kiddeSourceCues } from "./kiddeSourceReport";
-import { isAuroraPercentDevice, auroraPercentText, AURORA_FRESHNESS_NOTE } from "./auroraTile";
+import { isAuroraPercentDevice, auroraPercentText, AURORA_FRESHNESS_NOTE,
+  isAuroraAlertDevice, auroraAlertText } from "./auroraTile";
 import { buildDeviceIndex, matchesDeviceQuery, parseDeviceQuery } from "./deviceSearch";
 /**
  * Cabin Orchestration Platform — Shell UI
@@ -6006,7 +6007,11 @@ export function kpiTileFor(device, tempUnit, reportingRelationships = {}, { sign
         state: leak === true ? "ALARM" : device.state };
     }
     case "HOME_ASSISTANT_ENTITY": {
-      // C2 aurora (bounded): only the verified Cabin percentage entity; every other HA entity has no tile.
+      // C2 aurora (bounded): only the verified Cabin percentage and alert entities; every other HA entity has no tile.
+      if (isAuroraAlertDevice(device)) {
+        return { icon: CloudSun, label: "Aurora alert", deviceId: device.deviceId,
+          value: auroraAlertText(device.attributes?.value), state: device.state, footnote: AURORA_FRESHNESS_NOTE };
+      }
       if (!isAuroraPercentDevice(device)) return null;
       return { icon: CloudSun, label: "Aurora visibility", deviceId: device.deviceId,
         value: auroraPercentText(device.attributes?.value), state: device.state, footnote: AURORA_FRESHNESS_NOTE };
