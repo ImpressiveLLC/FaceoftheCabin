@@ -199,6 +199,8 @@
 
 ## Next Session — Open Items
 
+> **2026-11-30 DOC-4 triage complete:** ROADMAP.md Priority Task List and DoD open items triaged into `docs/governance/backlog.md` as W-182 through W-186 (Frigate severity bug, OAuth gate, CameraHealthPanel, event-automation lineage, collector hub design). Pointers added in ROADMAP.md at each open `[ ]` item. Items below that remain in this list are either Nate-gated (PRs #118, #125, #116) or explicitly deferred.
+
 - **2026-10-22 measurement implementation:** UC-21 / DOC-7 / W-93 / W-96–W-108 and Ask C7/C8. Product decisions and evidence gates: [framework sections 11–13](governance/proposals/2026-10-22-measurement-attention-framework.md#11-proxy-product-owner-decisions-and-implementation-authorization). Assignments: [Cowork / Code / Work handoff](governance/handovers/HO-2026-10-22-measurement-attention.md). Dehumidifier has generated/unsupported converter and friendly-name identity duplication; repair not complete. Operator boundary and exact candidate/backup/rollback are in framework 12.1. Do not confuse merged planning with implemented/live-tested cards.
 
 
