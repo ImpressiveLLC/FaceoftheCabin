@@ -85,15 +85,15 @@ class HomeAssistantDiscoveryServiceTest {
     }
 
     @Test
-    void auroraAlertExposesOnAndOffAndDropsAnUnavailableValue() {
+    void auroraAlertExposesOnAndOffAndNeverKeepsAnOldValue() {
         report("cabin", AURORA_ALERT, "on");
-        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("binaryState", "ON");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "on");
         report("cabin", AURORA_ALERT, "off");
-        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("binaryState", "OFF");
+        assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "off");
         for (String state : List.of("unavailable", "unknown", "", "1")) {
             report("cabin", AURORA_ALERT, "on");
             report("cabin", AURORA_ALERT, state);
-            assertThat(registry.get(AURORA_ALERT_ID).attributes()).doesNotContainKey("binaryState");
+            assertThat(registry.get(AURORA_ALERT_ID).attributes()).containsEntry("value", "unavailable");
         }
     }
 
@@ -101,9 +101,9 @@ class HomeAssistantDiscoveryServiceTest {
     void noOtherBinarySensorOrSiteExposesItsValue() {
         report("cabin", "binary_sensor.front_door", "on");
         report("home", AURORA_ALERT, "on");
-        assertThat(registry.get("ha-cabin-binary-sensor-front-door").attributes()).doesNotContainKey("binaryState");
+        assertThat(registry.get("ha-cabin-binary-sensor-front-door").attributes()).doesNotContainKey("value");
         assertThat(registry.get("ha-home-binary-sensor-aurora-visibility-visibility-alert").attributes())
-            .doesNotContainKey("binaryState");
+            .doesNotContainKey("value");
     }
 
     @Test

@@ -3146,7 +3146,7 @@ Check it by hand against the host: `GET http://<m920q>:8090/api/system/storage` 
 
 ## Aurora visibility and alert tiles (C2)
 
-Monitoring shows one aurora tile at the Cabin, bound to the Home Assistant Aurora percentage entity
+Monitoring shows two aurora tiles at the Cabin. The percentage tile binds the Home Assistant Aurora entity
 (`sensor.aurora_visibility_visibility`, device `ha-cabin-sensor-aurora-visibility-visibility`, unit `%`).
 A bare percent sensor, another site or a differently named entity gets no tile. The tile always says
 "NOAA estimate, freshness unknown": the Home Assistant bridge does not expose NOAA's observation or
@@ -3154,12 +3154,12 @@ forecast-valid times, and the discovery poll time is not a provider time. A miss
 out-of-range value reads "unavailable", never 0%.
 
 The alert tile binds `binary_sensor.aurora_visibility_visibility_alert` (device
-`ha-cabin-binary-sensor-aurora-visibility-visibility-alert`) and reads the attribute `binaryState`.
-The backend sets it to `ON` or `OFF` from Home Assistant's state for the entities listed in
-`EXPOSED_BINARY_STATES` (`HomeAssistantDiscoveryService`), and removes it for any other state. Device
-reads need no sign-in, so add an entity to that list only when its value is public provider data;
+`ha-cabin-binary-sensor-aurora-visibility-visibility-alert`) and reads the attribute `value`.
+The backend sets it to `on` or `off` from Home Assistant's state for the entities listed in
+`EXPOSED_BINARY_VALUES` (`HomeAssistantDiscoveryService`), and to `unavailable` for any other state.
+Device reads need no sign-in, so add an entity to that list only when its value is public provider data;
 never a door, motion or occupancy sensor. On or Off reflects the threshold configured in the Home
-Assistant Aurora integration; Cabin sets no threshold and raises no alarm from it. A disabled device
+Assistant Aurora integration; Cabin sets no threshold and raises no alarm from it. Both tiles carry the same note. A disabled device
 gets no tile. Do not read ONLINE as "alert off".
 
 If a tile reads "unavailable": check the entity's state in Home Assistant, then that discovery has run

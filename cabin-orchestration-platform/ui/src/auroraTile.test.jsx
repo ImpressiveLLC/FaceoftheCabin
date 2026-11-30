@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { kpiTileFor } from "./App.jsx";
 import { auroraPercentText, isAuroraPercentDevice, AURORA_FRESHNESS_NOTE,
-  auroraAlertText, isAuroraAlertDevice, AURORA_ALERT_NOTE } from "./auroraTile";
+  auroraAlertText, isAuroraAlertDevice } from "./auroraTile";
 
 const aurora = (over = {}, attrs = {}) => ({ deviceId: "ha-cabin-sensor-aurora-visibility-visibility",
   type: "HOME_ASSISTANT_ENTITY", name: "Aurora visibility Visibility", location: "cabin", state: "ONLINE",
@@ -38,23 +38,23 @@ const alert = (over = {}, attrs = {}) => aurora({
 
 describe("aurora alert tile", () => {
   it("shows the reported on or off as a labeled state with an unknown-freshness note", () => {
-    expect(kpiTileFor(alert({}, { binaryState: "ON" }), "F"))
-      .toMatchObject({ label: "Aurora alert", value: "On", state: "ONLINE", footnote: AURORA_ALERT_NOTE });
-    expect(kpiTileFor(alert({}, { binaryState: "OFF" }), "F").value).toBe("Off");
+    expect(kpiTileFor(alert({}, { value: "on" }), "F"))
+      .toMatchObject({ label: "Aurora alert", value: "On", state: "ONLINE", footnote: AURORA_FRESHNESS_NOTE });
+    expect(kpiTileFor(alert({}, { value: "off" }), "F").value).toBe("Off");
   });
   it("never reads a missing or unrecognised value as Off, even when the device is ONLINE", () => {
-    for (const v of [undefined, null, "", "on", "off", "UNKNOWN", "unavailable", false, true, 0]) {
-      expect(kpiTileFor(alert({}, { binaryState: v }), "F").value).toBe("unavailable");
+    for (const v of [undefined, null, "", "ON", "OFF", "unknown", "unavailable", false, true, 0, "0"]) {
+      expect(kpiTileFor(alert({}, { value: v }), "F").value).toBe("unavailable");
     }
     expect(auroraAlertText()).toBe("unavailable");
   });
   it("raises no alarm state for an alert that is on", () => {
-    expect(kpiTileFor(alert({}, { binaryState: "ON" }), "F").state).toBe("ONLINE");
+    expect(kpiTileFor(alert({}, { value: "on" }), "F").state).toBe("ONLINE");
   });
   it("binds only the verified Cabin entity", () => {
-    expect(kpiTileFor(alert({ location: "home" }, { binaryState: "ON" }), "F")).toBeNull();
-    expect(kpiTileFor(alert({}, { entityId: "binary_sensor.front_door", binaryState: "ON" }), "F")).toBeNull();
-    expect(kpiTileFor(alert({ deviceId: "ha-cabin-binary-sensor-other" }, { binaryState: "ON" }), "F")).toBeNull();
+    expect(kpiTileFor(alert({ location: "home" }, { value: "on" }), "F")).toBeNull();
+    expect(kpiTileFor(alert({}, { entityId: "binary_sensor.front_door", value: "on" }), "F")).toBeNull();
+    expect(kpiTileFor(alert({ deviceId: "ha-cabin-binary-sensor-other" }, { value: "on" }), "F")).toBeNull();
     expect(isAuroraAlertDevice(null)).toBe(false);
   });
 });

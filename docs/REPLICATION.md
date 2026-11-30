@@ -478,7 +478,7 @@ the extra steps mid-setup:
 
 **Example: Aurora tiles (site-specific binding).** Add the Home Assistant Aurora integration for the
 site's location, then check the two entity ids it creates. The shipped tiles bind this reference
-instance's ids at the `cabin` site (`auroraTile.js`, and `EXPOSED_BINARY_STATES` in
+instance's ids at the `cabin` site (`auroraTile.js`, and `EXPOSED_BINARY_VALUES` in
 `HomeAssistantDiscoveryService`). A different instance, location name or second site gets no aurora
 tile until its own ids are added in both places. The alert threshold is set in Home Assistant.
 
