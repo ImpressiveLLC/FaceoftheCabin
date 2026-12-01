@@ -725,16 +725,6 @@ public class MqttBridgeService implements MqttCallback {
                 ? Instant.ofEpochMilli((long) (n.doubleValue() * 1000)) : Instant.now();
             frigateReconciliation.upsertDetection(String.valueOf(frigateEventId), camera, label, score,
                 hasSnapshot, hasClip, occurredAt, type, after);
-            // W-182: publish to the event pipeline so AlertSeverityClassifier and
-            // NtfyAlertPublisher can act on Frigate detections. Same class of fix
-            // as the 2026-08-06 Zigbee2MqttAdapter correction. Deterministic event
-            // id matches the key upsertDetection already uses for idempotent upserts.
-            eventPublisher.publish(new CabinEvent(
-                "frigate:" + frigateEventId, camera,
-                "FRIGATE_DETECTION_" + type.toUpperCase(),
-                AlertSeverityClassifier.classify(after), occurredAt,
-                Map.of("camera", camera, "label", label, "score", score,
-                       "hasSnapshot", hasSnapshot, "hasClip", hasClip, "type", type)));
         } catch (Exception e) {
             log.warn("Failed to parse Frigate detection event: {}", e.getMessage());
         }
