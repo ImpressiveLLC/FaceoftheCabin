@@ -1,6 +1,6 @@
 # Spec: where a check-in interval comes from (and the online lookup as a fallback)
 
-- Date: 2026-11-30. Status: **proposed**, spec only. Nothing here is built, and nothing here authorizes a build.
+- Date: 2026-11-30. Status: **built for rows 1 and 2 (declared, adapter) in #665, 2026-11-30**; the online lookup (section 4) stays proposed and unbuilt, and nothing here authorizes building it.
 - Ruling: board 2 (#656) comment 7292424353, item 1 (Cowork as Nate's proxy). Owner: Code. One Cowork review, then ratify.
 - Related: W-163 (check-in from the catalog), W-171 (source time for the Kidde unit), W-177 (meaning bands), D8
   (enrichment privacy), D29. Facts: `docs/MAINTENANCE.md`, "Check-in windows and reading freshness".
