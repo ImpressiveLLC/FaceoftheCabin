@@ -2,8 +2,8 @@ package com.cabin.orchestrator.mqtt;
 
 import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.cabin.orchestrator.events.CabinEvent;
-import com.cabin.orchestrator.events.EventPublisher;
-import com.cabin.orchestrator.integrations.cameras.FrigateEventReconciliationService;
+import com.cabin.orchestrator.kafka.EventPublisher;
+import com.cabin.orchestrator.mqtt.FrigateEventReconciliationService;
 import com.cabin.orchestrator.integrations.cameras.BlinkLiveviewService;
 import com.cabin.orchestrator.presence.PresenceService;
 import com.cabin.orchestrator.presence.PresenceSignalRegistry;
