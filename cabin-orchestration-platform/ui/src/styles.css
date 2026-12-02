@@ -2495,7 +2495,13 @@ select option { background: var(--bg-secondary); color: var(--text); }
    A theme that defines --selected-glow (Deep Space, Pac-Man, Impressive) adds the
    back-light Deep Space puts behind its active tab; --selected-color is the color
    of all of it (Deep Space: the tab's HAL red). */
-:is(.device-card.selected, .dm-row-selected, .camera-event-workspace .camera-event-row.selected) {
+:is(.device-card.selected, .dm-row-selected) {
+  background: color-mix(in srgb, var(--selected-color, var(--layer-selected-edge)) 16%, var(--layer-2-fill));
+  border-color: var(--selected-color, var(--layer-selected-edge));
+  box-shadow: var(--selected-glow, var(--layer-selected-shadow)), inset 5px 0 0 var(--selected-color, var(--layer-selected-edge));
+}
+/* Camera Events selected row: same look as a selected device card, as its own rule so the shared rule's specificity (and Device Manager hover) is untouched. */
+.camera-event-workspace .camera-event-row.selected {
   background: color-mix(in srgb, var(--selected-color, var(--layer-selected-edge)) 16%, var(--layer-2-fill));
   border-color: var(--selected-color, var(--layer-selected-edge));
   box-shadow: var(--selected-glow, var(--layer-selected-shadow)), inset 5px 0 0 var(--selected-color, var(--layer-selected-edge));

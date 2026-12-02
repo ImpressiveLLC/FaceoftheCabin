@@ -1020,6 +1020,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
       .then(list => {
         if (currentEventsScope.current !== requestScope) return;
         if (!Array.isArray(list)) throw new Error("Invalid event response");
+        setEventsError(null);
         setEvents(prev => [...prev, ...list]);
         setHasMore(list.length === CAMERA_EVENTS_PAGE_SIZE);
       })

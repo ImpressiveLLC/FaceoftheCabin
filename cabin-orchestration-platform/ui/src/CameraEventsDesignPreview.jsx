@@ -18,7 +18,7 @@ export function CameraEventsDesignPreview() {
   const event = examples[selected];
   return <section className="camera-design-preview" aria-label="Camera Events design preview">
     <p className="camera-design-notice">Design preview · Sample activity · AI-generated driveway image. This is an illustrative still, not a recording.</p>
-    <CameraEventWorkspace detail={<>
+    <CameraEventWorkspace label="Sample selected event" detail={<>
       <h3>Selected event / Driveway</h3>
       <img className="camera-design-image" src="/camera-design-driveway.jpg" loading="lazy" decoding="async" alt="AI-generated driveway with a white Audi SUV; illustrative camera scene" />
       <h3>{event.label}</h3><p>{event.time} · Driveway · {event.duration} sample duration</p>

@@ -19,7 +19,7 @@ describe("Camera Events design", () => {
     fireEvent.click(rows[1]);
     expect(rows[0].getAttribute("aria-pressed")).toBe("false");
     expect(rows[1].getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByLabelText("Selected event").textContent).toContain("Person detected");
+    expect(screen.getByLabelText("Sample selected event").textContent).toContain("Person detected");
     expect(screen.getByText(/illustrative still, not a recording/)).toBeTruthy();
     expect(screen.getAllByRole("link")).toHaveLength(3);
     expect(container.querySelector("video")).toBeNull();
@@ -68,5 +68,5 @@ it("surfaces a failed Load older events instead of silently stopping, and keeps 
 
 it("keeps the selected-event pane out of a live region so the clip player is not re-announced", () => {
   render(<CameraEventsDesignPreview />);
-  expect(screen.getByLabelText("Selected event").getAttribute("aria-live")).toBeNull();
+  expect(screen.getByLabelText("Sample selected event").getAttribute("aria-live")).toBeNull();
 });
