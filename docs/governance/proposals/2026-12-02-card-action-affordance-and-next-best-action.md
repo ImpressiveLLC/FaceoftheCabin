@@ -1,28 +1,28 @@
 # Card action affordance and next-best-action research (ontology-pattern UX, parts 1 and 2)
 
-Date: 2026-12-02. Status: **proposed; documentation only, nothing ratified.** Requested by Nate, 2026-12-02: iterate the card color taxonomy and ontology UX with Codex, in two parts: (1) progress in ontology-pattern-driven UX, including how colors, visual patterns, icons and cues work with or indicate actions such as workflow and automation opportunities; (2) behavioral research that makes a "next best action" intuitive. Base inspected: `origin/main` `abde111d`, no open PRs. Work: W-190 to W-193 and UC-25 in the [platform backlog](../backlog.md) and [use cases](../use-cases.md), which own scores and statuses. Codex review requested on [#244](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/244).
+Date: 2026-12-02 (revised the same day after Codex's exact-head HOLD on `23542361`, [#675 comment 7343246352](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/675#issuecomment-7343246352)). Status: **proposed; documentation only, nothing ratified.** Requested by Nate, 2026-12-02: iterate the card color taxonomy and ontology UX with Codex, in two parts: (1) progress in ontology-pattern-driven UX, including how colors, visual patterns, icons and cues work with or indicate actions such as workflow and automation opportunities; (2) behavioral research that makes a "next best action" intuitive. Base inspected: `origin/main` `abde111d`. Work: W-190 to W-193 and UC-25 in the [platform backlog](../backlog.md) and [use cases](../use-cases.md), which own scores and statuses. Scores and decisions here confer no authorization to build, query a host, merge or deploy.
 
-This builds on, and does not reopen, the [measurement attention framework](2026-10-22-measurement-attention-framework.md) section 15 and the [W-109 matrix](2026-10-26-w109-attention-presentation-matrix.md) (status channel), the [meaning bands proposal](2026-11-29-reading-precision-and-meaning-bands.md) (W-177), the [context opportunities proposal](2026-10-16-context-opportunities.md), and D27 (governed actions, option cards R-OC-6 and R-OC-11).
+This builds on, and does not reopen, the [measurement attention framework](2026-10-22-measurement-attention-framework.md) section 15 and the [W-109 matrix](2026-10-26-w109-attention-presentation-matrix.md) (status channel), the [meaning bands proposal](2026-11-29-reading-precision-and-meaning-bands.md) (W-177), the [context opportunities proposal](2026-10-16-context-opportunities.md), and [D27](../decisions/D27-ontology-driven-context-metadata-human-c.md) (R-OC-6 options, R-OC-7 every action confirmed, R-OC-11 one option card confirms one plan).
 
 ## 1. What exists on main now (read, not assumed)
 
 | Area | Fact | Where |
 |---|---|---|
 | Status channel | `--attn-normal/watch/alert` plus `-ink`, border patterns, corner asterisks, icon silhouettes, always-on cues; no pulsing | W-109 matrix; `styles.css` from line 2714; Signal only after #324 |
-| See / Think / Act on alerts | Three-step rows. ACT text is the rule's own action, or "Open device to review", or "Review manually" | `automationAlertSteps`, `deviceConditionSteps` in `App.jsx` |
-| Opportunities | Each card offers Worth exploring, Not for us with a reason, and three act steps. Every step is logged as an action type (`see_expand`, `think_include`, `think_dismiss`, `act_purchase_elsewhere`, `act_request_core`, `act_do_it_now`) | `OpportunityCard` in `App.jsx`; `docs/ontology.yaml` near line 7930 |
-| Acknowledge and snooze | A CRITICAL check offers only a 1 hour snooze; Restore exists | Status Checks flow, 2026-10-12 |
+| See / Think / Act on alerts | Three-step rows. ACT text is the rule's own action, "Open device to review" or "Review manually" | `automationAlertSteps`, `deviceConditionSteps` in `App.jsx` |
+| Opportunities | Each card offers Worth exploring, Not for us with a reason, and three act steps. Explicit clicks are logged as action types (`see_expand` is "opened see more", `act_do_it_now` is "used the finding's own detail or url") | `OpportunityCard`; `TechIdFindingAction.java` |
+| Acknowledge and snooze | Server-owned. INFO and WARN may be ignored or snoozed. **CRITICAL can only be snoozed, for at most one hour** (`CRITICAL_MAX_SNOOZE` is a maximum). An acknowledgment recorded below CRITICAL never hides a later CRITICAL (`effective()` requires the recorded severity to be CRITICAL). The `alert_acknowledgment` row is current state: upserted, deleted on Restore and when a snooze expires; separate history rows exist | `AlertAcknowledgmentPolicy.java`; `JdbcAlertAcknowledgmentStore.java`; `JdbcAlertHistoryStore.java` |
 | Band cue on a tile | A one-line Normal / Watch / Alert state with age wording, only for devices a profile binds; changes nothing about alerts | `bandCues.js`, W-177 P3 (#651) |
 | Act reference dictionary | W-98: Act explains (definition, range, source), implies no device action | W-98 row |
-| Workflow vocabulary | Trigger and action catalog, with cleared pairs such as `trigger_door_contact_opened` and `trigger_door_contact_closed` | `docs/ontology.yaml`, `WorkflowRuleService` |
-| Governed actions | Server-owned concept mapping, never model output; option cards confirm one plan; W-75 proposal only, no executor | D27, CLAUDE.md POC2 section |
+| Workflow vocabulary | Trigger and action catalog, with some cleared pairs such as `trigger_door_contact_opened` and `trigger_door_contact_closed`, and event-only triggers with no opposite | `docs/ontology.yaml`, `WorkflowRuleService` |
+| Governed actions | Server-owned concept mapping, never model output; every action confirmed (R-OC-7); option cards confirm one plan (R-OC-11); W-75 is proposal only, no executor | D27, CLAUDE.md POC2 section |
 | Role hues in Signal | lime = on/confirm/add, cyan = select/focus, orange = change, amber = "pending, needs you, the next step", red = remove/danger. Monitoring tiles are untouched by these | `styles.css` near lines 3010 to 3030 |
 
 Gap: nothing defines how a card says what a person can do next. Status has a settled language. Action has several unrelated ones (a link, a button row, a role hue).
 
 ## 2. Part 1: ontology-pattern-driven action affordance
 
-### 2.1 Principle
+### 2.1 Principles
 
 A card answers three questions, each in its own channel, so no channel has to carry two meanings.
 
@@ -30,139 +30,173 @@ A card answers three questions, each in its own channel, so no channel has to ca
 |---|---|---|---|---|
 | How is it? | Status (W-109, ruled) | Border, corner cue, top-left icon, label chip | `--attn-*`, dotted or solid border, asterisks | Anything from the action channel |
 | What is it? | Kind (existing layers) | Left accent and layer tint | `--layer-N-*` | A status hue or a role hue |
-| What can I do next? | **Action (new)** | A fixed **action rail** on the card's bottom edge | A verb in words, a glyph, a pill shape, effect weight | A border pattern, a corner cue, a status hue as the only difference |
+| What can I do next? | **Action (new)** | A fixed **action rail** on the card's bottom edge | A verb in words, a glyph, a pill shape | A border pattern, a corner cue, a status hue as the only difference |
 
-The rail is identified by position, shape and words, never by hue alone. A role hue (lime, orange, red in Signal) may color a button's own fill or text inside the rail. It never reaches the card edge, and it is absent on any card that carries `data-attn`.
+Two invariants:
 
-### 2.2 Action classes are ontology facts
+1. **Status is an input to action selection. Action selection never reclassifies, hides or restyles status.** A card keeps its W-109 treatment whatever the rail shows.
+2. **No UI category grants permission.** Visual weight, a class name or a glyph never authorize anything. Every action is allowed or refused by the server's own guard for that operation, and the rail only shows what the viewer's principal may do.
 
-Candidate ontology class `ActionDefinition` (reviewed in Git like the framework's `ThresholdProfile`; runtime stores observations only): id, label, glyph, effect class, permitted principals, confirmation rule, reversibility, evidence required, source reference. The model never chooses a class and CSS never invents one (D27: server-owned mapping).
+The rail is identified by position, shape and words, never by hue alone. A role hue may color a button's own fill or text inside the rail. It never reaches the card edge, and it is absent on any card that carries `data-attn`.
 
-| Class | Example | Effect class | Principal | Confirmation | Visual weight in the rail |
-|---|---|---|---|---|---|
-| Understand | See why: definition, range, source (W-98) | E0 read only | any viewer | none | text link with glyph |
-| Inspect | Open device, history, camera clip | E0 read only | per existing gates | none | text link with glyph |
-| Defer | Remind me, Ignore for now, Not for us (with reason) | E1 changes what is shown | signed-in | none, undo offered; CRITICAL keeps the 1 hour floor | small chip |
-| Adjust | Change check-in interval, binding, display | E2 configuration | administrator or adult per route | in place, reversible | chip with outline |
-| Command | Turn on a heater, close a valve | E3 device command | per guard (W-69) | exact plan sheet (R-OC-11), revalidated | sheet, never one tap from a card |
-| Automate | Create or change a workflow from an opportunity | E4 standing rule | administrator | preview sheet (2.4), receipt | sheet, never one tap from a card |
-| Repair | Re-detect, converter update, battery swap | E3 or operator-only | operator | per W-93 and W-108 gates | sheet, operator lane |
+### 2.2 Action classes are ontology facts, classified by actual operation
 
-Weight rises with effect: E0 and E1 are one tap, E2 is one tap plus an undo, E3 and E4 always open a sheet that shows exact target, operation, values, who and what undoes it.
+Candidate ontology class `ActionDefinition` (reviewed in Git like the framework's `ThresholdProfile`; runtime stores observations only): id, label, glyph, **operation**, effect class, guard reference, permitted principals, confirmation rule, undo rule, evidence required. The model never chooses a class and CSS never invents one (D27: server-owned mapping). The effect class follows what the operation really does and which guard owns it, not its verb and not whether an undo exists.
 
-### 2.3 Next-best-action precedence (deterministic, no model)
-
-One primary step at most, up to two secondary, and the primary may be nothing. Order, first match wins:
-
-| Rank | Card situation | Primary step | Source of the words |
+| Effect | Meaning | Examples | Guard |
 |---|---|---|---|
-| P0 | Active critical alert or latched alarm | Existing treatment, unchanged (red bar, label, its own action) | existing alert path |
-| P1 | Alert | See why, then the owner's response step | W-98 dictionary entry for the profile |
-| P2 | Unclassified, stale, partial coverage | What is missing (the reporting reason), never "device failed" | W-103 support state, W-181 interval source |
-| P3 | Watch | See why; Remind me | W-98 dictionary |
-| P4 | Normal and an opportunity qualifies (2.4) | Automate? (quiet) | Opportunities record |
-| P5 | Normal, nothing to do | none | none |
+| E0 | Reads only | See why (W-98), Open device, history, camera clip | existing read gates |
+| E1 | Local display or record, **no effect on safety visibility** | Dismiss an opportunity with a reason (`think_dismiss`), collapse, sort | signed-in |
+| E2 | **Changes what a later safety decision sees or does** | Acknowledge, snooze or ignore an alert; a binding, check-in interval or threshold change | server policy per operation (below); administrator or adult per route |
+| E3 | Device command | Turn on a heater, close a valve | D27 and W-69 guards, exact plan confirmation |
+| E4 | Creates or changes a standing rule | Create a workflow | gated on deployed engine support (2.4) |
 
-Rules: an opportunity never outranks an attention state or an alarm. A dismissed opportunity stays suppressed until its review date or materially new evidence (the existing dedupe rule). Every primary step has a one-tap "why this step" line that names the evidence and the age of the observation (people wanted systems to say what they do and why, not explain afterward: see section 3.2).
+Server-owned rules the contract must state and never restate differently in the UI:
+
+- **Alerts (E2).** INFO and WARN may be ignored or snoozed. A CRITICAL alert can only be snoozed, for at most one hour; that figure is a ceiling, not a floor, and Ignore is not offered. An acknowledgment recorded below CRITICAL does not hide a later CRITICAL, so escalation while snoozed shows the alert at once. A snooze expires on its own, and Restore removes the acknowledgment. The card and the rail show the real state (snoozed until, escalated) and never present a hidden CRITICAL as quiet.
+- **Configuration (E2).** A binding, interval or threshold change can change later safety decisions, so it is E2 with its own guard and review, whether or not it can be reverted. A pure display preference is E1.
+- **Repair is not one class.** Physical maintenance (swap a battery) is a human act with no UI effect; a configuration or software change (the W-93 re-detect apply, which has its own rollback object and operator lane) is E2; a device command is E3.
+- **Opportunity dismissal (E1)** does not touch alert acknowledgment and does not need the CRITICAL rule.
+
+### 2.3 Next-step precedence (deterministic, no model)
+
+The primary step is chosen from the card's status, freshness and the **safety scope**, first match wins. A primary may be nothing. Up to two secondary steps, never an opportunity unless 2.4 allows it.
+
+**Safety scope.** For a card on device D at site S, the scope is the card itself, its parent device, and every active or latched alarm, CRITICAL alert or Alert-state card at site S. This is the conservative v1 default; a narrower scope needs evidence from the baseline and Nate's ruling. A status check that looks only at the local band is not enough.
+
+| Rank | Card situation | Primary step | Notes |
+|---|---|---|---|
+| P0 | Active critical alert or latched alarm in scope | The existing alarm treatment and its own response, unchanged | Ahead of any dictionary navigation |
+| P1 | Alert | See why with its age, then the owner's response step | W-98 dictionary |
+| P2a | **Last known Alert** (stale after an Alert) | See the last Alert and how old it is, stated as uncertain | Keep the W-109 outline, clock and uncertainty; never turn it into generic reporting help and never imply it is current |
+| P2b | Unclassified, stale with no Alert, partial coverage | What is missing (the reporting reason) | W-103 support state and W-181 interval source; never "device failed" |
+| P3 | Watch | See why; Remind me | No opportunity cue (2.4) |
+| P4 | Fresh, sufficiently covered Normal **and** nothing higher in scope | Automate? (quiet), only if 2.4 allows | |
+| P5 | Normal with nothing to do | none | |
+
+Rules: a dismissed opportunity stays suppressed until its review date or materially new evidence. Every primary step offers a one-tap line that states the evidence and the age of the observation.
+
+**Cases the guard test and W-192 must cover**
+
+| Case | Expected |
+|---|---|
+| Normal humidity while a leak is active elsewhere at the site | No opportunity cue; the leak keeps P0 |
+| Last known Alert, now stale | P2a with age and uncertainty, no cue |
+| Partial coverage | P2b with the missing source named, no cue |
+| Watch with an eligible opportunity | P3, no cue, primary or secondary |
+| Severity escalates from WARN to CRITICAL while snoozed | The alert shows at once; the WARN snooze does not hide it |
+| Viewer without permission | Only E0 steps; no Adjust, Automate or command, and no hint of them |
 
 ### 2.4 The opportunity cue
 
-An "Automate?" cue may appear only when all three preconditions are ontology-checkable:
+An "Automate?" cue may appear only when **all** of these hold:
 
-1. The class has a workflow action in the vocabulary, or a governed command (D27).
-2. A trigger vocabulary entry matches the pattern **with its cleared side** (open and closed, on and off).
-3. An Opportunities record exists (repeated manual action or a reviewed gap), so the cue is evidence, not a guess.
+1. **Eligible card.** Fresh, sufficiently covered Normal, no higher-priority condition in its safety scope (2.3), for a primary or a secondary cue alike.
+2. **Deployed capability, not just vocabulary.** A vocabulary entry or a governed-command definition is not evidence that a standing-rule executor exists or supports it. The running engine must support the trigger and action, with its server guard and permissions, **exact principal, targets, values, schedule, plan hash and expiry**, revalidation at run time and a run receipt, before any E4 create route is enabled. Until then the idea appears only as an inspect-only proposal in the Opportunities panel, labeled as not available yet.
+3. **Evidence.** An Opportunities record exists (repeated manual action or a reviewed gap), so the cue is evidence, not a guess.
+4. **Principal.** The viewer may create workflows (MA-22).
 
-The cue is a glyph and a word in the rail, at most one per card, hidden for roles that cannot create workflows, hidden on any Alert or alarm card. It starts nothing. Its preview sheet must:
+When several authorized options satisfy the same need, the single primary affordance **opens all of them** (R-OC-6) and never chooses a target silently. The sheet hosts the same exact-plan confirmation as the option card (R-OC-11); a second mandatory confirmation after an already resolved option-card confirmation is not added. The preview must:
 
-- state the trigger as an **event** ("when the door opens") or a **state** ("while the door is open") in different words, never interchangeably;
-- show the cleared side and whether the action undoes itself;
-- name the exact target, who it runs as, and the receipt it will write;
+- state the trigger as an **event** ("when the door opens") or a **state** ("while the door is open") in different words;
+- show the cleared side and whether the action undoes itself, and for an **event-only trigger with no opposite, say "no cleared transition: not applicable"**, never invent an opposite event;
+- name the exact target, the principal it runs as and the receipt it will write;
 - offer Cancel as the default focus.
-
-The preview is required because end users misread exactly these points (section 3.2, Huang and Cakmak).
 
 ### 2.5 Conflicts to resolve in W-190
 
 Read from the repository, each with its evidence.
 
-1. **Signal's role hues sit on the status hues.** CIEDE2000 between Signal's own values (normal vision only, no color-vision simulation run yet): `--attn-watch` #fed51b vs the amber "pending, needs you, the next step" role (`--signal-amber`, #ffc222) is **6.9**, under the 10 rule in the [W-109 matrix section 5](2026-10-26-w109-attention-presentation-matrix.md); `--attn-alert` #cf1a05 vs `--danger` #ff2a36 is **12.8** and vs the orange change role (`--signal-heat`, #ff5b30) is 16.3; `--attn-normal` #84a21b vs lime `--accent` #39ff14 is 24.2. The amber role is literally the next-step meaning, so Watch and "next step" read as one signal. Remedy in 2.1: the action channel does not use hue for meaning, and role hues stay off status cards.
+1. **Signal's role hues sit on the status hues.** CIEDE2000 on the declared swatches, Codex's re-measurement with the repository's `attentionTokens.js` (Machado severity 1.0 in linear sRGB, gamut-clipped), rows normal / protan / deutan / tritan:
+
+   | Pair | Normal | Protan | Deutan | Tritan |
+   |---|---|---|---|---|
+   | Watch `#fed51b` vs amber role `#ffc222` ("pending, needs you, the next step") | 6.85 | 3.82 | 2.78 | 5.59 |
+   | Alert `#cf1a05` vs `--danger` `#ff2a36` | 12.81 | 9.54 | 10.99 | 6.75 |
+   | Alert vs orange change role `#ff5b30` | 16.31 | 16.38 | 14.74 | 12.35 |
+   | Normal `#84a21b` vs lime `--accent` `#39ff14` | 24.20 | 20.91 | 18.15 | 28.13 |
+
+   The Watch and amber pair collides under every simulation. Alert and danger fall under 10 for protan and tritan. The 10 rule in the W-109 matrix was ruled for status against status, so this cross-role comparison is a **diagnostic analogy, not a conformance verdict**. The swatches say nothing about rendered contrast, lightness gaps, forced colors or human comprehension; W-111 and W-105 own those. Remedy in 2.1: the action channel does not use hue for meaning, and role hues stay off status cards.
 2. **"Act" already means something.** It is the third step of See / Think / Act in alert rows and the `act_*` log types in Opportunities. The card rail needs its own name (MA-19), and the three-step ACT keeps its meaning.
-3. **Monitoring is protected.** Its tiles take no role rule. The rail is therefore absent from Monitoring tiles in v1; actions live in the tile's detail view (MA-20).
+3. **Monitoring is protected.** Its tiles take no role rule, and whether a rail may sit on a tile is **unruled** (MA-20). The pilot in W-193 is therefore built in the tile's detail view only; tile placement waits for Nate's ruling.
 4. **Two surfaces.** Cabin UI and Family Hub both need the rail and any new tokens, with the existing drift tests extended.
-5. **Forced colors and the kiosk.** The rail must stay distinguishable by border, text and shape alone, and be reachable by touch (W-111 guard extends to it).
-6. **Prompt volume.** Opportunity cues compete with alerts for attention. The cap per screen is set from the M1 baseline in 3.3, not guessed here.
+5. **Forced colors and the kiosk.** The rail must stay distinguishable by border, text and shape alone, and be reachable by touch (the W-111 guard extends to it).
+6. **Prompt volume.** Opportunity cues compete with alerts for attention. Section 3 explains why an exposure cap cannot be derived from existing data, so v1 uses the structural rules (one cue per card, none inside a safety scope).
 
 ### 2.6 Decisions for Nate (new, none ruled)
 
 | Ref | Question | Needed for |
 |---|---|---|
 | MA-19 | Name and placement of the card-level rail: bottom rail named "Next step" (proposed), or something else | W-190 |
-| MA-20 | May E3 and E4 start from a Monitoring tile, or only from its detail view (proposed: detail view only) | W-190, W-193 |
-| MA-21 | Is the "Automate?" cue shown on cards in the pilot, or kept in the Opportunities panel until M2 and M4 report (proposed: panel only first) | W-193 |
+| MA-20 | May a rail or E3 and E4 starts appear on a Monitoring tile itself, or only in its detail view (the pilot assumes detail view, tile placement held) | W-190, W-193 |
+| MA-21 | Is the "Automate?" cue shown on cards in the pilot, or kept in the Opportunities panel until the comprehension study reports (proposed: panel only first) | W-193 |
 | MA-22 | Who sees Automate: administrator only (proposed), or adults too | W-190 |
 
 ## 3. Part 2: behavioral research for an intuitive next best action
 
 ### 3.1 Questions
 
-- **RQ1 Recognition.** From the card alone, can a household member name the right next step, with and without color?
-- **RQ2 Choice.** Does one primary step plus a "why" lead to fewer wrong or skipped actions than several equal buttons?
+- **RQ1 Recognition.** From the card alone, can a household member name the right next step, with and without color, and read the state and its age?
+- **RQ2 Choice.** Does one primary step plus a "why" lead to fewer wrong or skipped actions than several equal buttons? (Our hypothesis; no source tests it.)
 - **RQ3 Proactivity.** How much unprompted suggestion is welcome, from whom, and when does it feel like intrusion?
-- **RQ4 Automation comprehension.** Do people predict correctly when a suggested workflow fires, and what undoes it?
-- **RQ5 Load.** Do opportunity cues erode attention to real alerts?
+- **RQ4 Automation comprehension.** Do people predict correctly when a suggested workflow fires, what exactly it targets and what undoes it?
+- **RQ5 Load.** Do opportunity cues erode attention to real alerts? This needs exposure data that does not exist yet (3.3).
 
-### 3.2 What the desk research supports (fetched and read 2026-12-02)
+### 3.2 What the desk research supports, and what it does not
 
-| Source | What it shows | What we take | Limit |
+Checked by this session and independently by Codex (2026-12-02).
+
+| Source | Supports | We take | Does not support |
 |---|---|---|---|
-| [ISA-18.2 article (Control Engineering, via Yokogawa)](https://www.yokogawa.com/us/library/resources/media-publications/implementing-alarm-management-per-the-ansi-isa-182-standard-control-engineering/) | An alarm is something "requiring a response"; ideally it carries priority, probable cause and recommended response; nuisance alarms are fixed or reclassified as events. Practical rates cited: about 6 per hour very likely acceptable, about 12 maximum | Every card prompt must name a response; a prompt with no response is a log entry, not a cue. Treat the rate figures as an upper-bound analogy | Industrial control rooms, not households; the figures are not household evidence |
-| [Huang and Cakmak, UbiComp 2015](https://hcrlab.cs.washington.edu/assets/pdfs/2015/huang2015ubicomp.pdf) | 60 and 42 online participants misread trigger-action rules: only 36.7% read a state trigger as starting when it becomes true; 79% (33 of 42) forgot to undo a thermostat change | Event vs state wording and the cleared side in the Automate preview (2.4) | Online workers, an IFTTT-like tool, wording-sensitive |
-| [Zargham et al., CUI 2022](https://discovery.ucl.ac.uk/10157949/1/Proactivity-Dilemma-CUI-2022-Accepted-Author-Version.pdf) | 15 interviews: proactive help is welcome for urgent items and reminders, but often invasive; users want control over when and on what topics; cue, then topic, then action | Significance gating (urgent first, suggestions quiet); per-person control; no unprompted voice | Small, young, hypothetical scenarios, voice assistants |
-| [Nilsson et al., Breaching the Future](https://arxiv.org/pdf/1903.01831) | 32 people in two workshops wanted systems to say what they do, why and on whose behalf, before or as they act, plus an emergency override | "Why this step" shown with the step; household roles decide who sees Automate | Workshops, hypothetical; the venue was not stated in the text read |
-| [W3C WCAG 2.2, SC 1.4.1](https://w3.org/WAI/WCAG22/Understanding/use-of-color.html) | Color is not the only visual means of "indicating an action, prompting a response, or distinguishing a visual element" | The rail never relies on hue; this is the same rule the status channel already follows | A minimum, not a design |
+| [Huang and Cakmak, UbiComp 2015](https://hcrlab.cs.washington.edu/assets/pdfs/2015/huang2015ubicomp.pdf) | Event vs state confusion in trigger-action rules; missing reversal (33 of 42 forgot to undo a thermostat change). The 36.7% figure is a share of responses across two single-state rules, not a participant percentage | Event/state wording and the cleared side in the preview (2.4) | Any claim about this household or this wording |
+| [Zargham et al., CUI 2022](https://discovery.ucl.ac.uk/id/eprint/10157949/1/Proactivity-Dilemma-CUI-2022-Accepted-Author-Version.pdf) | Contextual permission and cue preferences in 15 interviews; the cue, topic, action sequence carries user approval gates, which we preserve | Significance gating and per-person control as design hypotheses | A validated household ranking; "no unprompted voice" is **this project's proposed policy**, not a research finding |
+| [Nilsson et al., Breaching the Future](https://arxiv.org/pdf/1903.01831) | 32 participants in two workshops wanted accountability and control, including why a system acts | A "why" line and role-based visibility | That one primary step works: that is **our hypothesis**, untested |
+| [W3C WCAG 2.2, SC 1.4.1](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html) | Color is not the only means of indicating an action or distinguishing an element | The rail never relies on hue | The best location or wording for a rail |
+| ISA-18.2 material ([Control Engineering article](https://www.yokogawa.com/us/library/resources/media-publications/implementing-alarm-management-per-the-ansi-isa-182-standard-control-engineering/); [ISA InTech](https://www.isa.org/intech-home/2020/march-april/features/alarm-management-questions-that-everyone-asks)) | Industrial alarms are things that require a response | **Project inference, labeled as such:** a prompt with no response is a log entry, not a cue | Alarm rates are **not** carried over, not even as a household bound; informational suggestions are not alarms |
+| [Ur et al., CHI 2014](https://www.blaseur.com/papers/TriggerActionCHI14.pdf) (optional background) | Trigger-action expressiveness and a 226-participant usability study | Feasibility only | Safe autonomous behavior or any next-step ranking |
 
-Not verified in this session and so not relied on: the Fogg Behavior Model prompt definitions (the source read named Facilitator, Signal and Spark but did not define them), Ur et al. on trigger-action rules, and any Nielsen Norman or Norman signifier claim. Codex is asked to verify or drop these (request 3 on #244).
+Dropped: the Fogg Behavior Model prompt definitions. The official page names the three prompt types but does not give all three operational definitions, and the safeguards here do not need the model.
 
 ### 3.3 Methods, in order, each with what it cannot show
 
 | ID | Method | Output | Cannot show |
 |---|---|---|---|
-| M1 | **Baseline from existing logs, read-only.** Alert history (W-64), acknowledgment and snooze rows, Opportunity action logs. Counts only, no private text | What people already do with alerts and opportunities: ignore, snooze, dismiss reasons, time to acknowledge, Open device use | Why; and nothing about cards that have no action yet |
-| M2 | **Mockup comprehension, think-aloud.** Static mockups per state and per theme (the W-109 mockups still owed, plus the rail). Household members, plus a participant with color-vision deficiency if one is available, otherwise `NOT_RUN` | Wrong or slow reads; whether the words or the shape carried the step | Statistics; any claim beyond this household |
+| M1 | **Bounded action-count and coverage baseline** from data that exists | Counts of explicit Opportunity actions by type, counts of alert events and acknowledgment actions by severity and date window, and a written **availability and limitations report** for each field | Impressions, ignored-by-inaction, Open device use, workflow creation or regret: none of these is recorded |
+| M2 | **Mockup comprehension, think-aloud**, as an action-comprehension module of the W-105 human protocol | Wrong or slow reads, whether words or shape carried the step | Statistics; any claim beyond this household |
 | M3 | **Expert-lens ranked-choice vote** on action ordering and wording, reusing the [ontology panel](../ontology-panel/2026-11-30-pilot-batch/README.md) mechanism | A defensible default order | User evidence: it is a reviewer lens and must be labeled so |
-| M4 | **Bounded pilot** on one card type (the humidity tile with a W-177 band), before and after on the same household, measures fixed in advance | Whether one primary step plus why changes behavior in practice | Generalization; effect sizes |
+| M4 | **Bounded pilot** on one card type, in its detail view, before and after on the same household, measures fixed in advance | Whether one primary step plus a why changes behavior in practice | Generalization or effect sizes |
 
-Gates: M2 and M4 findings are advisory to Nate's UX review. They do not replace the W-105 human gate, and an unrun human case stays `NOT_RUN`.
+What existing data **cannot** establish, so M1 does not claim it: `see_expand` is an explicit expansion, not an impression; `act_do_it_now` is a click attempt, not a successful execution, and client logging misses failures; `alert_acknowledgment` is current state that is overwritten or deleted, not a longitudinal history; the acknowledgment history rows carry a null severity; dismiss detail can contain free text or URLs. Never infer zero exposure or intent from missing rows. **Exposure and outcome instrumentation** (cues shown, steps taken, workflows created and later disabled) is a separately approved scope, not allocated here. A numeric cue cap cannot be measured from nonexistent exposure data, so none is proposed.
+
+Gates: M2 and M4 findings are advisory to Nate's UX review. They do not replace the W-105 human gate, and an unrun human case stays `NOT_RUN`. Color-vision simulation is engineering evidence, never a participant.
 
 ### 3.4 Measures fixed before any build
 
 | Measure | Source | Concern if |
 |---|---|---|
-| Wrong or skipped next step per card state | M2 | any state read wrong without color |
-| Time to the right step | M2 | worse than the current three-row alert |
-| Ignore, snooze and dismiss mix; time to acknowledge | M1, then M4 | rises after the rail |
-| Opportunity cue: shown, previewed, created, disabled within 7 days (a regret proxy) | M4 | many created then disabled |
-| Cues visible per screen per day | M1, M4 | competes with alerts (cap set from M1, not guessed) |
-| Preview comprehension: event vs state, what undoes it | M2 | any wrong prediction |
+| Wrong or skipped next step per card state and case in 2.3 | M2 | any state read wrong without color |
+| State and age recognition; exact target, effect and undo prediction; event vs state distinction | M2 | any wrong prediction |
+| Keyboard, touch, forced-colors and light-sensitivity cases | M2 | any case fails; a color-vision participant case is `NOT_RUN` if none is available |
+| Counts of explicit Opportunity actions by type; alert and acknowledgment action counts by severity | M1 | used as context only, with the limits above |
+| Behavior change after the rail on one card type | M4, **only with exposure instrumentation Nate approves** | not measurable before then |
 
 ### 3.5 Privacy and ethics
 
-Household only, informed participation, counts and ids in Git, no raw presence or location history, no new telemetry beyond audit tables that already exist, and nothing identifying a person beyond what a signed-in action log already holds.
+Household only, informed participation. Anything committed to Git is **counts, a date window and the query text only**: no actor, device, finding or event ids and no free text, in line with the backlog's no-identifiers rule. No raw presence or location history, and no new telemetry without a separately approved scope.
 
 ## 4. Work, proposed scores, sequence
 
-Scores use 2xSafety + Usability + Extensibility + Time over Fibonacci size and are **proposed by a Claude session**, Cowork to confirm.
+Scores use 2xSafety + Usability + Extensibility + Time over Fibonacci size and are **proposed by a Claude session**; Codex checked the arithmetic and Cowork confirms. A score is not an authorization.
 
 | Work | What | Owner | CoD | Size | WSJF | Depends on |
 |---|---|---|---|---|---|---|
-| W-190 | Action affordance contract: `ActionDefinition`, effect classes, rail anatomy, precedence P0 to P5, opportunity cue and preview rules; resolves 2.5 and MA-19 to MA-22. No code | Cowork drafts; Nate decides; Code feasibility; Codex independent review | 27 | 5 | 5.4 | W-109 matrix (merged), Nate's mockup review |
-| W-191 | M1 baseline from existing logs, read-only, counts only | Codex designs the analysis; Code runs on the M920q read-only | 22 | 3 | 7.3 | none |
-| W-192 | M2 comprehension protocol and mockups (extends the W-105 human protocol); includes color-vision and light-sensitivity cases | Cowork protocol; Nate; Codex reviews | 23 | 5 | 4.6 | W-190 draft, W-109 mockups |
-| W-193 | M4 pilot: one-card-type rail with one primary step and "why", Automate cue per MA-21; build after the above | Code builds; Codex reviews; Nate rollout | 24 | 8 | 3.0 | W-190, W-192, W-177 P3, W-111 |
+| W-190 | Action affordance contract: `ActionDefinition`, effect classes by operation, rail anatomy, safety scope, precedence P0 to P5 with the case table, opportunity cue gates and preview rules; resolves 2.5 and MA-19 to MA-22. No code | Cowork drafts; Nate decides; Code feasibility; Codex independent review | 27 | 5 | 5.4 | W-109 matrix (merged), Nate's mockup review |
+| W-191 | M1 bounded action-count and coverage baseline, with an availability and limitations report. Offline plan drafting may start now; **any host query needs a reviewed plan and authorization** | Codex designs the plan; Code runs it read-only only after review | 22 | 3 | 7.3 | none for the plan |
+| W-192 | Action-comprehension module extending the W-105 protocol (shared fixtures and evidence, separately identified): state and age recognition, target, effect and undo prediction, event vs state, keyboard, touch, forced-colors and light-sensitivity cases | Cowork protocol; Nate; Codex reviews | 23 | 5 | 4.6 | W-190 reviewed draft, W-109 mockups |
+| W-193 | M4 pilot on one card type **in its detail view**, one primary step and a why line, Automate cue only as MA-21 allows. No device execution, no alert change | Code builds; Codex reviews; Nate rollout | 24 | 8 | 3.0 | W-190, W-191 reviewed availability report, W-192, W-177 P3, W-111 |
 
-Order: W-190 and W-191 start now in parallel (W-191 needs nothing). W-192 starts when W-190 has a reviewed draft. W-193 is gated on all of them and does not start on this document's say-so.
+Order: W-190 and the W-191 plan start now in parallel. W-192 starts when W-190 has a reviewed draft. W-193 is gated on all of them and does not start on this document's say-so.
 
 ## 5. Not done here
 
-No token, CSS, tile, ontology file or runtime behavior is changed. No threshold or action ordering is ratified. The `ActionDefinition` class, the P0 to P5 order and every MA-19 to MA-22 proposal are starting points for Codex review and Nate's decision. Contrast and color-difference figures in 2.5 are normal-vision CIEDE2000 on Signal's declared values, not a color-vision simulation, and W-111 owns the real measurement.
+No token, CSS, tile, ontology file or runtime behavior is changed, and no host query, build, merge or deployment is authorized. The `ActionDefinition` class, the effect classes, the safety scope, the P0 to P5 order and every MA-19 to MA-22 proposal are starting points for review and Nate's decision. Color-difference figures are swatch-level diagnostics, not rendered contrast or human comprehension.
