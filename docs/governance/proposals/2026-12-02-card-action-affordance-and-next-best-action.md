@@ -161,12 +161,12 @@ Dropped: the Fogg Behavior Model prompt definitions. The official page names the
 
 | ID | Method | Output | Cannot show |
 |---|---|---|---|
-| M1 | **Bounded action-count and coverage baseline** from data that exists | Counts of explicit Opportunity actions by type, counts of alert events and acknowledgment actions by severity and date window, and a written **availability and limitations report** for each field | Impressions, ignored-by-inaction, Open device use, workflow creation or regret: none of these is recorded |
+| M1 | **Bounded action-count and coverage baseline** from data that exists | Counts of explicit Opportunity actions by type, alert event counts by recorded severity, and acknowledgment action counts by kind and action within a date window, without severity attribution, and a written **availability and limitations report** for each field | Impressions, ignored-by-inaction, Open device use, workflow creation or regret: none of these is recorded |
 | M2 | **Mockup comprehension, think-aloud**, as an action-comprehension module of the W-105 human protocol | Wrong or slow reads, whether words or shape carried the step | Statistics; any claim beyond this household |
 | M3 | **Expert-lens ranked-choice vote** on action ordering and wording, reusing the [ontology panel](../ontology-panel/2026-11-30-pilot-batch/README.md) mechanism | A defensible default order | User evidence: it is a reviewer lens and must be labeled so |
 | M4 | **Bounded pilot** on one card type, in its detail view, before and after on the same household, measures fixed in advance | Whether one primary step plus a why changes behavior in practice | Generalization or effect sizes |
 
-What existing data **cannot** establish, so M1 does not claim it: `see_expand` is an explicit expansion, not an impression; `act_do_it_now` is a click attempt, not a successful execution, and client logging misses failures; `alert_acknowledgment` is current state that is overwritten or deleted, not a longitudinal history; the acknowledgment history rows carry a null severity; dismiss detail can contain free text or URLs. Never infer zero exposure or intent from missing rows. **Exposure and outcome instrumentation** (cues shown, steps taken, workflows created and later disabled) is a separately approved scope, not allocated here. A numeric cue cap cannot be measured from nonexistent exposure data, so none is proposed.
+What existing data **cannot** establish, so M1 does not claim it: `see_expand` is an explicit expansion, not an impression; `act_do_it_now` is a click attempt, not a successful execution, and client logging misses failures; `alert_acknowledgment` is current state that is overwritten or deleted, not a longitudinal history; the acknowledgment history rows carry a null severity, which is never reconstructed by joining to current alert severity or to the mutable acknowledgment table; dismiss detail can contain free text or URLs. Never infer zero exposure or intent from missing rows. **Exposure and outcome instrumentation** (cues shown, steps taken, workflows created and later disabled) is a separately approved scope, not allocated here. A numeric cue cap cannot be measured from nonexistent exposure data, so none is proposed.
 
 Gates: M2 and M4 findings are advisory to Nate's UX review. They do not replace the W-105 human gate, and an unrun human case stays `NOT_RUN`. Color-vision simulation is engineering evidence, never a participant.
 
@@ -177,7 +177,7 @@ Gates: M2 and M4 findings are advisory to Nate's UX review. They do not replace 
 | Wrong or skipped next step per card state and case in 2.3 | M2 | any state read wrong without color |
 | State and age recognition; exact target, effect and undo prediction; event vs state distinction | M2 | any wrong prediction |
 | Keyboard, touch, forced-colors and light-sensitivity cases | M2 | any case fails; a color-vision participant case is `NOT_RUN` if none is available |
-| Counts of explicit Opportunity actions by type; alert and acknowledgment action counts by severity | M1 | used as context only, with the limits above |
+| Counts of explicit Opportunity actions by type; alert event counts by recorded severity; acknowledgment action counts by kind and action, without severity attribution | M1 | used as context only, with the limits above |
 | Behavior change after the rail on one card type | M4, **only with exposure instrumentation Nate approves** | not measurable before then |
 
 ### 3.5 Privacy and ethics
