@@ -361,3 +361,11 @@ Ruling: Nate chose always show (chat 2026-11-27 22:31 CST, #244 7234105101), no 
 After approved deployment, compare all eligible upstairs Kidde sibling tiles with
 the source timestamp and verify alarms remain visible/pinned. Live rendered
 verification is NOT_RUN; the API read is provenance evidence, not UI acceptance.
+
+### Camera Events design alignment (2026-12-01)
+
+Automated: `CameraEventsDesignPreview.test.jsx` covers object/camera labels, sample selection, synthetic-image disclosure and backlog nodes, rejection of old-scope responses after a range change, a failed Load older events (shown, loaded events kept) and the selected-event pane staying out of a live region.
+
+Theme check (2026-12-02, headless browser, 1280 and 390 px wide, selected row and Preview design open): Modern, Signal, Deep Space and LCARS all render the selected row with the theme's own selected-state tint and edge bar, no horizontal overflow, no page errors. Not checked: the other themes, a real signed-in session, forced-colors rendering. Existing `App.test.jsx` covers camera filtering/time windows, CabinSession-only live viewing and clip download paths. Run the full UI suite and production build.
+
+Manual release checklist: wide and narrow viewports; Review clip keyboard access; authenticated real clip playback and download; motion-only fallback; live camera start/stop; switch location/range during a delayed request; same-scope failed refresh shows stale warning; Preview design changes the sample detail without media or workflow calls; signed-out and demo camera restrictions persist. Not yet authenticated-live-verified by this change.

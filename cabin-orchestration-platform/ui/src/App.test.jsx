@@ -1496,8 +1496,8 @@ describe("CameraEventsPanel — live camera buttons work with CabinSession-only 
       </AppContext.Provider>
     );
 
-    expect(await screen.findByRole("button", { name: /Watch driveway live/ })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: /Watch front_door live/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Watch Driveway live/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Watch Front Door live/ })).toBeTruthy();
   });
 
   it("still requests the camera list at all -- the actual regression was this call never firing", async () => {
@@ -1531,7 +1531,7 @@ describe("CameraEventsPanel — live camera buttons work with CabinSession-only 
       </AppContext.Provider>
     );
 
-    fireEvent.click(await screen.findByRole("button", { name: /Watch driveway live/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Watch Driveway live/ }));
 
     await waitFor(() => {
       const urls = auth.authedFetch.mock.calls.map(c => c[0]);
