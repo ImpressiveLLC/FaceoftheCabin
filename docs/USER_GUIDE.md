@@ -325,3 +325,9 @@ badges, alarm severity, pinning, enrollment and alerts are unchanged. An old sou
 report does not prove the device is offline or identify why it stopped reporting.
 This bounded binding covers only the verified upstairs Kidde parent and siblings;
 W-171's broader package definition, mapping repairs and backend status remain open.
+
+### Camera Events: review a selected clip
+
+Camera Events keeps Recorded clips beside Selected event on wide screens and stacks them on mobile. Choose Review clip to play an available recording using the existing player. Camera names are human-readable; event stage, confidence when reported, and local time remain visible. Existing Watch live, Notify me, time range, motion-only history and Download selected controls retain their behavior. Failed refreshes show an error and mark prior results potentially stale; changing place or range clears previous results.
+
+Preview design opens clearly labeled sample events using a generated driveway still. It is not footage or a live feed. Planned enhancements links lead to WSJF design nodes for measured duration, timeline browsing and arrival context; those features are not enabled by the preview. Real video remains behind the existing camera sign-in gate and hidden from Demo viewers.

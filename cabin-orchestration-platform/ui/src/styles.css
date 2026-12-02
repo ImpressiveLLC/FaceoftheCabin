@@ -2467,7 +2467,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
   .opportunity-card, .device-card, .dm-device-row, .dm-why-card, .dm-candidate-card,
   .rule-row, .active-condition, .automation-alert-card, .camera-event-row, .camera-motion-row,
   .guest-access-row, .guest-alert-row, .guest-device-row, .add-place-form, .dm-add-option,
-  .presence-sensor
+  .presence-sensor, .camera-selected-event
 ) {
   background: var(--layer-2-fill);
   border-color: var(--layer-2-edge);
@@ -2495,7 +2495,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
    A theme that defines --selected-glow (Deep Space, Pac-Man, Impressive) adds the
    back-light Deep Space puts behind its active tab; --selected-color is the color
    of all of it (Deep Space: the tab's HAL red). */
-:is(.device-card.selected, .dm-row-selected) {
+:is(.device-card.selected, .dm-row-selected, .camera-event-workspace .camera-event-row.selected) {
   background: color-mix(in srgb, var(--selected-color, var(--layer-selected-edge)) 16%, var(--layer-2-fill));
   border-color: var(--selected-color, var(--layer-selected-edge));
   box-shadow: var(--selected-glow, var(--layer-selected-shadow)), inset 5px 0 0 var(--selected-color, var(--layer-selected-edge));
@@ -2981,7 +2981,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
   background: transparent; border-color: transparent;
 }
 [data-theme="signal"] :is(.opportunity-card, .device-card, .dm-device-row, .dm-why-card, .dm-candidate-card, .rule-row,
-  .camera-event-row, .camera-motion-row, .guest-access-row, .guest-alert-row, .guest-device-row, .add-place-form,
+  .camera-event-row, .camera-motion-row, .camera-selected-event, .guest-access-row, .guest-alert-row, .guest-device-row, .add-place-form,
   .dm-add-option, .presence-sensor, .helpdesk-assistant .helpdesk-bubble):not([data-panel="monitoring"] *) {
   background: transparent; border-color: color-mix(in srgb, var(--hue, var(--signal-cool)) 65%, transparent);
 }
@@ -3229,3 +3229,31 @@ select option { background: var(--bg-secondary); color: var(--text); }
   .dm-l1-nav .mn-profile-hint { grid-column: 1 / -1; margin-left: 0; }
 }
 .sensor-history-peaks { list-style: none; margin: 0; padding: 0; }
+
+/* Camera Events: event list and selected clip share the existing theme tokens. */
+.camera-event-workspace { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 24px; align-items: start; margin-top: 20px; }
+.camera-recorded-events, .camera-selected-event { min-width: 0; }
+.camera-event-workspace h3 { color: var(--text); font-size: 1rem; margin: 0 0 14px; }
+.camera-selected-event { position: sticky; top: 16px; padding: 20px; border: 1px solid var(--layer-2-edge); border-radius: 12px; }
+.camera-selected-event p { font-size: 1rem; color: var(--text-muted); line-height: 1.5; }
+.camera-event-workspace .camera-event-row { min-height: 110px; margin-bottom: 10px; }
+.camera-event-workspace .camera-event-title { font-size: 1rem; }
+.camera-event-workspace .btn-ghost { min-height: 44px; }
+.camera-event-workspace .camera-event-time { font-size: .875rem; line-height: 1.5; }
+.camera-event-workspace .camera-event-thumb-wrap { width: 100px; height: 72px; }
+.camera-design-preview { margin: 20px 0; padding: 20px; border: 1px dashed var(--accent); border-radius: 12px; }
+.camera-design-notice { font-size: 1rem; color: var(--text-muted); }
+.camera-design-image { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.camera-design-row { width: 100%; text-align: left; cursor: pointer; }
+.camera-design-row img { width: 100px; height: 72px; object-fit: cover; border-radius: 6px; }
+.camera-design-row span span, .camera-design-row small { display: block; margin-top: 6px; font-size: .875rem; }
+.camera-design-enhancements { margin-top: 20px; color: var(--text); font-size: 1rem; }
+.camera-design-enhancements summary { cursor: pointer; }
+.camera-design-enhancements > div { padding: 16px 0; border-top: 1px solid var(--layer-2-edge); }
+@media (forced-colors: active) {
+  .camera-event-workspace .camera-event-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+@media (max-width: 850px) {
+  .camera-event-workspace { grid-template-columns: minmax(0, 1fr); }
+  .camera-selected-event { position: static; }
+}

@@ -1,3 +1,6 @@
+import CameraEventWorkspace from "./CameraEventWorkspace.jsx";
+import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
+import { cameraDisplayName, cameraEventLabel } from "./cameraEventPresentation";
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
@@ -873,15 +876,27 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [expandedEventId, setExpandedEventId] = useState(null);
+  const [showDesignPreview, setShowDesignPreview] = useState(false);
   const [expandedMotionId, setExpandedMotionId] = useState(null);
   const [liveCamera, setLiveCamera] = useState(null);
   const [cameras, setCameras] = useState([]);
   const [cameraListError, setCameraListError] = useState(null);
+  const [eventsError, setEventsError] = useState(null);
+  const [eventsCheckedAt, setEventsCheckedAt] = useState(null);
   const [showMotion, setShowMotion] = useState(false);
   const [selectedEventIds, setSelectedEventIds] = useState(() => new Set());
   const [downloadProgress, setDownloadProgress] = useState(null); // null | { done, total }
   const [downloadResult, setDownloadResult] = useState(null);
   const { detections, motionEvents } = useMemo(() => groupCameraEvents(events), [events]);
+  const selectedDetection = detections.find(e => e.eventId === expandedEventId);
+  const eventsScope = `${apiBase}|${eventsLocationFilter}|${window_}`;
+  const currentEventsScope = useRef(eventsScope);
+  currentEventsScope.current = eventsScope;
+  useEffect(() => {
+    setEvents([]); setExpandedEventId(null); setExpandedMotionId(null);
+    setSelectedEventIds(new Set()); setEventsCheckedAt(null); setEventsError(null);
+    setHasMore(false); setLoadingMore(false); setLiveCamera(null);
+  }, [eventsScope]);
   // Only rows a download target actually exists for -- keeps "select all"
   // and the selected count from ever counting a row with nothing to fetch.
   // Selection is by eventId against the live event list, not a separate
@@ -975,16 +990,21 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
   // no longer needed here since the server now only returns camera
   // events to begin with).
   const refresh = useCallback(() => {
+    const requestScope = eventsScope;
     setLoading(true);
     auth.authedFetch(buildCameraEventsUrl(apiBase, 0, window_, eventsLocationFilter))
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(list => {
+        if (currentEventsScope.current !== requestScope) return;
+        if (!Array.isArray(list)) throw new Error("Invalid event response");
+        setEventsError(null);
+        setEventsCheckedAt(new Date());
         setEvents(list);
         setHasMore(list.length === CAMERA_EVENTS_PAGE_SIZE);
       })
-      .catch(() => { setEvents([]); setHasMore(false); })
-      .finally(() => setLoading(false));
-  }, [apiBase, window_, eventsLocationFilter, auth]);
+      .catch(err => { if (currentEventsScope.current === requestScope) { setEventsError(err.message); setHasMore(false); } })
+      .finally(() => { if (currentEventsScope.current === requestScope) setLoading(false); });
+  }, [apiBase, window_, eventsLocationFilter, auth, eventsScope]);
 
   useEffect(() => localStorage.setItem("cameraEvents.window", window_), [window_]);
 
@@ -993,16 +1013,19 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
   // owns the "get the current newest state" full-replace behavior, used
   // for the initial load and the periodic poll).
   const loadMore = useCallback(() => {
+    const requestScope = eventsScope;
     setLoadingMore(true);
     auth.authedFetch(buildCameraEventsUrl(apiBase, events.length, window_, eventsLocationFilter))
-      .then(r => r.json())
+      .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then(list => {
+        if (currentEventsScope.current !== requestScope) return;
+        if (!Array.isArray(list)) throw new Error("Invalid event response");
         setEvents(prev => [...prev, ...list]);
         setHasMore(list.length === CAMERA_EVENTS_PAGE_SIZE);
       })
-      .catch(() => setHasMore(false))
-      .finally(() => setLoadingMore(false));
-  }, [apiBase, events.length, window_, eventsLocationFilter, auth]);
+      .catch(err => { if (currentEventsScope.current === requestScope) { setEventsError(err.message); setHasMore(false); } })
+      .finally(() => { if (currentEventsScope.current === requestScope) setLoadingMore(false); });
+  }, [apiBase, events.length, window_, eventsLocationFilter, auth, eventsScope]);
 
   // Real, current camera names from Frigate's own config — NOT derived
   // from event history. That was the original approach and broke the
@@ -1064,6 +1087,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
       <div className="panel-header-bar">
         <h2>Camera Events</h2>
         <div className="toolbar-right">
+          <button className="btn-secondary" aria-pressed={showDesignPreview} onClick={() => setShowDesignPreview(v => !v)}>{showDesignPreview ? "Close design preview" : "Preview design"}</button>
           <label className="dm-toolbar-select">Show
             <select value={window_} onChange={e => setWindow(e.target.value)} aria-label="Camera events time range">
               {CAMERA_EVENTS_WINDOWS.map(w => <option key={w.value} value={w.value}>{w.label}</option>)}
@@ -1073,6 +1097,8 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
           <button className="btn-secondary" onClick={auth.signOut}>Sign out</button>
         </div>
       </div>
+
+      {showDesignPreview && <CameraEventsDesignPreview />}
 
       {cameraListError && (
         <p className="config-desc camera-live-error">Couldn't load the camera list ({cameraListError}).</p>
@@ -1086,7 +1112,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
                   className={`btn-secondary${liveCamera === cam ? " active" : ""}`}
                   onClick={() => setLiveCamera(liveCamera === cam ? null : cam)}
                 >
-                  <Radio size={14} /> {liveCamera === cam ? `Stop ${cam}` : `Watch ${cam} live`}
+                  <Radio size={14} /> {liveCamera === cam ? `Stop ${cameraDisplayName(cam)}` : `Watch ${cameraDisplayName(cam)} live`}
                 </button>
                 <CameraNotifyToggle
                   cameraName={cam} apiBase={apiBase} authedFetch={auth.authedFetch}
@@ -1135,7 +1161,17 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
       )}
 
       {loading && events.length === 0 && <p className="config-desc">Loading…</p>}
-      {!loading && events.length === 0 && <p className="config-desc">No camera activity in {cameraEventsWindowLabel(window_).toLowerCase()}.</p>}
+      {eventsError && <p role="alert" className="camera-live-error">Couldn’t refresh camera activity ({eventsError}). Previously loaded events may be stale.</p>}
+      {eventsCheckedAt && <p className="config-desc">Events last checked {eventsCheckedAt.toLocaleString()}{eventsError ? " · Refresh failed" : ""}</p>}
+      {!loading && !eventsError && events.length === 0 && <p className="config-desc">No camera activity in {cameraEventsWindowLabel(window_).toLowerCase()}.</p>}
+      <CameraEventWorkspace detail={selectedDetection ? (<>
+        <h3>Selected event / {cameraDisplayName(selectedDetection.sourceDeviceId)}</h3>
+        <p>{cameraEventLabel(selectedDetection)} · {new Date(selectedDetection.timestamp).toLocaleString()}</p>
+        <CameraEventClip key={selectedDetection.eventId} authedFetch={auth.authedFetch}
+          clipUrl={`${apiBase}/api/camera/events/${selectedDetection.payload.frigateEventId}/clip`}
+          frigateUrl={frigateUrl} cameraName={selectedDetection.sourceDeviceId} />
+      </>) : (<><h3>Selected event</h3><p>Select a recorded clip to review the activity in detail.</p></>)}>
+      <h3>Recorded clips</h3>
       <div className="camera-events-list">
         {detections.map(e => {
           const frigateEventId = e.payload?.frigateEventId;
@@ -1144,7 +1180,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
           return (
             <div key={e.eventId} className="camera-event-item">
               <div
-                className={`camera-event-row${canExpand ? " clickable" : ""}`}
+                className={`camera-event-row${canExpand ? " clickable" : ""}${isExpanded ? " selected" : ""}`}
                 onClick={() => canExpand && setExpandedEventId(isExpanded ? null : e.eventId)}
               >
                 {canExpand && (
@@ -1160,22 +1196,13 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
                 <CameraEventThumbnail apiBase={apiBase} authedFetch={auth.authedFetch} frigateEventId={e.payload?.hasSnapshot ? frigateEventId : null} timestamp={e.timestamp} />
                 <div>
                   <div className="camera-event-title">
-                    {e.sourceDeviceId} — {e.eventType.replace("DETECTION_", "").toLowerCase()}
-                    {e.payload?.label ? ` (${e.payload.label}${e.payload.score ? `, ${Math.round(e.payload.score * 100)}%` : ""})` : ""}
+                    {cameraEventLabel(e)}
                   </div>
-                  <div className="camera-event-time">{new Date(e.timestamp).toLocaleString()}</div>
+                  <div className="camera-event-time">{cameraDisplayName(e.sourceDeviceId)} · {e.eventType.replace("DETECTION_", "").toLowerCase()} · {new Date(e.timestamp).toLocaleString()}{Number.isFinite(e.payload?.score) ? ` · ${Math.round(e.payload.score * 100)}% confidence` : ""}</div>
+                  <button className="btn-ghost" disabled={!canExpand} aria-pressed={isExpanded} onClick={evt => { evt.stopPropagation(); setExpandedEventId(isExpanded ? null : e.eventId); }}>{canExpand ? (isExpanded ? "Close clip" : "Review clip") : "Clip unavailable"}</button>
                 </div>
               </div>
-              {isExpanded && (
-                <div className="camera-clip-expanded">
-                  <CameraEventClip
-                    authedFetch={auth.authedFetch}
-                    clipUrl={`${apiBase}/api/camera/events/${frigateEventId}/clip`}
-                    frigateUrl={frigateUrl}
-                    cameraName={e.sourceDeviceId}
-                  />
-                </div>
-              )}
+
             </div>
           );
         })}
@@ -1183,6 +1210,8 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
           <p className="config-desc">No detections in {cameraEventsWindowLabel(window_).toLowerCase()} — {motionEvents.length} motion-only event{motionEvents.length === 1 ? "" : "s"} below.</p>
         )}
       </div>
+
+      </CameraEventWorkspace>
 
       {motionEvents.length > 0 && (
         <div className="camera-motion-section">
