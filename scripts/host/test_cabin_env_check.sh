@@ -91,6 +91,12 @@ fresh one; printf 'POSTGRES_PASSWORD=old\nPOSTGRES_PASSWORD=s3cret-value\n' >"$W
 check "the last assignment wins, as in compose" "[ \$(run) = 0 ]"
 fresh one; echo 'OTHER=1' >"$W/owner/$I/.env"
 check "no password at all: exit 1" "[ \$(run) = 1 ]"
+fresh one; printf 'POSTGRES_PASSWORD=s3cret-value # note\n' >"$W/owner/$I/.env"
+check "syntax compose would read differently is not guessed: exit 2" "[ \$(run) = 2 ]"
+fresh one; printf 'POSTGRES_PASSWORD=s3cret${X}\n' >"$W/owner/$I/.env"
+check "an interpolated value is not guessed: exit 2" "[ \$(run) = 2 ]"
+fresh one
+check "a variable in the environment wins over .env, as in compose" "[ \$(POSTGRES_PASSWORD=wrong-one run) = 1 ]"
 fresh one; : >"$W/pg_trusts"
 check "a database that accepts any password proves nothing: exit 2" "[ \$(run) = 2 ]"
 fresh one; echo false >"$W/pg_running"
@@ -119,7 +125,37 @@ check "unhealthy new image, healthy rollback: fails and says the previous image 
 : >"$W/healthy_tags"; echo 'FATAL: password authentication failed for user "cabin"' >"$W/backend_log"
 check "rollback also unhealthy: says the backend is DOWN" "[ \$(deploy) = 1 ] && grep -q 'ROLLBACK DID NOT RECOVER' $W/out && ! grep -q 'previous image is healthy' $W/out"
 check "and names the database password failure" "grep -q '::error::The backend log shows a database password failure' $W/out"
-check "the preflight step precedes the deploy step" "\"$PY\" -c 'import sys; t=open(sys.argv[1],encoding=\"utf-8\").read(); sys.exit(0 if 0 < t.find(\"cabin-env-check\") < t.find(\"name: Build, deploy, health-check\") else 1)' '$WORKFLOW'"
+echo "backend deploy preflight step: only a verified result reaches compose up"
+cat >"$W/extract_pre.py" <<'EOF'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read().replace("\r\n", "\n")
+start = text.index("- name: Preflight -- deploy reads the live env files")
+build = text.index("- name: Build, deploy, health-check, roll back on failure")
+assert start < build, "the preflight must precede the deploy step"
+step = text[start:text.index("\n      - name:", start + 10)]
+# Actions skips later steps after a failure only while neither of these is present.
+between = text[start:text.index("\n        env:", build)]
+assert "continue-on-error" not in between and "always()" not in between and "failure()" not in between
+m = re.search(r"run: \|\n(.*?)\n        env:", step, re.S)
+assert m, "could not find the preflight script"
+body = m.group(1)
+indent = min(len(l) - len(l.lstrip()) for l in body.split("\n") if l.strip())
+sys.stdout.buffer.write(("\n".join(l[indent:] for l in body.split("\n")) + "\n").encode("utf-8"))
+EOF
+"$PY" "$W/extract_pre.py" "$WORKFLOW" >"$W/pre.sh" || { echo "FAIL: could not extract the preflight step"; exit 1; }
+mkdir -p "$W/repo/scripts/host"
+job() { # job RC -- the two steps in order, as Actions runs them: the deploy runs only if the preflight succeeded
+  printf 'exit %s\n' "$1" >"$W/repo/scripts/host/cabin-env-check"
+  rm -f "$W/argv.log" "$W/running_tag"
+  DEPLOY_PATH="$W/repo" bash -e "$W/pre.sh" >"$W/out" 2>&1 || return 1
+  DEPLOY_PATH="$W/repo" bash -e "$W/step.sh" >>"$W/out" 2>&1
+}
+ups() { cat "$W/argv.log" 2>/dev/null | grep -c ' up ' || true; } # 0 also when docker was never called
+echo newsha1 >"$W/healthy_tags"
+check "result 0: the deploy runs" "job 0 && [ \$(ups) -ge 1 ]"
+check "result 1: fails and compose up is never called" "! job 1 && [ \$(ups) -eq 0 ]"
+check "result 2, unverified: fails closed and compose up is never called" "! job 2 && [ \$(ups) -eq 0 ] && grep -q 'could not be verified' $W/out"
+check "a missing or crashing checker also stops the deploy" "! job 127 && [ \$(ups) -eq 0 ]"
 
 echo
 echo "passed $PASS, failed $FAIL"

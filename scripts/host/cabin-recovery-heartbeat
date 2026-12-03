@@ -676,13 +676,14 @@ cycle() {
       recovered) down_for=$(( now - DOWNSINCE[$c] )); notify info "Cabin: $c recovered" "$c is answering again after about $(human_dur "$down_for") down." ;;
     esac
   done
-  env_drift_cycle "$now"
   flush_outbox
   local platform_ok=1
   [ "${PRC[backend]:-1}" = 0 ] && [ "${PRC[zigbee2mqtt]:-1}" = 0 ] && platform_ok=0
   deadman_ping "$platform_ok"
   save_comp
   write_state "$SERVICE_STATUS"
+  # Last, so a slow docker cannot delay this cycle's probes, dead-man ping or state file.
+  env_drift_cycle "$now"
 }
 
 # ---- entry points -------------------------------------------------------------------------------------------------

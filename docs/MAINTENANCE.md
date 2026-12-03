@@ -172,12 +172,15 @@ now refuses to start while either `infra` file is not linked, and recreates
 | When | Check | On failure |
 |---|---|---|
 | Monthly rotation | Both `infra` env files resolve to the files it writes | Stops before the password changes |
-| Every backend deploy | `scripts/host/cabin-env-check`: the same links, and the password a deploy would read authenticates | Stops before the running container is touched. If it only cannot verify, warns and continues |
+| Every backend deploy | `scripts/host/cabin-env-check`: the same links, and the password a deploy would read authenticates | Stops before the running container is touched, also when it cannot verify (fails closed; there is no override) |
 | Backend deploy rollback | The rolled-back container is health-checked too | The run says `ROLLBACK DID NOT RECOVER` and the backend is down |
 | Daily, host heartbeat | `cabin-env-check` again | High-priority push `Cabin: deploy secrets drift`. It repairs nothing |
 
 By hand (read-only, prints no secret): `bash scripts/host/cabin-env-check`. Exit 0
-good, 1 a deploy would break, 2 the password could not be verified.
+good, 1 a deploy would break, 2 the password could not be verified. A backend
+deploy continues only on 0. On 2, find out why first: usually `cabin-postgres` is
+not running or not answering; start it, then re-run the deploy. A brand-new host
+needs `cabin-postgres` up before its first backend deploy.
 
 **Two things that are shared, not duplicated**: the production-stack
 last-known-good snapshot lives in the *common* git dir

@@ -183,11 +183,13 @@ jobs:
         # password the database refused. Fail here, before anything is touched.
         if: steps.guard.outputs.relevant == 'true'
         run: |
+          # Fails closed: only a verified good result lets the deploy continue.
           rc=0
           bash "$DEPLOY_PATH/scripts/host/cabin-env-check" || rc=$?
           case $rc in
             0) ;;
-            2) echo "::warning::The database password could not be verified before this deploy (see above). Continuing." ;;
+            2) echo "::error::The database password could not be verified (see above), so the deploy stops; the running cabin-backend was not touched. Make cabin-postgres answer, then re-run."
+               exit 1 ;;
             *) echo "::error::Env preflight failed; the running cabin-backend was not touched. See docs/MAINTENANCE.md, Two checkouts on the M920q."
                exit 1 ;;
           esac
@@ -330,6 +332,9 @@ jobs:
             docker logs cabin-backend --tail 100 || true
             if [ -n "$PREVIOUS_IMAGE" ]; then
               echo "Rolling back to $PREVIOUS_IMAGE (tag: $PREVIOUS_TAG)"
+              if [ "$PREVIOUS_TAG" = "$SHA" ]; then
+                echo "::warning::The rollback tag is the tag just rebuilt, so this may restart the same image."
+              fi
               # Redeploy through compose, not a hand-built `docker run` --
               # compose is what actually knows cabin-backend's correct
               # runtime environment/network/volumes (docker-compose.yml +
@@ -342,7 +347,8 @@ jobs:
                 echo "DEPLOY FAILED, rolled back to $PREVIOUS_IMAGE; the previous image is healthy."
               else
                 echo "::error::ROLLBACK DID NOT RECOVER: cabin-backend is DOWN on $PREVIOUS_IMAGE. Manual action is needed now. Check configuration and credentials (docs/MAINTENANCE.md, Secrets)."
-                if docker logs cabin-backend --tail 100 2>&1 | grep -q 'password authentication failed'; then
+                recent=$(docker logs cabin-backend --tail 100 2>&1 || true)
+                if grep -q 'password authentication failed' <<<"$recent"; then
                   echo "::error::The backend log shows a database password failure. Run scripts/host/cabin-env-check."
                 fi
               fi

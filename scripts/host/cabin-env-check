@@ -7,6 +7,7 @@
 #
 # Read-only. Prints no secret and no part of one; the password travels on stdin, never on a command line.
 # Exit: 0 good, 1 a deploy would break (or the link is broken), 2 the password could not be verified.
+# The backend deploy treats 2 like 1: it continues only on 0.
 set -uo pipefail
 
 DEPLOY=${CABIN_ENV_DEPLOY:-/home/nate/FaceoftheCabin-deploy}
@@ -27,10 +28,19 @@ for rel in .env production-stack/.env; do
   fi
 done
 
-# Compose takes the last assignment of a repeated key.
-line=$(grep '^POSTGRES_PASSWORD=' "$DEPLOY/$INFRA/.env" 2>/dev/null | tail -n 1)
-pw=${line#POSTGRES_PASSWORD=}; pw=${pw%$'\r'}
-case $pw in \"*\") pw=${pw#\"}; pw=${pw%\"} ;; \'*\') pw=${pw#\'}; pw=${pw%\'} ;; esac
+# The value compose would use: a variable in the caller's environment wins over .env; in .env the last assignment wins.
+if [ -n "${POSTGRES_PASSWORD+set}" ]; then
+  line=; pw=$POSTGRES_PASSWORD; odd=
+else
+  line=$(grep '^POSTGRES_PASSWORD=' "$DEPLOY/$INFRA/.env" 2>/dev/null | tail -n 1)
+  pw=${line#POSTGRES_PASSWORD=}; pw=${pw%$'\r'}; odd=
+  case $pw in
+    \"*\") pw=${pw#\"}; pw=${pw%\"}; case $pw in *'$'*|*\\*) odd=1 ;; esac ;;
+    \'*\') pw=${pw#\'}; pw=${pw%\'} ;;
+    # Compose interpolates "$" and treats " #" as a comment. Do not guess.
+    *'$'*|*[[:space:]]*|\"*|\'*) odd=1 ;;
+  esac
+fi
 
 # Over the container's network address: loopback and the local socket accept any password.
 try_password() {
@@ -42,6 +52,9 @@ try_password() {
 if [ -z "$pw" ]; then
   echo "BAD password: deploy infra/.env has no POSTGRES_PASSWORD"
   bad=1
+elif [ -n "$odd" ]; then
+  echo "UNVERIFIED password: its .env syntax cannot be read here the way compose reads it"
+  unverified=1
 elif [ "$(timeout 20 docker inspect -f '{{.State.Running}}' "$PG" 2>/dev/null)" != true ]; then
   echo "UNVERIFIED password: $PG is not running"
   unverified=1
