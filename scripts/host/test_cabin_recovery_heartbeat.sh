@@ -130,6 +130,7 @@ export HB_STATE_DIR="$W/state" HB_NTFY_URL=https://ntfy.test HB_NTFY_TOPIC=testt
 export HB_STATE_DIR_UID=$(id -u)
 export HB_BOOT_EPOCH=1000000 HB_NOW=1000300 HB_BOOT_RETRY=0 HB_BOOT_GRACE=0 HB_PROBE_TIMEOUT=5
 export HB_MISS_LIMIT=5 HB_INTERVAL=60
+export HB_ENV_DEPLOY="$W/no-deploy-checkout"
 
 run() { bash "$SCRIPT" "$@" 2>/dev/null; }
 pushes() { cat "$W/ntfy.log" 2>/dev/null | grep -c . || true; }
@@ -440,6 +441,44 @@ echo "report for the read-only monitoring user"
 reset_world; echo '{"status":"running"}' >"$W/state/state.json"
 run check --notify >/dev/null
 check "report.txt is written next to state.json, world-readable, with the checks and summary" "[ \$(stat -c %a $W/state/report.txt) = 644 ] && grep -q 'Recovery check at' $W/state/report.txt && grep -q 'Cabin restarted at' $W/state/report.txt"
+
+echo "secrets drift: a daily check that alerts and repairs nothing"
+cat >"$W/bin/env-check" <<'EOF'
+#!/usr/bin/env bash
+echo run >>"$W/envrun.log"
+case "$(cat "$W/env_rc")" in 1) echo "ok link infra/.env"; echo "BAD password: the database refuses the password a deploy would use"; exit 1 ;; 2) echo "UNVERIFIED password: cabin-postgres is not running"; exit 2 ;; *) echo "ok password"; exit 0 ;; esac
+EOF
+chmod +x "$W/bin/env-check"
+mkdir -p "$W/dep"
+drift() { HB_ENV_DEPLOY="$W/dep" HB_ENV_CHECK="$W/bin/env-check" HB_NOW=$1 run once; }
+envruns() { cat "$W/envrun.log" 2>/dev/null | grep -c . || true; }
+reset_world; rm -f "$W/envrun.log"; echo 0 >"$W/env_rc"
+drift 1000300; drift 1000360
+check "good: one check per day, no push" "[ \$(envruns) -eq 1 ] && [ \$(pushes) -eq 0 ]"
+echo 1 >"$W/env_rc"; drift 1086700
+check "broken: a high-priority push naming the reason" "grep -q '^high|Cabin: deploy secrets drift|.*database refuses' $W/ntfy.log && [ \$(pushes) -eq 1 ]"
+drift 1086760
+check "not repeated within the day" "[ \$(pushes) -eq 1 ] && [ \$(envruns) -eq 2 ]"
+drift 1173100
+check "reminded the next day while still broken" "[ \$(pushes) -eq 2 ]"
+echo 2 >"$W/env_rc"; drift 1259500
+check "unverified: no push, tried again within the hour" "[ \$(pushes) -eq 2 ]"
+echo 0 >"$W/env_rc"; drift 1263100
+check "good again is said once, even after an unverified pass" "grep -q 'deploy secrets good again' $W/ntfy.log && [ \$(pushes) -eq 3 ]"
+reset_world; rm -f "$W/envrun.log"; echo 2 >"$W/env_rc"
+for i in $(seq 0 25); do drift $(( 1000300 + i * 3600 )); done
+check "unverifiable for a day: exactly one warning" "[ \$(grep -c 'not verifiable' $W/ntfy.log) -eq 1 ] && [ \$(pushes) -eq 1 ]"
+reset_world; rm -f "$W/envrun.log"; echo 1 >"$W/env_rc"; echo '$(touch '"$W"'/victim) bad x' >"$W/state/env-drift"
+drift 1000300
+check "a planted state file is not evaluated" "[ ! -e $W/victim ] && [ \$(pushes) -eq 1 ]"
+reset_world; rm -f "$W/envrun.log"; run once
+check "no deploy checkout: nothing is checked" "[ \$(envruns) -eq 0 ]"
+reset_world; echo '{"status":"running"}' >"$W/state/state.json"; echo 1 >"$W/env_rc"
+HB_ENV_DEPLOY="$W/dep" HB_ENV_CHECK="$W/bin/env-check" run check >"$W/report.out"
+check "the manual check lists it as a warning" "grep -qi 'secrets-drift' $W/report.out"
+reset_world; echo '{"status":"running"}' >"$W/state/state.json"
+HB_ENV_DEPLOY="$W/dep" HB_ENV_CHECK="$W/bin/missing" run check >"$W/report.out"
+check "a missing checker is reported, not silently passed" "grep -q 'cabin-env-check is not installed' $W/report.out"
 
 echo
 echo "passed $PASS, failed $FAIL"
