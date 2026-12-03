@@ -34,8 +34,14 @@ sys.stdout.buffer.write((out + "\n").encode("utf-8"))
 EXTRACT
 "$PYBIN" "$T/extract.py" "$PLAYBOOK" > "$T/step.sh" || { echo "FAIL: could not extract the step"; exit 1; }
 
-# Linux CI makes real symlinks. Git Bash may copy instead, so fall back to a hard link.
-link() { ln -s "$1" "$2" 2>/dev/null && [ -L "$2" ] && return 0; rm -f "$2"; ln "$1" "$2"; }
+# The fixtures need real symlinks. Git Bash copies by default; ask for native ones,
+# and skip the symlink cases (never substitute hard links) where there are none.
+export MSYS=winsymlinks:nativestrict
+SYMLINKS=no
+: > "$T/probe"; if ln -s "$T/probe" "$T/probe.link" 2>/dev/null && [ -L "$T/probe.link" ]; then SYMLINKS=yes; fi
+if [ "$SYMLINKS" = no ] && [ "${CI:-}" = true ]; then echo "FAIL: CI must support symlinks"; exit 1; fi
+link() { if [ "$SYMLINKS" = yes ]; then ln -s "$1" "$2"; else cp "$1" "$2"; fi; }
+needs_links() { [ "$SYMLINKS" = yes ] && return 0; echo "  SKIP  no symlinks on this platform (runs in Linux CI)"; return 1; }
 
 fresh() {
     rm -rf "$T/w" "$T/d"
@@ -46,8 +52,25 @@ fresh() {
 run() { WRITTEN="$T/w" DEPLOYED="${1:-$T/d}" bash "$T/step.sh" > "$T/out.txt" 2>&1; echo $?; }
 
 echo "== linked env files pass"
+if needs_links; then
+    fresh
+    check "the preflight succeeds" "0" "$(run)"
+fi
+
+echo "== a link survives an atomic replacement of the written file"
+if needs_links; then
+    fresh
+    echo "K=new" > "$T/w/.env.tmp"; mv -f "$T/w/.env.tmp" "$T/w/.env"
+    check "the deploy path reads the new contents" "K=new" "$(cat "$T/d/.env")"
+    check "the preflight still succeeds" "0" "$(run)"
+fi
+
+echo "== a hard link is refused: it stops sharing contents after an atomic replacement"
 fresh
-check "the preflight succeeds" "0" "$(run)"
+rm "$T/d/.env"; ln "$T/w/.env" "$T/d/.env"
+check "the preflight fails" "1" "$(run)"
+echo "K=new" > "$T/w/.env.tmp"; mv -f "$T/w/.env.tmp" "$T/w/.env"
+check "the hard-linked path kept the old contents" "K=1" "$(cat "$T/d/.env")"
 
 echo "== one checkout for both passes"
 fresh
@@ -57,7 +80,7 @@ echo "== a deploy copy in place of the link is refused, even with identical cont
 fresh
 rm "$T/d/.env"; cp "$T/w/.env" "$T/d/.env"
 check "the preflight fails" "1" "$(run)"
-if grep -qF "$T/d/.env is not the same file" "$T/out.txt"; then ok "it names the file"; else bad "it names the file"; fi
+if grep -qF "$T/d/.env does not resolve to" "$T/out.txt"; then ok "it names the file"; else bad "it names the file"; fi
 if grep -qF "K=1" "$T/out.txt"; then bad "it prints no file contents"; else ok "it prints no file contents"; fi
 
 echo "== the production-stack file is checked too"
@@ -68,6 +91,11 @@ check "the preflight fails" "1" "$(run)"
 echo "== a missing deploy file is refused"
 fresh
 rm "$T/d/.env"
+check "the preflight fails" "1" "$(run)"
+
+echo "== a file missing from both checkouts is refused"
+fresh
+rm -f "$T/d/.env" "$T/w/.env"
 check "the preflight fails" "1" "$(run)"
 
 echo "== the preflight runs before the live password changes"

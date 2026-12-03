@@ -208,7 +208,7 @@ get past SSH half-rotated the live password and took `cabin-backend`'s DB
 connection down — see `docs/MAINTENANCE.md`'s Secrets section for the
 incident). It also refuses to start, changing nothing, unless the deploy
 checkout's (`deploy_repo_path`) `infra/.env` and `infra/production-stack/.env`
-are the same files it writes, and it recreates dependents from that checkout
+resolve to the files it writes (symbolic links; a copy or hard link is refused), and it recreates dependents from that checkout
 (added after the 2026-12-04 outage; see `docs/MAINTENANCE.md`, "Two checkouts on
 the M920q"). `playbooks/rotate-secrets.yml` now:
 

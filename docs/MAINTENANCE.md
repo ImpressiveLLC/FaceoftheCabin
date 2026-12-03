@@ -154,11 +154,13 @@ next backend deploy recreated the backend with the old password. Check the links
 ```bash
 for f in cabin-orchestration-platform/.env cabin-orchestration-platform/infra/.env \
          cabin-orchestration-platform/infra/production-stack/.env; do
-  [ "/home/nate/FaceoftheCabin/$f" -ef "/home/nate/FaceoftheCabin-deploy/$f" ] && echo "ok   $f" || echo "COPY $f"
+  a="/home/nate/FaceoftheCabin/$f"; b="/home/nate/FaceoftheCabin-deploy/$f"
+  [ -f "$a" ] && [ -f "$b" ] && [ "$(readlink -f "$a")" = "$(readlink -f "$b")" ] && echo "ok   $f" || echo "BAD  $f"
 done
 ```
 
-For a `COPY`: compare the two files by hash or `cmp -s`, never by printing them.
+A hard link also reads `BAD`: it shares contents only until the file is next
+replaced. For a `BAD` file that exists in both places: compare the two files by hash or `cmp -s`, never by printing them.
 If they differ, find which holds the working values and put those in the file
 under `/home/nate/FaceoftheCabin`. Then replace the deploy copy with a link
 (`ln -s <source> <copy>.new && mv -T <copy>.new <copy>`). The rotation playbook
