@@ -143,6 +143,28 @@ files rather than holding copies, so a rotation never leaves the deploy
 path with a stale secret. A fresh worktree has none of them, and deploying
 from it without them starts services with blank variables.
 
+**Never edit a `.env` through the deploy path, and never replace a link there.**
+`sed -i`, and many editors, write a new file in place of a symlink. On 2026-12-04
+`cabin-backend` crash-looped with `password authentication failed for user
+"cabin"`: the deploy checkout's `infra/.env` had become a separate copy, the
+2026-12-02 rotation updated only the other file and reported success, and the
+next backend deploy recreated the backend with the old password. Check the links
+(prints no values):
+
+```bash
+for f in cabin-orchestration-platform/.env cabin-orchestration-platform/infra/.env \
+         cabin-orchestration-platform/infra/production-stack/.env; do
+  [ "/home/nate/FaceoftheCabin/$f" -ef "/home/nate/FaceoftheCabin-deploy/$f" ] && echo "ok   $f" || echo "COPY $f"
+done
+```
+
+For a `COPY`: compare the two files by hash or `cmp -s`, never by printing them.
+If they differ, find which holds the working values and put those in the file
+under `/home/nate/FaceoftheCabin`. Then replace the deploy copy with a link
+(`ln -s <source> <copy>.new && mv -T <copy>.new <copy>`). The rotation playbook
+now refuses to start while either `infra` file is not linked, and recreates
+`cabin-backend` and `cabin-grafana` from the deploy checkout.
+
 **Two things that are shared, not duplicated**: the production-stack
 last-known-good snapshot lives in the *common* git dir
 (`git rev-parse --git-common-dir`, i.e. `/home/nate/FaceoftheCabin/.git`),

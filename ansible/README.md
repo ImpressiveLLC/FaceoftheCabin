@@ -206,7 +206,11 @@ Grafana/HA-side change, then re-run the `site.yml --tags secrets` step above.
 **Rotation is fail-safe as of 2026-10-01** (after the first scheduled run to
 get past SSH half-rotated the live password and took `cabin-backend`'s DB
 connection down — see `docs/MAINTENANCE.md`'s Secrets section for the
-incident). `playbooks/rotate-secrets.yml` now:
+incident). It also refuses to start, changing nothing, unless the deploy
+checkout's (`deploy_repo_path`) `infra/.env` and `infra/production-stack/.env`
+are the same files it writes, and it recreates dependents from that checkout
+(added after the 2026-12-04 outage; see `docs/MAINTENANCE.md`, "Two checkouts on
+the M920q"). `playbooks/rotate-secrets.yml` now:
 
 1. **Preflights before touching anything live**: asserts
    `vault_postgres_password`, `vault_ha_token`, `vault_blink_username` and
