@@ -91,6 +91,9 @@ now_epoch() { echo "${HB_NOW:-$(date +%s)}"; }
 iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) recovery-heartbeat: $*" >&2; }
 to() { timeout "$HB_PROBE_TIMEOUT" "$@"; }
+# Use instead of `| grep -q`. grep -q stops at the first match; the unit ignores SIGPIPE, so a producer still
+# writing gets a write error and pipefail turns a match into a failure. This reads everything first.
+contains() { local text; text=$(cat); grep -q "$@" <<<"$text"; } # contains [-E] PATTERN
 
 jstr() { # JSON-escape one line of text
   local s=$1
@@ -269,7 +272,7 @@ probe_component() {
       PROBE_DETAIL="could not resolve any of: $HB_DNS_NAMES"; return 1 ;;
     tailscale)
       h=$(ts_json) || { PROBE_DETAIL="tailscale status failed (tailscaled not running)"; return 1; }
-      printf '%s' "$h" | grep -q '"BackendState": *"Running"' || { PROBE_DETAIL="tailscale is not Running"; return 1; }
+      printf '%s' "$h" | contains '"BackendState": *"Running"' || { PROBE_DETAIL="tailscale is not Running"; return 1; }
       n=$(printf '%s' "$h" | grep -o '"Online": *true' | wc -l)
       [ "${n:-0}" -ge 2 ] || { PROBE_DETAIL="tailscale is up but no peer is online"; return 1; }
       for t in $HB_TAILSCALE_PEERS; do
@@ -285,17 +288,17 @@ probe_component() {
       found=""
       for t in $HB_SSH_UNITS; do [ "$(unit_active "$t")" = active ] && found=$t; done
       [ -n "$found" ] || { PROBE_DETAIL="no OpenSSH service active ($HB_SSH_UNITS)"; return 1; }
-      to ss -ltn 2>/dev/null | grep -Eq '[:.]22([[:space:]]|$)' || { PROBE_DETAIL="$found active but nothing listens on port 22"; return 1; }
+      to ss -ltn 2>/dev/null | contains -E '[:.]22([[:space:]]|$)' || { PROBE_DETAIL="$found active but nothing listens on port 22"; return 1; }
       PROBE_DETAIL="$found active, listening on 22" ;;
     tailscale-ssh)
       # Proves Tailscale SSH is switched on and the daemon is up. That a remote machine can really get in is only provable
       # from another vantage point (W-56 S3), not from the host itself.
       h=$(to tailscale debug prefs 2>/dev/null) || { PROBE_DETAIL="tailscale prefs unreadable"; return 1; }
-      printf '%s' "$h" | grep -q '"RunSSH": *true' || { PROBE_DETAIL="Tailscale SSH is not enabled on this host"; return 1; }
+      printf '%s' "$h" | contains '"RunSSH": *true' || { PROBE_DETAIL="Tailscale SSH is not enabled on this host"; return 1; }
       PROBE_DETAIL="Tailscale SSH enabled" ;;
     backend)
       container_ok cabin-backend || return 1
-      curl -fsS -m 5 "$HB_BACKEND_URL/actuator/health" 2>/dev/null | grep -q '"status":"UP"' \
+      curl -fsS -m 5 "$HB_BACKEND_URL/actuator/health" 2>/dev/null | contains '"status":"UP"' \
         || { PROBE_DETAIL="actuator health is not UP"; return 1; } ;;
     postgres)
       container_ok cabin-postgres || return 1
@@ -303,10 +306,10 @@ probe_component() {
     kafka) container_ok cabin-kafka || return 1 ;;
     mosquitto)
       container_ok mosquitto || return 1
-      mqtt_sub '$SYS/broker/uptime' | grep -q . || { PROBE_DETAIL="broker gave no uptime message"; return 1; } ;;
+      mqtt_sub '$SYS/broker/uptime' | contains . || { PROBE_DETAIL="broker gave no uptime message"; return 1; } ;;
     zigbee2mqtt)
       container_ok zigbee2mqtt || return 1
-      mqtt_sub zigbee2mqtt/bridge/state | grep -q online || { PROBE_DETAIL="bridge state is not online"; return 1; } ;;
+      mqtt_sub zigbee2mqtt/bridge/state | contains online || { PROBE_DETAIL="bridge state is not online"; return 1; } ;;
     frigate)
       container_ok frigate || return 1
       http_reachable http://127.0.0.1:5000/api/version || return 1 ;;
@@ -762,7 +765,7 @@ cmd_check() { # check [--notify] : the whole checklist now, printed
 cmd_stopped() {
   prep_state_dir || exit 0
   load_comp
-  if systemctl list-jobs 2>/dev/null | grep -Eq '(shutdown|reboot|poweroff|halt|kexec)\.target'; then
+  if systemctl list-jobs 2>/dev/null | contains -E '(shutdown|reboot|poweroff|halt|kexec)\.target'; then
     printf '' | write_atomic "$HB_STATE_DIR/clean-shutdown"
     write_state host-shutdown
     return 0
@@ -770,7 +773,7 @@ cmd_stopped() {
   # `systemctl restart` (an upgrade, a config change) also ends this service with SERVICE_RESULT=success, but a restart job
   # for this unit is queued; that is not a stop and must not page or tell the dead-man the heartbeat ended. A crash
   # during a queued restart (SERVICE_RESULT not success) still falls through to the crash warning below.
-  if [ "${SERVICE_RESULT:-success}" = success ] && systemctl list-jobs 2>/dev/null | grep -Eq "${HB_UNIT//./\\.}[[:space:]]+(restart|try-restart|reload-or-restart|try-reload-or-restart)"; then
+  if [ "${SERVICE_RESULT:-success}" = success ] && systemctl list-jobs 2>/dev/null | contains -E "${HB_UNIT//./\\.}[[:space:]]+(restart|try-restart|reload-or-restart|try-reload-or-restart)"; then
     write_state restarting
     return 0
   fi

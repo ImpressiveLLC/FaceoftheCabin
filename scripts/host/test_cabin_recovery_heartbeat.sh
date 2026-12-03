@@ -133,6 +133,7 @@ export HB_MISS_LIMIT=5 HB_INTERVAL=60
 export HB_ENV_DEPLOY="$W/no-deploy-checkout"
 
 run() { bash "$SCRIPT" "$@" 2>/dev/null; }
+contains() { local text; text=$(cat); grep -q "$@" <<<"$text"; }
 pushes() { cat "$W/ntfy.log" 2>/dev/null | grep -c . || true; }
 
 echo "heartbeat state machine"
@@ -396,6 +397,17 @@ reset_world; echo inactive >"$W/units/ssh"; check "sshd not active" "probe sshd 
 echo active >"$W/units/ssh"; echo 'LISTEN 0 128 0.0.0.0:80' >"$W/ss_out"; check "sshd active but not listening" "probe sshd | grep -q 'rc=1 ssh active but nothing listens on port 22'"
 echo active >"$W/units/sshd"; echo inactive >"$W/units/ssh"; echo 'LISTEN 0 128 0.0.0.0:22' >"$W/ss_out"; check "either OpenSSH unit name counts" "probe sshd | grep -q '^rc=0'"
 echo '{"RunSSH": false}' >"$W/ts_prefs"; check "tailscale ssh switched off" "probe tailscale-ssh | grep -q 'rc=1 Tailscale SSH is not enabled'"
+
+echo "an early match in long output is still a match (the unit ignores SIGPIPE)"
+long() { local i; for i in $(seq 1 4000); do echo "  \"filler$i\": \"................................................\","; done; }
+reset_world
+{ printf '{\n "BackendState": "Running",\n "Self": {\n  "Online": true\n },\n "Peer": {\n  "a": { "Online": true },\n'; long; echo '}}'; } >"$W/ts_status"
+check "long tailscale status, Running near the top" "( trap '' PIPE; probe tailscale ) | contains '^rc=0'"
+{ echo '{"RunSSH": true,'; long; echo '}'; } >"$W/ts_prefs"
+check "long tailscale prefs" "( trap '' PIPE; probe tailscale-ssh ) | contains '^rc=0'"
+{ echo 'LISTEN 0 128 0.0.0.0:22 0.0.0.0:*'; long; } >"$W/ss_out"
+check "long socket list" "( trap '' PIPE; probe sshd ) | contains '^rc=0'"
+check "no probe pipes into an early-exit grep" "! grep -v '^contains()' '$SCRIPT' | grep -v '^#' | contains -E '\|[[:space:]]*grep -[A-Za-z]*q'"
 
 echo "a parent outage silences its children"
 reset_world
