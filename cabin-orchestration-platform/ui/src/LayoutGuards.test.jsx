@@ -28,6 +28,20 @@ describe("links styled as buttons are real boxes", () => {
   });
 });
 
+// jsdom has no layout: this pins the CSS measured on 2026-12-04, where unbroken device names
+// ran under the Signal tile icon and past 172px phone tiles.
+describe("monitoring tile titles stay inside the tile", () => {
+  it("lets an unbroken device name wrap", () => {
+    const body = bodyOf(".kpi-label");
+    expect(body).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(body).toMatch(/min-width:\s*0/);
+  });
+
+  it("keeps room beside the title for the Signal corner icon", () => {
+    expect(bodyOf('[data-theme="signal"] .kpi-label')).toMatch(/padding-right:\s*22px/);
+  });
+});
+
 describe("config cards contain long values", () => {
   // A grid item won't shrink below its content, so one long unbroken value
   // (a commit hash, a firmware string) pushed Platform Info past its card.
