@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# cabin-env-check -- would a deploy from the deploy checkout start the backend with working secrets? (2026-12-04 outage)
+#
+#   1. infra/.env and infra/production-stack/.env in the deploy checkout must RESOLVE to the owner checkout's files,
+#      the ones Ansible and the monthly rotation write. A copy or a hard link stops following them.
+#   2. The POSTGRES_PASSWORD a deploy would read must authenticate against the running cabin-postgres.
+#
+# Read-only. Prints no secret and no part of one; the password travels on stdin, never on a command line.
+# Exit: 0 good, 1 a deploy would break (or the link is broken), 2 the password could not be verified.
+# The backend deploy treats 2 like 1: it continues only on 0.
+set -uo pipefail
+
+DEPLOY=${CABIN_ENV_DEPLOY:-/home/nate/FaceoftheCabin-deploy}
+OWNER=${CABIN_ENV_OWNER:-/home/nate/FaceoftheCabin}
+PG=${CABIN_ENV_PG_CONTAINER:-cabin-postgres}
+PG_USER=${CABIN_ENV_PG_USER:-cabin}
+PG_DB=${CABIN_ENV_PG_DB:-cabin}
+INFRA=cabin-orchestration-platform/infra
+bad=0; unverified=0
+
+for rel in .env production-stack/.env; do
+  w="$OWNER/$INFRA/$rel"; d="$DEPLOY/$INFRA/$rel"
+  if [ -f "$w" ] && [ -f "$d" ] && [ "$(readlink -f -- "$w")" = "$(readlink -f -- "$d")" ]; then
+    echo "ok link infra/$rel"
+  else
+    echo "BAD link: deploy infra/$rel does not resolve to the owner checkout's file"
+    bad=1
+  fi
+done
+
+# The value compose would use: a variable in the caller's environment wins over .env; in .env the last assignment wins.
+if [ -n "${POSTGRES_PASSWORD+set}" ]; then
+  line=; pw=$POSTGRES_PASSWORD; odd=
+else
+  line=$(grep '^POSTGRES_PASSWORD=' "$DEPLOY/$INFRA/.env" 2>/dev/null | tail -n 1)
+  pw=${line#POSTGRES_PASSWORD=}; pw=${pw%$'\r'}; odd=
+  case $pw in
+    \"*\") pw=${pw#\"}; pw=${pw%\"}; case $pw in *'$'*|*\\*) odd=1 ;; esac ;;
+    \'*\') pw=${pw#\'}; pw=${pw%\'} ;;
+    # Compose interpolates "$" and treats " #" as a comment. Do not guess.
+    *'$'*|*[[:space:]]*|\"*|\'*) odd=1 ;;
+  esac
+fi
+
+# Over the container's network address: loopback and the local socket accept any password.
+try_password() {
+  printf '%s\n' "$1" | timeout 20 docker exec -i "$PG" sh -c \
+    'IFS= read -r p; PGPASSWORD="$p" psql -w -h "$(hostname -i | cut -d" " -f1)" -U "$0" -d "$1" -Atc "select 1" 2>&1' \
+    "$PG_USER" "$PG_DB" 2>&1
+}
+
+if [ -z "$pw" ]; then
+  echo "BAD password: deploy infra/.env has no POSTGRES_PASSWORD"
+  bad=1
+elif [ -n "$odd" ]; then
+  echo "UNVERIFIED password: its .env syntax cannot be read here the way compose reads it"
+  unverified=1
+elif [ "$(timeout 20 docker inspect -f '{{.State.Running}}' "$PG" 2>/dev/null)" != true ]; then
+  echo "UNVERIFIED password: $PG is not running"
+  unverified=1
+else
+  # Control first: unless a wrong password is refused, a success would prove nothing.
+  control=$(try_password "not-the-password-$RANDOM$RANDOM")
+  case $control in
+    *"password authentication failed"*)
+      if out=$(try_password "$pw"); then echo "ok password"
+      else
+        case $out in
+          *"password authentication failed"*) echo "BAD password: the database refuses the password a deploy would use"; bad=1 ;;
+          *) echo "UNVERIFIED password: the database check did not complete"; unverified=1 ;;
+        esac
+      fi ;;
+    *) echo "UNVERIFIED password: a wrong password was not refused, so the check proves nothing"; unverified=1 ;;
+  esac
+fi
+unset pw line
+
+[ "$bad" -ne 0 ] && exit 1
+[ "$unverified" -ne 0 ] && exit 2
+exit 0

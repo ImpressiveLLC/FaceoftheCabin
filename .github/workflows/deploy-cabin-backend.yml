@@ -177,6 +177,27 @@ jobs:
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
+      - name: Preflight -- deploy reads the live env files and a password the database accepts
+        # 2026-12-04: the deploy checkout's infra/.env had become a stale copy.
+        # The new container, and then the rolled-back one, both started with a
+        # password the database refused. Fail here, before anything is touched.
+        if: steps.guard.outputs.relevant == 'true'
+        run: |
+          # Fails closed: only a verified good result lets the deploy continue.
+          rc=0
+          bash "$DEPLOY_PATH/scripts/host/cabin-env-check" || rc=$?
+          case $rc in
+            0) ;;
+            2) echo "::error::The database password could not be verified (see above), so the deploy stops; the running cabin-backend was not touched. Make cabin-postgres answer, then re-run."
+               exit 1 ;;
+            *) echo "::error::Env preflight failed; the running cabin-backend was not touched. See docs/MAINTENANCE.md, Two checkouts on the M920q."
+               exit 1 ;;
+          esac
+        env:
+          DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
+          CABIN_ENV_DEPLOY: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
+          CABIN_ENV_OWNER: ${{ vars.CABIN_ENV_OWNER_PATH || '/home/nate/FaceoftheCabin' }}
+
       - name: Run tests (mvn test) -- deploy stops here on failure
         if: steps.guard.outputs.relevant == 'true'
         run: |
@@ -291,17 +312,18 @@ jobs:
           # new step needed here; a blank HA_TOKEN degrading Kidde/Liebherr
           # discovery for days with no loud error (2026-08-21, 2026-09-05)
           # now fails this exact check on the very next deploy instead.
-          echo "Waiting for cabin-backend to become healthy..."
-          HEALTHY=false
-          for i in $(seq 1 30); do
-            if curl -sf http://localhost:8090/actuator/health | grep -q '"status":"UP"'; then
-              HEALTHY=true
-              break
-            fi
-            sleep 2
-          done
+          wait_healthy() {
+            for i in $(seq 1 30); do
+              if curl -sf -m 5 http://localhost:8090/actuator/health | grep -q '"status":"UP"'; then
+                return 0
+              fi
+              sleep 2
+            done
+            return 1
+          }
 
-          if [ "$HEALTHY" = true ]; then
+          echo "Waiting for cabin-backend to become healthy..."
+          if wait_healthy; then
             echo "cabin-backend:$SHA is healthy. Promoting to :latest."
             docker tag "cabin-backend:$SHA" "cabin-backend:latest"
             echo "DEPLOY SUCCEEDED: cabin-backend:$SHA"
@@ -310,13 +332,26 @@ jobs:
             docker logs cabin-backend --tail 100 || true
             if [ -n "$PREVIOUS_IMAGE" ]; then
               echo "Rolling back to $PREVIOUS_IMAGE (tag: $PREVIOUS_TAG)"
+              if [ "$PREVIOUS_TAG" = "$SHA" ]; then
+                echo "::warning::The rollback tag is the tag just rebuilt, so this may restart the same image."
+              fi
               # Redeploy through compose, not a hand-built `docker run` --
               # compose is what actually knows cabin-backend's correct
               # runtime environment/network/volumes (docker-compose.yml +
               # docker-compose.m920q.yml), which live in the compose files,
               # not in image metadata. Only the tag changes.
-              IMAGE_TAG="$PREVIOUS_TAG" $COMPOSE up -d cabin-backend
-              echo "DEPLOY FAILED, rolled back to previous image: $PREVIOUS_IMAGE"
+              IMAGE_TAG="$PREVIOUS_TAG" $COMPOSE up -d cabin-backend || echo "::error::The rollback's compose up failed."
+              # A rollback swaps only the image. Configuration and credentials
+              # are the same, so it has to be health-checked too.
+              if wait_healthy; then
+                echo "DEPLOY FAILED, rolled back to $PREVIOUS_IMAGE; the previous image is healthy."
+              else
+                echo "::error::ROLLBACK DID NOT RECOVER: cabin-backend is DOWN on $PREVIOUS_IMAGE. Manual action is needed now. Check configuration and credentials (docs/MAINTENANCE.md, Secrets)."
+                recent=$(docker logs cabin-backend --tail 100 2>&1 || true)
+                if grep -q 'password authentication failed' <<<"$recent"; then
+                  echo "::error::The backend log shows a database password failure. Run scripts/host/cabin-env-check."
+                fi
+              fi
             else
               echo "::error::No previous image to roll back to (first-ever deploy) -- cabin-backend is now stopped, needs manual intervention."
             fi

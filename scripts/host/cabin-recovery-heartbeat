@@ -61,6 +61,12 @@ HB_INGEST_WARN=${HB_INGEST_WARN:-900}           # newest cabin_event older than 
 HB_INGEST_CRIT=${HB_INGEST_CRIT:-3600}          # ... CRITICAL
 HB_PG_USER=${HB_PG_USER:-cabin}
 HB_PG_DB=${HB_PG_DB:-cabin}
+# Secrets drift (2026-12-04 outage): would the next backend deploy start with working secrets? Alert only, repairs nothing.
+HB_ENV_CHECK=${HB_ENV_CHECK:-/usr/local/bin/cabin-env-check}  # installed beside this script; never run from a checkout
+HB_ENV_DEPLOY=${HB_ENV_DEPLOY:-/home/nate/FaceoftheCabin-deploy}  # no such folder = nothing to check
+HB_ENV_OWNER=${HB_ENV_OWNER:-/home/nate/FaceoftheCabin}
+HB_ENV_EVERY=${HB_ENV_EVERY:-86400}             # seconds between checks and between reminders; 0 turns it off
+HB_ENV_RETRY=${HB_ENV_RETRY:-3600}              # when it could not be verified, try again after this long
 
 # Heartbeat components: probe name == label. Container names are the compose container_name values.
 # Connectivity first and in dependency order (gateway, internet, dns, ...): a failing parent silences its children's pages.
@@ -514,6 +520,46 @@ check_host_units() {
   else bres ntp warn "clock not synchronized yet"; fi
 }
 
+env_applies() { [ "$HB_ENV_EVERY" -gt 0 ] && [ -d "$HB_ENV_DEPLOY" ]; }
+
+env_run() { # sets ENV_RC (0 good, 1 broken, 2 unverified) and ENV_DETAIL
+  local out
+  if [ ! -x "$HB_ENV_CHECK" ]; then ENV_RC=2; ENV_DETAIL="cabin-env-check is not installed"; return; fi
+  out=$(CABIN_ENV_DEPLOY=$HB_ENV_DEPLOY CABIN_ENV_OWNER=$HB_ENV_OWNER CABIN_ENV_PG_USER=$HB_PG_USER CABIN_ENV_PG_DB=$HB_PG_DB \
+    timeout 90 "$HB_ENV_CHECK" 2>/dev/null); ENV_RC=$?
+  ENV_DETAIL=$(printf '%s\n' "$out" | grep -E '^(BAD|UNVERIFIED) ' | paste -sd ';' -)
+  case $ENV_RC in 0) ENV_DETAIL="deploy secrets resolve and authenticate" ;; 1|2) ;; *) ENV_RC=2 ;; esac
+  [ -n "$ENV_DETAIL" ] || ENV_DETAIL="the check did not complete"
+}
+
+check_env() {
+  env_applies || return 0
+  env_run
+  if [ "$ENV_RC" -eq 0 ]; then bres secrets-drift ok "$ENV_DETAIL"; else bres secrets-drift warn "$ENV_DETAIL"; fi
+}
+
+# Once per HB_ENV_EVERY: warn while broken, say once when it is good again, and warn once if it stays unverifiable.
+env_drift_cycle() { # env_drift_cycle NOW
+  env_applies || return 0
+  local f="$HB_STATE_DIR/env-drift" due=0 state=ok unv=0
+  [ -f "$f" ] && [ ! -L "$f" ] && read -r due state unv <"$f"
+  [[ "$due" =~ ^[0-9]{1,12}$ ]] || due=0
+  [[ "$unv" =~ ^[0-9]{1,6}$ ]] || unv=0
+  [ "$state" = bad ] || state=ok
+  [ "$1" -ge "$due" ] || return 0
+  env_run
+  case $ENV_RC in
+    0) [ "$state" = bad ] && notify info "Cabin: deploy secrets good again" "$ENV_DETAIL."
+       state=ok; unv=0; due=$(( $1 + HB_ENV_EVERY )) ;;
+    1) notify warn "Cabin: deploy secrets drift" "The next backend deploy would not start cleanly. $ENV_DETAIL. See MAINTENANCE, Two checkouts on the M920q."
+       state=bad; unv=0; due=$(( $1 + HB_ENV_EVERY )) ;;
+    *) unv=$(( unv + 1 )); log "secrets drift check unverified ($unv): $ENV_DETAIL"
+       [ "$unv" -eq 24 ] && notify warn "Cabin: deploy secrets not verifiable" "The drift check has not completed $unv times in a row. $ENV_DETAIL."
+       due=$(( $1 + HB_ENV_RETRY )) ;;
+  esac
+  printf '%s %s %s\n' "$due" "$state" "$unv" | write_atomic "$f"
+}
+
 run_all_checks() { # run_all_checks BOOT_EPOCH
   BOOT_NAMES=(); BOOT_LEVELS=(); BOOT_DETAILS=()
   check_components
@@ -523,6 +569,7 @@ run_all_checks() { # run_all_checks BOOT_EPOCH
   check_frigate_cameras
   check_disks
   check_host_units
+  check_env
 }
 
 # summarize: sets SUMMARY_LEVEL (info|warn|critical), SUMMARY_TEXT and PROBLEMS_JSON
@@ -635,6 +682,8 @@ cycle() {
   deadman_ping "$platform_ok"
   save_comp
   write_state "$SERVICE_STATUS"
+  # Last, so a slow docker cannot delay this cycle's probes, dead-man ping or state file.
+  env_drift_cycle "$now"
 }
 
 # ---- entry points -------------------------------------------------------------------------------------------------

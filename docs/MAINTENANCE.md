@@ -167,6 +167,21 @@ under `/home/nate/FaceoftheCabin`. Then replace the deploy copy with a link
 now refuses to start while either `infra` file is not linked, and recreates
 `cabin-backend` and `cabin-grafana` from the deploy checkout.
 
+**What checks this, and what each does** (added after the same outage):
+
+| When | Check | On failure |
+|---|---|---|
+| Monthly rotation | Both `infra` env files resolve to the files it writes | Stops before the password changes |
+| Every backend deploy | `scripts/host/cabin-env-check`: the same links, and the password a deploy would read authenticates | Stops before the running container is touched, also when it cannot verify (fails closed; there is no override) |
+| Backend deploy rollback | The rolled-back container is health-checked too | The run says `ROLLBACK DID NOT RECOVER` and the backend is down |
+| Daily, host heartbeat | `cabin-env-check` again | High-priority push `Cabin: deploy secrets drift`. It repairs nothing |
+
+By hand (read-only, prints no secret): `bash scripts/host/cabin-env-check`. Exit 0
+good, 1 a deploy would break, 2 the password could not be verified. A backend
+deploy continues only on 0. On 2, find out why first: usually `cabin-postgres` is
+not running or not answering; start it, then re-run the deploy. A brand-new host
+needs `cabin-postgres` up before its first backend deploy.
+
 **Two things that are shared, not duplicated**: the production-stack
 last-known-good snapshot lives in the *common* git dir
 (`git rev-parse --git-common-dir`, i.e. `/home/nate/FaceoftheCabin/.git`),
@@ -3098,6 +3113,7 @@ It prints one line per check (`OK`/`WARN`/`CRIT`) and the same one-line summary 
 | timer-backup-home, -configs, -services, -data | Timer active | WARN |
 | cabin-storage-trim-agent.service, blinkbridge-watchdog.timer | Active | WARN |
 | ntp | Clock synchronized | WARN |
+| secrets-drift (also once a day) | `cabin-env-check` passes: deploy env files resolve and the password authenticates | WARN |
 
 **Reading the pushes.** `Cabin restarted: all clear` (default priority): nothing to do. `Cabin restarted: needs a look` (high): warnings only, named. `Cabin restarted: PROBLEMS` (urgent): at least one component is down, named; the heartbeat then tracks it and sends `Cabin: <name> recovered` when it is back. `Cabin: <name> is down` / `STILL down`: a component missed its heartbeats. `Cabin: heartbeat STOPPED on purpose`: someone stopped the service; start it with `sudo systemctl start cabin-recovery-heartbeat`.
 
@@ -3108,6 +3124,7 @@ It prints one line per check (`OK`/`WARN`/`CRIT`) and the same one-line summary 
 ```bash
 git -C ~/repos/FaceoftheCabin pull --ff-only origin main && cd ~/repos/FaceoftheCabin
 sudo install -m 0755 scripts/host/cabin-recovery-heartbeat /usr/local/bin/cabin-recovery-heartbeat
+sudo install -m 0755 scripts/host/cabin-env-check /usr/local/bin/cabin-env-check
 sudo install -m 0644 scripts/host/cabin-recovery-heartbeat.service /etc/systemd/system/cabin-recovery-heartbeat.service
 sudo touch /etc/cabin-recovery-heartbeat.env && sudo chmod 600 /etc/cabin-recovery-heartbeat.env
 sudo grep -q '^HB_NTFY_TOPIC=.' /etc/cabin-recovery-heartbeat.env || grep -E '^CABIN_ALERT_NTFY_TOPIC=.+' cabin-orchestration-platform/infra/.env | sed 's/^CABIN_ALERT_NTFY_TOPIC=/HB_NTFY_TOPIC=/' | sudo tee -a /etc/cabin-recovery-heartbeat.env >/dev/null
