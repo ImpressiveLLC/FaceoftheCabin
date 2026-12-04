@@ -152,6 +152,31 @@ class WorkflowRuleServiceTest {
     }
 
     @Test
+    void notifyInfoPublishesAnInfoNoticeThatIsNeverPushedAndNeverRematched() {
+        ruleStore.save(new WorkflowRule(
+            "wf-info", "Household notice", "cabin", "DEVICE_EVENT", "trigger_water_leak_detected", null,
+            true, "AUTO_ON_CLEAR", null, Instant.now(), "test",
+            List.of(new WorkflowAction("i1", "wf-info", 0, "notify_info", null, Map.of(), null))));
+
+        // The source event asks for a push; the notice must not inherit that.
+        service.evaluate(new CabinEvent(UUID.randomUUID().toString(), "z2m-leak_mech_room", "TELEMETRY", "INFO",
+            Instant.now(), Map.of("water_leak", true, "notify", true)));
+
+        assertEquals(1, eventPublisher.published.size());
+        CabinEvent notice = eventPublisher.published.get(0);
+        assertEquals("WORKFLOW_NOTICE", notice.eventType());
+        assertEquals("INFO", notice.severity());
+        assertFalse(notice.payload().containsKey("notify"), "a source notify flag must not turn a notice into a push");
+        assertEquals("Household notice", notice.payload().get("act"));
+        assertEquals(true, executionStore.recentFor("wf-info", 1).get(0).actionResults().get(0).get("success"));
+
+        int before = eventPublisher.published.size();
+        service.evaluate(notice);
+        assertEquals(before, eventPublisher.published.size(), "WORKFLOW_ events are never re-matched");
+        assertEquals(1, executionStore.recentFor("wf-info", 10).size());
+    }
+
+    @Test
     void aFailedActionDoesNotSkipLaterActionsInTheSameWorkflow() {
         adapter.succeed = false; // simulates the valve command failing
         ruleStore.save(new WorkflowRule(

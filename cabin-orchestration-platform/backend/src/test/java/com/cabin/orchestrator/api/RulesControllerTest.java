@@ -320,7 +320,7 @@ class RulesControllerTest {
     void actionVocabularyMarksTheReopenActionPrivilegedAndLocksItsTargetDevice() {
         List<ActionVocabularyEntry> actions = controller.actionVocabulary();
 
-        assertEquals(4, actions.size());
+        assertEquals(5, actions.size());
         assertTrue(actions.stream().allMatch(ActionVocabularyEntry::supported));
         ActionVocabularyEntry reopen = actions.stream().filter(a -> a.id().equals("action_main_water_valve_open")).findFirst().orElseThrow();
         assertTrue(reopen.privileged());
@@ -338,7 +338,7 @@ class RulesControllerTest {
         // hits in production (see OntologyLookupService's own class doc).
         // Real candidate-merging is covered by OntologyLookupServiceTest.
         assertEquals(26, controller.triggerVocabulary().size());
-        assertEquals(4, controller.actionVocabulary().size());
+        assertEquals(5, controller.actionVocabulary().size());
     }
 
     /** Mirrors setUp()'s own main_water_valve registration, for a second device. */

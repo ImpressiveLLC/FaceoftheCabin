@@ -101,7 +101,11 @@ public class JdbcWorkflowVocabularyStore {
         new ActionVocabularyEntry("notify_critical", "Send a critical notification",
             "notify", null, false, null, false, true),
         new ActionVocabularyEntry("log_event", "Log this event only",
-            "log", null, false, null, false, true)
+            "log", null, false, null, false, true),
+        // W-194 F2: an INFO household notice. No push, never CRITICAL, and it
+        // does not feed alert history or the noisy-alert analytics.
+        new ActionVocabularyEntry("notify_info", "Post an informational household notice",
+            "notify", null, false, null, false, true)
     );
 
     private final JdbcTemplate jdbc;

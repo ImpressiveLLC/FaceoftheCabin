@@ -457,6 +457,10 @@ public class WorkflowRuleService {
                     publishNotification(rule, triggeringEvent);
                     result.put("success", true);
                 }
+                case "notify_info" -> {
+                    publishInfoNotice(rule, triggeringEvent);
+                    result.put("success", true);
+                }
                 default -> {
                     result.put("success", false);
                     result.put("error", "Unknown actionDefinitionId: " + action.actionDefinitionId());
@@ -602,6 +606,27 @@ public class WorkflowRuleService {
     }
 
     /**
+     * W-194 F2: the INFO household notice. Differs from publishNotification on
+     * purpose: event type WORKFLOW_NOTICE (ignored by evaluate() via the
+     * WORKFLOW_ prefix, and absent from the alert-history and noisy-alert
+     * event-type lists), severity INFO (never pushed), and the triggering
+     * payload's own "notify" flag is dropped so a source event cannot turn a
+     * notice into a phone push.
+     */
+    private void publishInfoNotice(WorkflowRule rule, CabinEvent triggeringEvent) {
+        Map<String, Object> payload = new LinkedHashMap<>(triggeringEvent.payload());
+        payload.remove("notify");
+        payload.put("ruleId", "WORKFLOW_" + rule.workflowId());
+        payload.put("see", describeTriggeringEvent(triggeringEvent));
+        payload.put("think", "Household notice rule '" + rule.name() + "' matched this event");
+        payload.put("act", describeActions(rule));
+        payload.put("tags", List.of("WORKFLOW", "NOTICE"));
+        eventPublisher.publish(new CabinEvent(
+            UUID.randomUUID().toString(), triggeringEvent.sourceDeviceId(), "WORKFLOW_NOTICE", "INFO",
+            Instant.now(), payload));
+    }
+
+    /**
      * Human-readable "what happened" for the event that fired this
      * workflow -- one case per resolveTriggerDefinitionIds()/
      * resolveClearedTriggerDefinitionIds() branch. Checks FIELD_TRIGGERS
@@ -669,6 +694,7 @@ public class WorkflowRuleService {
                 case "action_main_water_valve_open" -> "Reopen main water valve";
                 case "notify_critical" -> "Notify";
                 case "log_event" -> "Log";
+                case "notify_info" -> "Household notice";
                 default -> a.actionDefinitionId();
             })
             .distinct()

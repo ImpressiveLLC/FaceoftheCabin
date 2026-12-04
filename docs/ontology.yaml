@@ -8863,6 +8863,46 @@ elements:
       trigger's notification (e.g. a camera detection reported as "Water
       leak detected") had anything else used this action before now.
 
+  - id: notify_info
+    entity_type: owl:Class
+    layer: backend
+    primitive: false
+    schema_version: "0.4.0"
+    lifecycle_status: used
+    first_used:
+      date: "2026-12-03"
+      ref: "WorkflowRuleService.executeAction()'s notify_info case (W-194 F2)"
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: "Household notice"
+    action_kind: notify
+    requires_capability: (none -- not device-targeted)
+    rendering:
+      semantic: "Post an informational household notice for this workflow's firing, with no phone push"
+      systems: Action — Notify (informational)
+      technical: "WorkflowRuleService.publishInfoNotice() -> CabinEvent(eventType=WORKFLOW_NOTICE, severity=INFO); no NtfyAlertPublisher push"
+      compliance: (not shown)
+    definition: >
+      The INFO counterpart of notify_critical, added by W-194 F2 as the only
+      action the first Opportunity-to-workflow recipe uses. Publishes a
+      WORKFLOW_NOTICE event at INFO severity: never pushed to a phone (the
+      source event's notify flag is dropped), never re-matched by the engine
+      (the WORKFLOW_ prefix is skipped), and not counted in alert history or
+      the noisy-alert analytics, whose event-type lists name WORKFLOW_ACTION
+      only. It is not a safety action and no recipe may pair it with a valve,
+      lock, siren, leak, freeze, smoke or CO trigger or action: those stay in
+      Home Assistant.
+    relationships:
+      - target: notify_critical
+        type: related_to
+        cardinality: "1:1"
+    relates_to:
+      ui_components: []
+      elements: []
+    notes: >
+      Where a notice is read is not decided yet (W-194 F1). Until it is, the
+      notice is an INFO event in the event history only.
+
   - id: log_event
     entity_type: owl:Class
     layer: backend
