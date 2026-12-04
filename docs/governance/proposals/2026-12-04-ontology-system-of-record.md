@@ -4,7 +4,7 @@ Cowork, Fri 4 Dec 2026, revision 2 (answers Codex review return 1, HOLD on 458cf
 
 **Authority and roles (Nate, chat 2026-12-04 13:46):** Cowork drafts; Codex reviews the architecture independently (not a co-author); Cowork owns roadmap alignment and WSJF; Code validates implementation feasibility. Nate will challenge source ownership, reconciliation, compatibility, permissions and rollback before any implementation.
 
-**Evidence basis.** Files read on `main` at `a2763059` (2026-12-04): `docs/ontology.yaml`, `docs/ontology/{catalog-seed.yaml, device-catalog.json, attention-profiles.yaml, schema/}`, `DeviceCatalogService.java`, `infra/init-db/001_schema.sql`, `DeviceController.java`, `STORAGE_ARCHITECTURE.md`, D29, the S2 and S8 notes, the B2 record and the W-160 to W-170 rows. **Not run against the live hub.** Labels: *current* = read in code or docs on `main`; *proposed* = this record; *unverified* = not read. **Code's feasibility answers are pending and are not stated as verified anywhere below.**
+**Evidence basis.** Files read on `main` at `a2763059` (2026-12-04): `docs/ontology.yaml`, `docs/ontology/{catalog-seed.yaml, device-catalog.json, attention-profiles.yaml, schema/}`, `DeviceCatalogService.java`, `infra/init-db/001_schema.sql`, `DeviceController.java`, `STORAGE_ARCHITECTURE.md`, D29, the S2 and S8 notes, the B2 record and the W-160 to W-170 rows. **Not run against the live hub.** Labels: *current* = read in code or docs on `main`; *proposed* = this record; *unverified* = not read. **Code's feasibility notes (comment 7422707806, read on `a2763059`, text search not call-graph proof, Java parity tests not run locally) are folded in below and labeled *Code-reported*; none is independently verified by Cowork or Codex.**
 
 **Gap in my inputs.** The "refactor brief" (platform manifest, public-safe static inventory versus private runtime instances, split ontology domains, relationship cardinality) was not found on board #656 or in repo docs by this author; section 3 is built from Codex's description of it. Nate or Codex should confirm section 3 matches the brief, or point to its text.
 
@@ -33,7 +33,7 @@ Rule (proposed): **every fact has one current authoritative owner. Any other dec
 
 ### 2.1 Migration switch to ontology ownership (proposed, gated)
 
-Today the enum owns type facts and the ontology is checked against it. The switch to "ontology owns, enum is generated or checked against it" happens per field, never wholesale, and only when all of these hold: (1) the parity test has run clean on `main` for the field; (2) the W-161 live report shows zero unexplained disagreements; (3) Code has reported feasibility of generating or checking the enum (pending); (4) Nate ratifies D1. Until then the owner column above stands, and an ontology edit that disagrees with the enum fails the parity test rather than silently winning.
+Today the enum owns type facts and the ontology is checked against it. The switch to "ontology owns, enum is generated or checked against it" happens per field, never wholesale, and only when all of these hold: (1) the parity test has run clean on `main` for the field; (2) the W-161 live report shows zero unexplained disagreements; (3) the ontology carries the facts: *Code-reported*, it has no per-type category or reported-fields key and 20 of the 27 enum types have no element naming them, so authoring those facts for every type comes first, then extending parity to compare ontology with the enum (generating the enum is costlier: the category and `telemetryFields()` switch and its comments need a home). Feasibility supports (c) now; (4) Nate ratifies D1. Until then the owner column above stands, and an ontology edit that disagrees with the enum fails the parity test rather than silently winning.
 
 ## 3. Target design (bounded; no schema is written here)
 
@@ -89,6 +89,7 @@ Fixed by existing rulings: CO concentration and CO alarm state stay distinct (B2
 
 - **Validation:** regenerate in CI and compare to the committed artifacts; parity test; relationship checks (section 3); compatibility report (section 5) attached to the PR.
 - **Activation boundary:** a bundle becomes active only by backend start (or an explicit, administrator, audited reload if one is later built; none exists today). The service reports the **active bundle hash and source** (mount or image) on a read-only status route and in logs. A mount whose manifest does not match the image's compatible range is refused loudly, not preferred silently.
+- **Deploy coupling (*Code-reported*):** the generator writes both `docs/ontology/device-catalog.json` and the backend resources copy, and `--check` requires both, so a catalog revert touches `backend/**` and triggers a backend deploy; that deploy moves the checkout and reloads. Because the catalog embeds the raw `ontology.yaml` hash, every ontology edit, prose included, regenerates the catalog and redeploys the backend. Dropping the raw file hash from the committed catalog would remove that; it is an input to D2.
 - **Restore:** prior bundle artifacts are restored **together** (catalog and profiles) from git by tag, then the mount, image and UI follow in one deploy; the active-hash report is the acceptance check.
 - **G2 fixtures (acceptance for W-160, none run):** (1) mount newer than image, image rolled back: refused or reported, never silent; (2) mount absent: image used, reported; (3) mixed versions (catalog at bundle N, profiles at N-1): activation refused; (4) failed activation (corrupt or schema-invalid file): previous bundle stays active, error reported, backend stays healthy; (5) revert drill: revert a bundle PR, regenerate, confirm active hash returns to the prior value.
 - **First acceptance slice (proposed, no rollout authorized):** one **non-safety shadow consumer**, the existing W-161 read-only shadow (`DeviceCatalogShadowController`, no behavior depends on it), reporting the active bundle hash. Nothing that drives enrollment, workflows or commands is the first slice.
@@ -100,7 +101,8 @@ Rollback table:
 | Bundle (ontology, seed, catalog, profiles) | bad merge | restore prior bundle together per above | **G2 fixtures NOT_RUN**; no atomic refresh on main |
 | Backend deploy | health check fails | existing auto-rollback to previous image | built per CLAUDE.md; a live rollback was not observed by this author |
 | Shadow read (W-161) | wrong or noisy | ignore; no behavior depends on it | by design |
-| Read-through flags (W-167) | wrong tiles | flag off | built; live rollout NOT_RUN |
+| Read-through flags (W-167) | wrong tiles | flag `false` plus a UI rebuild; data stays in place | *Code-reported*: `docker-compose.m920q.yml` builds the flag **on** by default (`MONITORING_PREFERENCES_ENABLED:-true`), host override not queried; shared revision 1 with 27 cards read on #656 30 Nov, so the W-167 row's "live rollout NOT_RUN" looks stale (row fix is a backlog edit, not here) |
+| W-167 preference data | wrong saved cards | replay a prior revision's card list by signed-in `PATCH` (each audit row stores it) | *Code-reported*: no restore endpoint, not rehearsed |
 | Device row, narrow | bad redetect apply | `POST /api/devices/{id}/redetect/rollback` restores the pre-apply object | built (W-93, S8 note); in memory, last apply only, not stamped |
 | Device row, general | wrong type or state | last-known-good snapshots (S8: last 3, admin-only restore) | **proposed, not built (W-166)**; gap G3 is the missing durable, stamped snapshot, not "only by hand" |
 | Enrollment refusal | hash mismatch refuses adds | **no bypass.** Validated bundle rollback or rebuild, then fresh adjudication (S8 6.3) | see 6.1 |
@@ -123,14 +125,14 @@ If Nate still wants an override, it is a **change to the S8 6.3 / D29 ruling** a
 | CI | fails a PR, regenerates in memory | cannot write `main` |
 | Unmatched device | listed | no telemetry into workflows, not in Ask inventory, no commands (D29 N2); grandfather rule for assigned devices. Enforcement on `main` *unverified* |
 
-A runtime ontology editor, if ever built, must call the same validation as CI (S2 section 3). None was found; whole-backend search not done (Code to confirm).
+A runtime ontology editor, if ever built, must call the same validation as CI (S2 section 3). *Code-reported*: none found in the Java backend (`/api/ontology` is one `GET`, no SQL or file write targets the ontology or catalog, `docs/` is mounted read-only; `/api/kb/*` writes knowledge-node rows only); a text search, not a call-graph proof.
 
 ## 8. Decisions for Nate (my recommendation each)
 
 | # | Question | Recommendation |
 |---|---|---|
 | D1 | Type id, category and reported fields: who owns them? | **Enum owns now; ontology is a checked representation; move per field under 2.1.** Not "leave both" |
-| D2 | Hash only the catalog-relevant projection for the refusal check? | **Yes**, whole-file hash informational, so a prose edit cannot refuse all enrollment |
+| D2 | Hash only the catalog-relevant projection for the refusal check? | **Yes**, whole-file hash informational, so a prose edit cannot refuse all enrollment. *Code-reported*: no refusal check exists on `main` today (the catalog hash is attached to device attributes and shown in the shadow report, nothing compares or refuses on it), and neither existing hash is that projection, so it needs a new definition, for example decision fields only: type id, status, category, reported fields, match rules, check-in minutes, safety types |
 | D3 | Catalog is the Phase 1 seed of the W-68 metadata store? | **Yes**, written into D27 when W-68 starts |
 | D4 | Add a refusal bypass? | **No** (6.1). Bundle rollback plus fresh adjudication. A bypass is a ruling change, with the 6.1 contract |
 | D5 | Where does a reconciliation record live? | **PR or board comment** until volume justifies a table |
@@ -145,7 +147,7 @@ Critical path by dependency and existing WSJF (proposed scores, unchanged): live
 ## 10. Review asks
 
 **Codex (return 2, exact head):** does 2 and 2.1 give one owner per overlapping field; does 3 answer the refactor brief and is it bounded; does 6 define a coherent unit; are the 5 classes and the operator-conflict rule sufficient; is 6.1 acceptable.
-**Code (feasibility, read-only; answers not yet supplied):** cost of generating or checking the enum (D1, 2.1); whether any refusal check exists on `main` and what it hashes; W-167 store location and rollback; any ontology write route; whether the mount-before-image order and a manifest check are cheap to add.
+**Code (feasibility, read-only; first notes received, see Code-reported labels; remaining asks are the live report and anything Codex's review raises):** cost of generating or checking the enum (D1, 2.1); whether any refusal check exists on `main` and what it hashes; W-167 store location and rollback; any ontology write route; whether the mount-before-image order and a manifest check are cheap to add.
 **Nate:** D1 to D6, and whether section 3 matches the brief.
 
 ## 11. Not authorized by this record
