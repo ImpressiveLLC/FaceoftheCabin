@@ -2,6 +2,8 @@ package com.cabin.orchestrator.workflow;
 
 import com.cabin.orchestrator.workflow.model.ActionVocabularyEntry;
 import com.cabin.orchestrator.workflow.model.TriggerVocabularyEntry;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -102,12 +104,28 @@ public class JdbcWorkflowVocabularyStore {
             "notify", null, false, null, false, true),
         new ActionVocabularyEntry("log_event", "Log this event only",
             "log", null, false, null, false, true)
+        // log_event is the last always-on action. notify_info is NOT in this list:
+        // it is gated by NOTIFY_INFO below (W-194 F2, default off).
     );
 
-    private final JdbcTemplate jdbc;
+    /** W-194 F2: the INFO household notice. Unfinished, so unavailable unless cabin.workflow.notify-info.enabled=true. */
+    public static final String NOTIFY_INFO_ID = "notify_info";
+    private static final ActionVocabularyEntry NOTIFY_INFO = new ActionVocabularyEntry(NOTIFY_INFO_ID,
+        "Post an informational household notice", "notify", null, false, null, false, true);
 
+    private final JdbcTemplate jdbc;
+    private final boolean notifyInfoEnabled;
+
+    /** Production-safe default: notify_info off. */
     public JdbcWorkflowVocabularyStore(JdbcTemplate jdbc) {
+        this(jdbc, false);
+    }
+
+    @Autowired
+    public JdbcWorkflowVocabularyStore(JdbcTemplate jdbc,
+                                       @Value("${cabin.workflow.notify-info.enabled:false}") boolean notifyInfoEnabled) {
         this.jdbc = jdbc;
+        this.notifyInfoEnabled = notifyInfoEnabled;
         jdbc.execute("""
             CREATE TABLE IF NOT EXISTS trigger_vocabulary (
               id                      TEXT PRIMARY KEY,
@@ -135,6 +153,10 @@ public class JdbcWorkflowVocabularyStore {
         reseed();
     }
 
+    public boolean isNotifyInfoEnabled() {
+        return notifyInfoEnabled;
+    }
+
     private void reseed() {
         for (TriggerVocabularyEntry t : SUPPORTED_TRIGGERS) {
             jdbc.update("""
@@ -156,6 +178,18 @@ public class JdbcWorkflowVocabularyStore {
                   privileged = EXCLUDED.privileged, supported = true
                 """, a.id(), a.label(), a.actionKind(), a.requiresCapability(), a.needsTarget(), a.targetDeviceId(), a.privileged());
         }
+        if (notifyInfoEnabled) {
+            jdbc.update("""
+                INSERT INTO action_vocabulary (id, label, action_kind, requires_capability, needs_target, target_device_id, privileged, supported)
+                VALUES (?, ?, ?, ?, ?, ?, ?, true)
+                ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, supported = true
+                """, NOTIFY_INFO.id(), NOTIFY_INFO.label(), NOTIFY_INFO.actionKind(), NOTIFY_INFO.requiresCapability(),
+                NOTIFY_INFO.needsTarget(), NOTIFY_INFO.targetDeviceId(), NOTIFY_INFO.privileged());
+        } else {
+            // Not seeded when off. If an earlier boot had it on, switch the row off (an update, never a delete)
+            // so this image and any older image reading the same table stop advertising it.
+            jdbc.update("UPDATE action_vocabulary SET supported = false WHERE id = ?", NOTIFY_INFO_ID);
+        }
     }
 
     public List<TriggerVocabularyEntry> loadSupportedTriggers() {
@@ -167,9 +201,10 @@ public class JdbcWorkflowVocabularyStore {
     }
 
     public List<ActionVocabularyEntry> loadSupportedActions() {
-        return jdbc.query("SELECT id, label, action_kind, requires_capability, needs_target, target_device_id, privileged, supported FROM action_vocabulary WHERE supported ORDER BY id",
+        return jdbc.query("SELECT id, label, action_kind, requires_capability, needs_target, target_device_id, privileged, supported FROM action_vocabulary WHERE supported AND id <> ? ORDER BY id",
             (rs, i) -> new ActionVocabularyEntry(
                 rs.getString("id"), rs.getString("label"), rs.getString("action_kind"), rs.getString("requires_capability"),
-                rs.getBoolean("needs_target"), rs.getString("target_device_id"), rs.getBoolean("privileged"), true));
+                rs.getBoolean("needs_target"), rs.getString("target_device_id"), rs.getBoolean("privileged"), true),
+            notifyInfoEnabled ? "" : NOTIFY_INFO_ID);
     }
 }

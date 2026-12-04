@@ -44,6 +44,10 @@ public class WorkflowActionTargetValidator {
     public String validate(List<WorkflowAction> actions) {
         Map<String, ActionVocabularyEntry> vocabularyById = vocabularyById();
         for (WorkflowAction action : actions) {
+            if (JdbcWorkflowVocabularyStore.NOTIFY_INFO_ID.equals(action.actionDefinitionId())
+                    && !vocabularyStore.isNotifyInfoEnabled()) {
+                return "notify_info is not enabled on this instance";
+            }
             ActionVocabularyEntry vocab = vocabularyById.get(action.actionDefinitionId());
             // Unsupported/candidate action ids and non-target actions (log/notify)
             // have nothing to validate here -- WorkflowRuleService.executeAction()

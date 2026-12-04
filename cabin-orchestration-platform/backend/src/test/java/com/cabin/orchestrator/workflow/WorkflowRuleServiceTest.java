@@ -151,6 +151,47 @@ class WorkflowRuleServiceTest {
             "immediately after evaluate() returns, only the publish is proven -- confirmation is async");
     }
 
+    private WorkflowRule batteryNoticeWorkflow(String workflowId) {
+        return new WorkflowRule(workflowId, "Battery notice", "cabin", "DEVICE_EVENT",
+            "trigger_battery_low_detected", "z2m-test_battery_sensor", true, "AUTO_ON_CLEAR", null, Instant.now(), "test",
+            List.of(new WorkflowAction(workflowId + "-a1", workflowId, 0, "notify_info", null, Map.of(), null)));
+    }
+
+    @Test
+    void notifyInfoPublishesAnInfoNoticeOnANonSafetyTriggerAndIsNeverRematched() {
+        ReflectionTestUtils.setField(service, "notifyInfoEnabled", true);
+        ruleStore.save(batteryNoticeWorkflow("wf-info"));
+
+        // The source event asks for a push; the notice must not inherit that.
+        service.evaluate(telemetry("z2m-test_battery_sensor", Map.of("battery_low", true, "notify", true)));
+
+        assertEquals(1, eventPublisher.published.size());
+        CabinEvent notice = eventPublisher.published.get(0);
+        assertEquals("WORKFLOW_NOTICE", notice.eventType());
+        assertEquals("INFO", notice.severity());
+        assertFalse(notice.payload().containsKey("notify"), "a source notify flag must not turn a notice into a push");
+        assertEquals("Household notice", notice.payload().get("act"));
+        assertEquals(true, executionStore.recentFor("wf-info", 1).get(0).actionResults().get(0).get("success"));
+
+        int before = eventPublisher.published.size();
+        service.evaluate(notice);
+        assertEquals(before, eventPublisher.published.size(), "WORKFLOW_ events are never re-matched");
+        assertEquals(1, executionStore.recentFor("wf-info", 10).size());
+    }
+
+    @Test
+    void aPersistedNotifyInfoRuleDoesNothingWhenTheFlagIsOff() {
+        // Default: flag off. The rule is saved straight to the store, as a persisted rule from an earlier boot would be.
+        ruleStore.save(batteryNoticeWorkflow("wf-info-off"));
+
+        service.evaluate(telemetry("z2m-test_battery_sensor", Map.of("battery_low", true)));
+
+        assertEquals(0, eventPublisher.published.size(), "no notice may be published while the action is disabled");
+        Map<String, Object> result = executionStore.recentFor("wf-info-off", 1).get(0).actionResults().get(0);
+        assertEquals(false, result.get("success"));
+        assertEquals("notify_info is not enabled on this instance", result.get("error"));
+    }
+
     @Test
     void aFailedActionDoesNotSkipLaterActionsInTheSameWorkflow() {
         adapter.succeed = false; // simulates the valve command failing

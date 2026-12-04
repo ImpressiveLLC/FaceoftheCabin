@@ -136,4 +136,17 @@ class NtfyAlertPublisherTest {
 
         assertThat(requestReceived.await(1, TimeUnit.SECONDS)).isFalse();
     }
+
+    // W-194 F2: the shape WorkflowRuleService.publishInfoNotice() emits (INFO, no notify key) must never push.
+    @Test
+    void workflowNoticeEventAtInfoWithoutANotifyFlagDoesNotTriggerPush() throws InterruptedException {
+        NtfyAlertPublisher publisher = new NtfyAlertPublisher("my-topic", baseUrl);
+        CabinEvent notice = new CabinEvent(UUID.randomUUID().toString(), "z2m-test_battery_sensor", "WORKFLOW_NOTICE",
+            "INFO", Instant.now(), Map.of("ruleId", "WORKFLOW_wf-info", "see", "Battery low", "act", "Household notice",
+                "tags", java.util.List.of("WORKFLOW", "NOTICE")));
+
+        publisher.publishIfCritical(notice);
+
+        assertThat(requestReceived.await(1, TimeUnit.SECONDS)).isFalse();
+    }
 }

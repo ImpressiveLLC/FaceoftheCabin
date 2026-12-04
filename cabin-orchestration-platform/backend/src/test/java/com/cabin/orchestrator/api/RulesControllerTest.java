@@ -54,12 +54,13 @@ class RulesControllerTest {
     private RulesController controller;
     private JdbcWorkflowRuleStore ruleStore;
     private JdbcWorkflowExecutionStore executionStore;
+    private JdbcTemplate jdbc;
     private JdbcWorkflowVocabularyStore vocabularyStore;
     private DeviceRegistry deviceRegistry;
 
     @BeforeEach
     void setUp() {
-        JdbcTemplate jdbc = new JdbcTemplate(new SimpleDriverDataSource(
+        jdbc = new JdbcTemplate(new SimpleDriverDataSource(
             new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         ruleStore = new JdbcWorkflowRuleStore(jdbc, mapper);
@@ -328,6 +329,21 @@ class RulesControllerTest {
         ActionVocabularyEntry notify = actions.stream().filter(a -> a.id().equals("notify_critical")).findFirst().orElseThrow();
         assertFalse(notify.privileged());
         assertFalse(notify.needsTarget());
+    }
+
+    @Test
+    void notifyInfoIsOffByDefaultAndOnlyAdvertisedWhenEnabled_andTurningItOffAgainHidesTheStaleRow() {
+        assertTrue(vocabularyStore.loadSupportedActions().stream().noneMatch(a -> a.id().equals("notify_info")),
+            "default boot must not advertise notify_info");
+
+        JdbcWorkflowVocabularyStore enabled = new JdbcWorkflowVocabularyStore(jdbc, true);
+        assertTrue(enabled.loadSupportedActions().stream().anyMatch(a -> a.id().equals("notify_info")));
+
+        // A later boot with the flag off (the pre-rollback step) switches the row off, never deletes it.
+        JdbcWorkflowVocabularyStore offAgain = new JdbcWorkflowVocabularyStore(jdbc);
+        assertTrue(offAgain.loadSupportedActions().stream().noneMatch(a -> a.id().equals("notify_info")));
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM action_vocabulary WHERE id = 'notify_info' AND supported = false", Integer.class));
     }
 
     @Test
