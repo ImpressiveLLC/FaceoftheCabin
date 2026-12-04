@@ -230,7 +230,9 @@ body {
 /* 2026-11-11: a tile measured outside the building says so in words and a different icon -- shape and
    wording, not a border style (the attention framework keeps dashed borders for unclassified states). */
 .kpi-outdoor-tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
-.kpi-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+/* A device name with no spaces (front_door_contact_monitor) must wrap, or it runs under the Signal theme's corner icon
+   and past a phone-width tile (measured in a browser, 2026-12-04). */
+.kpi-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; min-width: 0; overflow-wrap: anywhere; }
 .kpi-value { font-size: 22px; font-weight: 700; color: var(--text); }
 /* Wording inside a value (unavailable, unknown) is no larger than the card's smallest text: the label and badge are 11px. */
 .kpi-value-mixed { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 2px; }

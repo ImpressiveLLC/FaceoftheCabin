@@ -123,7 +123,18 @@ Read from the repository, each with its evidence.
 5. **Forced colors and the kiosk.** The rail must stay distinguishable by border, text and shape alone, and be reachable by touch (the W-111 guard extends to it).
 6. **Prompt volume.** Opportunity cues compete with alerts for attention. Section 3 explains why an exposure cap cannot be derived from existing data, so v1 uses the structural rules (one cue per card, none inside a safety scope).
 
-### 2.6 Decisions for Nate (new, none ruled)
+### 2.6 Decisions for Nate (MA-19 to MA-22 ruled 2026-12-04, design direction only)
+
+Nate accepted the four defaults in chat on 2026-12-04. This settles design direction. It authorizes no rollout and no build ahead of W-190, W-191 and W-192, and server permissions still govern every action.
+
+| Ref | Ruled |
+|---|---|
+| MA-19 | A bottom rail named "Next step" |
+| MA-20 | The pilot is in the detail view only; nothing is placed on Monitoring tiles |
+| MA-21 | The "Automate?" cue stays in the Opportunities panel for now |
+| MA-22 | Only an administrator sees Automate |
+
+The questions as they were put:
 
 | Ref | Question | Needed for |
 |---|---|---|
