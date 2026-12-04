@@ -63,6 +63,16 @@ class WorkflowActionTargetValidatorTest {
     }
 
     @Test
+    void notifyInfoIsRejectedUnlessTheFlagIsOn() {
+        assertEquals("notify_info is not enabled on this instance",
+            validator.validate(List.of(action("notify_info", null))));
+        WorkflowActionTargetValidator enabled = new WorkflowActionTargetValidator(deviceRegistry,
+            new JdbcWorkflowVocabularyStore(new JdbcTemplate(new SimpleDriverDataSource(
+                new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())), true));
+        assertNull(enabled.validate(List.of(action("notify_info", null))));
+    }
+
+    @Test
     void aValidCommandCapableAssignedTargetPasses() {
         registerAssignedDevice("z2m-main_water_valve", Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY));
 

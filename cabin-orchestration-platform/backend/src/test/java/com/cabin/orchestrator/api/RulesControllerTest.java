@@ -54,12 +54,13 @@ class RulesControllerTest {
     private RulesController controller;
     private JdbcWorkflowRuleStore ruleStore;
     private JdbcWorkflowExecutionStore executionStore;
+    private JdbcTemplate jdbc;
     private JdbcWorkflowVocabularyStore vocabularyStore;
     private DeviceRegistry deviceRegistry;
 
     @BeforeEach
     void setUp() {
-        JdbcTemplate jdbc = new JdbcTemplate(new SimpleDriverDataSource(
+        jdbc = new JdbcTemplate(new SimpleDriverDataSource(
             new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         ruleStore = new JdbcWorkflowRuleStore(jdbc, mapper);
@@ -320,7 +321,7 @@ class RulesControllerTest {
     void actionVocabularyMarksTheReopenActionPrivilegedAndLocksItsTargetDevice() {
         List<ActionVocabularyEntry> actions = controller.actionVocabulary();
 
-        assertEquals(5, actions.size());
+        assertEquals(4, actions.size());
         assertTrue(actions.stream().allMatch(ActionVocabularyEntry::supported));
         ActionVocabularyEntry reopen = actions.stream().filter(a -> a.id().equals("action_main_water_valve_open")).findFirst().orElseThrow();
         assertTrue(reopen.privileged());
@@ -331,6 +332,21 @@ class RulesControllerTest {
     }
 
     @Test
+    void notifyInfoIsOffByDefaultAndOnlyAdvertisedWhenEnabled_andTurningItOffAgainHidesTheStaleRow() {
+        assertTrue(vocabularyStore.loadSupportedActions().stream().noneMatch(a -> a.id().equals("notify_info")),
+            "default boot must not advertise notify_info");
+
+        JdbcWorkflowVocabularyStore enabled = new JdbcWorkflowVocabularyStore(jdbc, true);
+        assertTrue(enabled.loadSupportedActions().stream().anyMatch(a -> a.id().equals("notify_info")));
+
+        // A later boot with the flag off (the pre-rollback step) switches the row off, never deletes it.
+        JdbcWorkflowVocabularyStore offAgain = new JdbcWorkflowVocabularyStore(jdbc);
+        assertTrue(offAgain.loadSupportedActions().stream().noneMatch(a -> a.id().equals("notify_info")));
+        assertEquals(1, jdbc.queryForObject(
+            "SELECT COUNT(*) FROM action_vocabulary WHERE id = 'notify_info' AND supported = false", Integer.class));
+    }
+
+    @Test
     void vocabularyDegradesToSupportedOnlyWhenNoOntologyFileIsMounted() {
         // ontologyLookupService in this test's setUp has no real ontologyPath
         // (no Spring @Value injection outside a container) -- same
@@ -338,7 +354,7 @@ class RulesControllerTest {
         // hits in production (see OntologyLookupService's own class doc).
         // Real candidate-merging is covered by OntologyLookupServiceTest.
         assertEquals(26, controller.triggerVocabulary().size());
-        assertEquals(5, controller.actionVocabulary().size());
+        assertEquals(4, controller.actionVocabulary().size());
     }
 
     /** Mirrors setUp()'s own main_water_valve registration, for a second device. */

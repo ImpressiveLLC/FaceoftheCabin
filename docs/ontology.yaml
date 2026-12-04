@@ -8900,6 +8900,11 @@ elements:
       ui_components: []
       elements: []
     notes: >
+      Off by default: the action is neither seeded nor advertised, create and
+      activate reject it, and a persisted rule that names it records a failed
+      step without publishing, unless cabin.workflow.notify-info.enabled=true
+      (isolated test use only until W-194 F1/F4 land). Booting with the flag
+      off switches an existing row to supported=false; nothing is deleted.
       Where a notice is read is not decided yet (W-194 F1). Until it is, the
       notice is an INFO event in the event history only.
 

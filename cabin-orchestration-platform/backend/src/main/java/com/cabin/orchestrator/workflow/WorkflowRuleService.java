@@ -91,6 +91,10 @@ public class WorkflowRuleService {
 
     private static final Logger log = LoggerFactory.getLogger(WorkflowRuleService.class);
 
+    // W-194 F2, default off. Tests set it through ReflectionTestUtils like the delays below.
+    @Value("${cabin.workflow.notify-info.enabled:false}")
+    private boolean notifyInfoEnabled = false;
+
     // Milliseconds, not seconds -- lets tests override these to tens of
     // milliseconds via ReflectionTestUtils (same @Value-outside-Spring
     // pattern AutomationRuleServiceTest already uses) instead of a test
@@ -458,8 +462,14 @@ public class WorkflowRuleService {
                     result.put("success", true);
                 }
                 case "notify_info" -> {
-                    publishInfoNotice(rule, triggeringEvent);
-                    result.put("success", true);
+                    if (notifyInfoEnabled) {
+                        publishInfoNotice(rule, triggeringEvent);
+                        result.put("success", true);
+                    } else {
+                        // Unfinished action (W-194 F2): a persisted rule must not run it unless the flag is on.
+                        result.put("success", false);
+                        result.put("error", "notify_info is not enabled on this instance");
+                    }
                 }
                 default -> {
                     result.put("success", false);
