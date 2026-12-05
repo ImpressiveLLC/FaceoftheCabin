@@ -54,6 +54,7 @@ public class DeviceCatalogService {
 
     private final String source;
     private final String catalogHash;
+    private final String ontologyProvenanceHash;
     private final Map<String, JsonNode> entries;
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
     // S3b: the catalog's own match rules, evaluated independently of inferType (null when the rule set is unusable).
@@ -106,6 +107,8 @@ public class DeviceCatalogService {
         }
         this.source = from;
         this.catalogHash = hash;
+        String provenance = catalog == null ? "" : catalog.path("generated_from").path("ontology_sha256").asText("");
+        this.ontologyProvenanceHash = provenance.matches("[0-9a-f]{64}") ? provenance : null;
         this.entries = Collections.unmodifiableMap(byId);
         CatalogRuleEvaluator loaded = null;
         String problem = catalog == null ? "no catalog loaded" : null;
@@ -140,6 +143,7 @@ public class DeviceCatalogService {
     public String source() { return source; }
 
     public Optional<String> catalogHash() { return Optional.ofNullable(catalogHash); }
+    public Optional<String> ontologyProvenanceHash() { return Optional.ofNullable(ontologyProvenanceHash); }
 
     public int entryCount() { return entries.size(); }
 

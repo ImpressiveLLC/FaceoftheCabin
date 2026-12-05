@@ -203,6 +203,6 @@ public class WebConfig implements WebMvcConfigurer {
                 "/api/platform-import/**", "/api/system/platform-info", "/api/auth/session",
                 "/api/presence/**", "/api/security/**", "/api/opportunities/**", "/api/alerts/**",
                 "/api/devices/**", "/api/ha/**", "/api/assistant/**", "/api/locations/**", "/api/system/storage/trim",
-                "/api/system/recovery", "/api/roof-spec/**");
+                "/api/system/recovery", "/api/system/state-manifest", "/api/roof-spec/**");
     }
 }

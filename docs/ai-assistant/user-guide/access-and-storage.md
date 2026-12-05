@@ -25,7 +25,7 @@ Evidence: `GoogleAuthInterceptor` (role derivation, managed-session gate, guest 
 
 Audience: household.
 
-**By area.** One row per part of the app; one column per way of getting in. **C** create, **R** read, **U** update, **D** delete, **+** an action that is none of those (asking a question, sending a device command, firing a workflow, starting a live camera view, switching a Home Assistant switch, confirming an import, trimming backups), **-** not allowed. A letter is shown when at least one example of that operation is allowed: Rules and workflows shows C and D for creating and deleting a workflow and + for firing one.
+**By area.** Rows are app areas; columns are ways of getting in. **C** create, **R** read, **U** update, **D** delete, **+** other actions (ask, device command, workflow, live camera, Home Assistant switch, import confirmation, backup trim), **-** denied. A letter means at least one example is allowed: Rules and workflows shows C/D for creating/deleting and + for firing.
 
 | Area | Not signed in | Administrator | Google household member | Managed household member | Managed viewer | Guest link | Demo link |
 |---|---|---|---|---|---|---|---|
@@ -61,6 +61,7 @@ Audience: household.
 | Telemetry export (full history) | - | R | - | - | - | - | - |
 | Recovery status and heartbeats | - | R | - | - | - | - | - |
 | Platform info | - | R | - | - | - | - | - |
+| System-state manifest | - | R | - | - | - | - | - |
 | Optimization Opportunities | - | RU | - | - | - | - | - |
 
 How to read the table:

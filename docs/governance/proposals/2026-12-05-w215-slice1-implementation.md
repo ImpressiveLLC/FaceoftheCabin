@@ -1,0 +1,40 @@
+# W-215 slice 1: computed system-state manifest
+
+Implementation of the [reviewed plan](2026-12-05-w215-slice1-implementation-plan.md), under Nate's December 5 instruction to Codex, recorded on #656 comment 7441271286. Implementation owner: Codex. Cowork coordinates an independent reviewer and merge owner. This document does not authorize deployment or claim live verification.
+
+`GET /api/system/state-manifest` computes a response for a server-authenticated administrator. HEAD uses the same checks. Anonymous callers receive 401; authenticated non-administrators, managed accounts and demo links cannot capture. The response is `Cache-Control: no-store`. No UI is added.
+
+## What the fingerprints cover
+
+All fingerprints are SHA-256 with projection version `w215-v1`, component name and sorted canonical rows in the hash input. Rows include identity **and** selected values. Object keys and rows are sorted; SQL explicitly sorts and deduplicates set-like capability and reported-field arrays using the fixed `C` collation. Discovery matches are sorted by their projected content. Integers have JSON integer encoding; decimals retain precision and have trailing zeroes removed. PostgreSQL timestamps are UTC epoch seconds; runtime Instants are UTC ISO-8601. Object-property absence is distinct from JSON null: selected JSON properties carry a separate sorted `presentKeys` list. SQL null capability arrays mean the empty capability set, matching their set interpretation.
+
+| Component | Semantic fields (internal only) | Added to captured provenance |
+|---|---|---|
+| acceptedDevices | persisted non-candidate device ID, type, protocol, capabilities; selected lifecycleState, enabled, location, configurationAsserted and property presence | updated_at |
+| persistedCandidates | same projection, for persisted CANDIDATE rows only | updated_at |
+| monitoringPreferences | location, device ID, included, position, explicit_choice | none |
+| monitoringRevisions | location membership | revision; also returned as a sorted location/revision list |
+| reportingRelationships | device ID, semantic field, measurement type, confirmation source, display label | confirmed_at |
+| checkinDeclarations | device ID, declared minutes | set_at |
+| discoveryProposals | run/device IDs, applied boolean, match/property presence, projected suggested type, confidence, capability set, reported-field set and source kind | requested_at, applied_at |
+| candidateOverlay | runtime candidate ID, type, location, boolean enabled when present | lastSeen |
+
+`acceptedDevices` names the persisted non-candidate configuration cohort, including deferred/ignored rows; it does not assert enrollment, assignment, renderer eligibility or valid live measurements. Discovery is a separate component: an apply marker never substitutes for accepted configuration. Discovery names, summaries, install guides and source URLs/snippets are excluded. Device names, connection strings, credentials, actor identities and raw config/attributes/result documents are neither returned nor fetched wholesale. Per-row projections never appear in the response; only counts and hashes do. These scoped fingerprints are not full registry revisions or secret-redaction guarantees for a backup.
+
+Candidate membership compares the database snapshot with a separate memory read. A persisted candidate also observed as a runtime candidate is `persistedAndPresent`; a runtime candidate absent from **all** persisted device rows is `volatileOnly`; a persisted candidate absent from memory is `persistedOnly`. Conflicting lifecycle observations and missing/invalid runtime lifecycle values enter `unknown`, without double counting. If either database membership component or the memory read fails, all four counts are unavailable, never guessed as zero. Persisted candidates may carry volatile observations.
+
+## Capture and limits
+
+All database reads share one read-only REPEATABLE_READ transaction. A savepoint isolates each query failure; no table creation, write, commit, migration or back-fill occurs. The runtime registry is read separately and is not atomic with the database. Cross-source consistency remains `unproven` even when all participating reads succeed.
+
+Each database query has a 5-second statement timeout and a 10,000-row cap. Every projected JSON value is limited to 16,384 characters, and combined semantic/provenance JSON to 2,097,152 characters per component. Candidate projections have equivalent limits. Limits or failures make a component unavailable with null count/hashes; rows are never silently truncated. Error messages and database details are not returned. These are per-query/projection bounds, not a guarantee on connection-pool wait time or total HTTP latency.
+
+The response reports start/end instants, participating-component completeness and failure names. `complete` means those reads succeeded, not that the entire system is represented. Expected exclusions and unknown facts remain listed. Workflows, telemetry/history, effective flags, deployed UI build and clone lineage are not captured. Historical reconstruction and measurement-time binding are unavailable.
+
+The loaded catalog hash, source (`mount`, `classpath`, or `unavailable`) and full ontology provenance hash come from the **same startup-loaded catalog**. Editing a mounted file after startup cannot change only the manifest's provenance. Missing or malformed ontology provenance is unavailable and makes capture partial. D2 projection remains unavailable; this slice adds no second ontology authority, file split or publication path.
+
+## Validation and release gate
+
+Focused tests cover canonicalization, insertion/edit/deletion, ordering, timestamps, failure isolation, unavailable candidates, projection limits, strict response fields, catalog provenance, and real MVC/interceptor/demo access. PostgreSQL tests use the production repositories' schemas in an isolated Testcontainers database. The whole backend suite and its role/access/CORS/constructor guards are required before merge; a machine without Docker cannot provide the PostgreSQL proof.
+
+After independent exact-head review and an authorized health-gated deployment, verify: anonymous/managed/demo GET and HEAD denied; administrator GET succeeds without caching; component counts/statuses and source kind are plausible; failed components remain explicit; no raw fields appear. Compare two captures with only telemetry/lastSeen movement and confirm configuration fingerprints remain stable. Do not change a live device merely to test a hash. Until these checks are recorded, this is implemented, not live-verified.

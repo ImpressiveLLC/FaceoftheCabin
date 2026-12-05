@@ -78,6 +78,7 @@ class RoleMatrixTest {
         new Area("Telemetry export (full history)", Gate.ADMIN, "api/TelemetryExportController", "Only an administrator can export telemetry", List.of(op("R", "GET /api/events/export"))),
         new Area("Recovery status and heartbeats", Gate.ADMIN, "api/RecoveryController", "Only an administrator can see recovery status", List.of(op("R", "GET /api/system/recovery"))),
         new Area("Platform info", Gate.ADMIN, "api/SystemController", "This role cannot view platform info", List.of(op("R", "GET /api/system/platform-info"))),
+        new Area("System-state manifest", Gate.ADMIN, "api/SystemStateManifestController", "Administrator sign-in required", List.of(op("R", "GET /api/system/state-manifest"))),
         new Area("Optimization Opportunities", Gate.ADMIN, "api/OpportunitiesController", "This role cannot view or manage optimization opportunities", List.of(op("R", "GET /api/opportunities"), op("U", "PATCH /api/opportunities/x/status"))));
 
     static final List<String> WHO = List.of("Not signed in", "Administrator", "Google household member", "Managed household member", "Managed viewer", "Guest link", "Demo link");
