@@ -79,8 +79,11 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
         // Without this pass-through a gated ALLOW route (e.g.
         // /api/system/platform-info) would fall into handleGuestToken(),
         // where "demo" has no SCOPE_PATH_PREFIXES entry, and 403.
+        // W-217: not for the catalog report. The filter classifies the raw path, so a respelled report can pass it
+        // as an {id} read; falling through refuses the demo token below.
         if (request.getAttribute(com.cabin.orchestrator.security.demo.DemoAccessFilter.REQUEST_ATTR_DEMO_TOKEN_ID) != null
-                && "GET".equalsIgnoreCase(request.getMethod())) {
+                && "GET".equalsIgnoreCase(request.getMethod())
+                && !isCatalogShadow(request.getRequestURI(), decisionPath(request), request.getContextPath())) {
             return true;
         }
         // The exact /api/tech-id/findings collection endpoint carries its
