@@ -210,6 +210,23 @@ class DeviceCatalogParityTest {
         }
     }
 
+    // ---- W-216: CO fallback fixture, pinned before any air-quality cohort rule may change. The ppm fallback
+    // (ha-14-unit-ppm) is the vendor workaround that keeps the classless Kidde CO reading; a cohort reading that
+    // carries its device_class must never fall through to it.
+    @Test
+    void cohortReadingsInPpmNeverFallThroughToTheCoSensorRule() throws Exception {
+        Map<String, DeviceType> expected = new LinkedHashMap<>();
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"carbon_dioxide\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.CO2_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"volatile_organic_compounds_parts\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"volatile_organic_compounds_parts\",\"unit_of_measurement\":\"ppb\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"aqi\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        // The fallback itself stays: a classless ppm sensor is still read as CO.
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"unit_of_measurement\":\"ppm\"}}", DeviceType.CO_SENSOR);
+        for (var fixture : expected.entrySet()) {
+            assertEquals(fixture.getValue(), runInferType("home_assistant", JSON.readTree(fixture.getKey())), fixture.getKey());
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static int durationMinutes(String source, String constant) {
