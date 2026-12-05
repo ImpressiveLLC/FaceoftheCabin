@@ -23,6 +23,17 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class DeviceCatalogServiceTest {
 
+    @Test
+    void provenanceComesFromTheLoadedSnapshotNotLaterDiskContent(@TempDir Path dir) throws Exception {
+        Path mount = dir.resolve("catalog.json");
+        String original = "a".repeat(64);
+        Files.writeString(mount, "{\"catalog_hash\":\"test\",\"entries\":[],\"generated_from\":{\"ontology_sha256\":\"" + original + "\"}}");
+        var loaded = new DeviceCatalogService(mount.toString(), NO_RESOURCES);
+        Files.writeString(mount, "{\"catalog_hash\":\"changed\",\"entries\":[]}");
+        assertEquals(original, loaded.ontologyProvenanceHash().orElseThrow());
+        assertTrue(new DeviceCatalogService(mount.toString(), NO_RESOURCES).ontologyProvenanceHash().isEmpty());
+    }
+
     private static final ClassLoader NO_RESOURCES = new ClassLoader(null) {};
 
     private static String imageCopyHash() throws Exception {

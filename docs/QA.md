@@ -1,5 +1,16 @@
 # QA / Testing
 
+## W-215 system-state manifest
+
+Contract and release checks: [slice 1 implementation](governance/proposals/2026-12-05-w215-slice1-implementation.md).
+Backend coverage: `ManifestFingerprintTest`, `SystemStateManifestServiceTest`, `SystemStateManifestDatabaseTest`,
+`SystemStateManifestAccessTest`, and the loaded-snapshot provenance case in `DeviceCatalogServiceTest`.
+Run the entire backend suite, including role, write-gate, demo, CORS and constructor guards. The database tests
+require Docker/PostgreSQL; an unavailable runtime is not a passing integration result.
+Post-deploy checks must record administrator success, anonymous/managed/demo denial for GET/HEAD, no-store,
+explicit partial results, bounded allowlisted output and stable configuration hashes across telemetry-only changes.
+No live verification is claimed by this entry.
+
 ## Doc 27 commissioning and Ask acceptance (planned)
 
 Use [hardware acceptance](hardware/doc27-environmental-nodes.md#setup-maintenance-and-acceptance)
