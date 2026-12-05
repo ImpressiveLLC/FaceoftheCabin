@@ -532,6 +532,41 @@ class GoogleAuthInterceptorTest {
         }
     }
 
+    // W-217: the catalog disagreement report lists device ids, so it is the one device read that is not open.
+    private static final List<String> CATALOG_SHADOW_SPELLINGS = List.of(
+        "/api/devices/catalog-shadow", "/api/devices/catalog-shadow/", "/api/devices/catalog%2Dshadow",
+        "/api/devices/catalog-shadow;a=b", "/api/devices/x/../catalog-shadow", "/api/devices//catalog-shadow");
+
+    @Test
+    void theCatalogShadowReportIsRefusedToAnonymousAndBadTokenCallers() throws Exception {
+        for (String verb : List.of("GET", "HEAD")) {
+            for (String path : CATALOG_SHADOW_SPELLINGS) {
+                MockHttpServletResponse anonymous = new MockHttpServletResponse();
+                assertFalse(interceptor.preHandle(deviceRequest(verb, path), anonymous, new Object()), verb + " " + path);
+                assertEquals(401, anonymous.getStatus(), verb + " " + path);
+
+                MockHttpServletRequest badToken = deviceRequest(verb, path);
+                badToken.setParameter("t", "not-a-real-token");
+                assertFalse(interceptor.preHandle(badToken, new MockHttpServletResponse(), new Object()), verb + " " + path);
+            }
+        }
+    }
+
+    @Test
+    void aDeviceStatesGuestLinkCannotReadTheCatalogShadowReport() throws Exception {
+        for (String path : CATALOG_SHADOW_SPELLINGS) {
+            assertFalse(guestCall(List.of("device_states"), "GET", path), path);
+        }
+        assertTrue(guestCall(List.of("device_states"), "GET", "/api/devices"));
+    }
+
+    @Test
+    void aSignedInManagedViewerCanReadTheCatalogShadowReport() throws Exception {
+        MockHttpServletRequest request = deviceRequest("GET", "/api/devices/catalog-shadow");
+        request.addHeader("Authorization", "ManagedSession " + issueManagedSessionToken(ManagedUserRole.VIEWER));
+        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
+    }
+
     // ── W-32: /api/locations writes, every route x every credential ──
 
     private List<WriteGateAuditTest.Route> locationsWriteRoutes() throws Exception {
