@@ -249,6 +249,12 @@ Automated (`GoogleAuthInterceptorTest`): `GET` and `HEAD` on the catalog shadow 
 
 Manual after deploy: signed out, `/api/devices/catalog-shadow` returns 401 and `/api/devices` still returns 200; signed in, the report loads.
 
+## Demo link path spellings (W-218)
+
+Automated (`DemoAccessTest`): denied device routes written with path parameters or percent-encoding are refused to a demo link before any handler; ordinary allowed device reads, including encoded device ids, still pass.
+
+Manual after deploy: the demo dashboard still loads its device list.
+
 ## Noisy alert opportunities (W-65)
 
 Automated: `AlertRecommendationsTest` (advice per alert kind; safety-class never told to tune, including a safety-category device; retire note only at the silence threshold), `AlertFrequencyAnalyticsServiceTest` (Testcontainers: device conditions and automation alerts counted; below-threshold and out-of-window ignored; unconfirmed-command alerts collapse to one; silencing alone flags; refresh keeps an acknowledged row; resolved is not reopened by old events and a fresh burst opens one counting only new events; no-device events skipped; disabled), `AskContextBuilderTest` (new fixture section resolves, frozen questions still route), and `App.test.jsx` (NOISY_ALERT card shows counts, advice and the device/workflow links).

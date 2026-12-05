@@ -520,7 +520,7 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
      * double-encoded spelling cannot hide), duplicate slashes collapsed, dot segments resolved, lower-cased, and the context
      * path removed. Null when the encoding is malformed.
      */
-    static String normalisedPath(String requestUri, String contextPath) {
+    public static String normalisedPath(String requestUri, String contextPath) {
         if (requestUri == null) return "";
         String path = requestUri;
         try {

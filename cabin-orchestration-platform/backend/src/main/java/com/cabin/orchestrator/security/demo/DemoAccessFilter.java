@@ -4,6 +4,7 @@ import com.cabin.orchestrator.security.AccessClient;
 import com.cabin.orchestrator.security.AccessEvent;
 import com.cabin.orchestrator.security.CabinAccessToken;
 import com.cabin.orchestrator.security.CabinAccessTokenService;
+import com.cabin.orchestrator.security.GoogleAuthInterceptor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -101,7 +102,11 @@ public class DemoAccessFilter extends OncePerRequestFilter {
             return;
         }
         DemoAccessPolicy.RouteClass routeClass = DemoAccessPolicy.classify(path);
-        if (routeClass == DemoAccessPolicy.RouteClass.DENY) {
+        // W-218: also classify the path as Spring will route it (path parameters dropped, percent-decoded), so a
+        // respelled denied route cannot pass as an {id} read. The normalised view only ever denies.
+        String normalised = GoogleAuthInterceptor.normalisedPath(request.getRequestURI(), request.getContextPath());
+        if (routeClass == DemoAccessPolicy.RouteClass.DENY || normalised == null
+                || DemoAccessPolicy.classify(normalised) == DemoAccessPolicy.RouteClass.DENY) {
             deny(request, response, 403, "GUEST_SCOPE_NOT_INCLUDED", DENIAL_MESSAGE, token, path, "DENY");
             return;
         }
