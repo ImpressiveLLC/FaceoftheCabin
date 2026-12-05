@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "a29b435be2c9a1822b2c71ddcd2f38d39c78e0718729818501b83327a2874f7f",
+ "catalog_hash": "857a06b5e26ce9fdf25724c45d01f680c92f49e0aed23cade3fb42da44de56dd",
  "entries": [
   {
    "category": "CLIMATE",
@@ -30,12 +30,16 @@
     "airQualityIndex"
    ],
    "stamp": {
-    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ontology_content_hash": "51aaf2ad759b3d2a9c4cf009fd0b0e0c02ca249de73c07bebe4407c30a4e757a",
     "seed_hash": "59eb504afa6ffda3c32bb065cc5ef25399c7cd796e4ed2321322066d22b4d6ae",
     "source_hash": "ae4df9b837162dacceb99b4eefb0ecb2ff8b3ebc762271abfa412f7567a3995b"
    },
    "status": "enum",
-   "triggers_naming_type": []
+   "triggers_naming_type": [
+    "device_type_air_quality_sensor",
+    "indoor_air_quality_index",
+    "total_volatile_organic_compound_concentration"
+   ]
   },
   {
    "category": "SECURITY",
@@ -102,12 +106,15 @@
     "co2"
    ],
    "stamp": {
-    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ontology_content_hash": "c93d5db5f1e3b712e39fdba8a27794b5a43b21c607a95995acde269f819d644a",
     "seed_hash": "f4080cb475e49063d44dff003a975528048e594f541844eead4bd401c3b9f790",
     "source_hash": "1956397cf6178f15bb6c626a8bfe69950a5e031e51e3f26b9d17e16abd5d75d1"
    },
    "status": "enum",
-   "triggers_naming_type": []
+   "triggers_naming_type": [
+    "carbon_dioxide_concentration",
+    "device_type_co2_sensor"
+   ]
   },
   {
    "category": "SECURITY",
@@ -514,12 +521,15 @@
     "nox_index"
    ],
    "stamp": {
-    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ontology_content_hash": "676487f9433f97a56fa0efe9acfdffce4ae9602d549379b7a2c95ec71b50f333",
     "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
     "source_hash": "97b2be7ad3e6e693eef41bd447fb5ec26e7d2a31f616a858186fea0d8a8296a0"
    },
    "status": "enum",
-   "triggers_naming_type": []
+   "triggers_naming_type": [
+    "device_type_nox_index_sensor",
+    "nitrogen_oxide_index"
+   ]
   },
   {
    "category": "CLIMATE",
@@ -549,12 +559,15 @@
     "pm2_5"
    ],
    "stamp": {
-    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ontology_content_hash": "256da2d73d6abb5891a05ae2039409fb5bf509a9aeb87e1ef605b936c28db658",
     "seed_hash": "059092abed1a626203c786b796e4ec0bed907029bd06902b61ca7c28699714c7",
     "source_hash": "c035c0986ea65501f8c92d418d5c4d33c9f4d15627f80e77d5bc8324fa4748a5"
    },
    "status": "enum",
-   "triggers_naming_type": []
+   "triggers_naming_type": [
+    "device_type_pm2_5_sensor",
+    "pm2_5_mass_concentration"
+   ]
   },
   {
    "category": "UTILITIES",
@@ -821,12 +834,15 @@
     "voc_index"
    ],
    "stamp": {
-    "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "ontology_content_hash": "53549f395682d9e16eacfbb11dedb2ec81f1d754ae023911f8bf7954997b580c",
     "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
     "source_hash": "0852cfe47c509254c36482dda2ae1bf9120047cbfcec71d9fdb9019537edf7ce"
    },
    "status": "enum",
-   "triggers_naming_type": []
+   "triggers_naming_type": [
+    "device_type_voc_index_sensor",
+    "volatile_organic_compound_index"
+   ]
   },
   {
    "category": "APPLIANCES",
@@ -966,7 +982,7 @@
  "generated_from": {
   "device_type_source_sha256": "e4ccc3ddba890eee5239e3b0991d9a20eabb1cd00ec9a3ff4aa1ecea6ba8788a",
   "generator_version": 1,
-  "ontology_sha256": "2d278328ae32530adf0c34ea2b01f274629d86730dda228cc94b6b55daead237",
+  "ontology_sha256": "173d61a0ca832e02312dd38faae48e1bcadf192904400e195880dc7b930c5421",
   "ontology_version_label": "0.6.0",
   "seed_sha256": "72cc9115aa88cf51e4293b5726bc9bc1471083a1e63dac78ae3145e92945ae00"
  },
