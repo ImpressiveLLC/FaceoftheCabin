@@ -243,6 +243,12 @@ log has no horizontal overflow at 375 px.
 
 ---
 
+## Catalog shadow report access (W-217)
+
+Automated (`GoogleAuthInterceptorTest`): `GET` and `HEAD` on the catalog shadow report, including alternate path spellings, are refused to anonymous and bad-token callers; a `device_states` guest link is refused; a signed-in managed viewer is admitted.
+
+Manual after deploy: signed out, `/api/devices/catalog-shadow` returns 401 and `/api/devices` still returns 200; signed in, the report loads.
+
 ## Noisy alert opportunities (W-65)
 
 Automated: `AlertRecommendationsTest` (advice per alert kind; safety-class never told to tune, including a safety-category device; retire note only at the silence threshold), `AlertFrequencyAnalyticsServiceTest` (Testcontainers: device conditions and automation alerts counted; below-threshold and out-of-window ignored; unconfirmed-command alerts collapse to one; silencing alone flags; refresh keeps an acknowledged row; resolved is not reopened by old events and a fresh burst opens one counting only new events; no-device events skipped; disabled), `AskContextBuilderTest` (new fixture section resolves, frozen questions still route), and `App.test.jsx` (NOISY_ALERT card shows counts, advice and the device/workflow links).

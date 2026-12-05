@@ -79,8 +79,11 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
         // Without this pass-through a gated ALLOW route (e.g.
         // /api/system/platform-info) would fall into handleGuestToken(),
         // where "demo" has no SCOPE_PATH_PREFIXES entry, and 403.
+        // W-217: not for the catalog report. The filter classifies the raw path, so a respelled report can pass it
+        // as an {id} read; falling through refuses the demo token below.
         if (request.getAttribute(com.cabin.orchestrator.security.demo.DemoAccessFilter.REQUEST_ATTR_DEMO_TOKEN_ID) != null
-                && "GET".equalsIgnoreCase(request.getMethod())) {
+                && "GET".equalsIgnoreCase(request.getMethod())
+                && !isCatalogShadow(request.getRequestURI(), decisionPath(request), request.getContextPath())) {
             return true;
         }
         // The exact /api/tech-id/findings collection endpoint carries its
@@ -154,7 +157,10 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
         // this prefix was missing from WebConfig altogether. HEAD is a read
         // too (Spring routes it to the GET handler) and monitors may use it.
         boolean isDevicesRead = (equalsBoth(path, npath, contextPath + "/api/devices") || startsWithBoth(path, npath, contextPath + "/api/devices/"))
-            && ("GET".equalsIgnoreCase(request.getMethod()) || "HEAD".equalsIgnoreCase(request.getMethod()));
+            && ("GET".equalsIgnoreCase(request.getMethod()) || "HEAD".equalsIgnoreCase(request.getMethod()))
+            // Except the W-161 disagreement report (W-217): it lists device ids across the whole registry
+            // and no kiosk or wall display reads it, so it needs a real session.
+            && !isCatalogShadow(path, npath, contextPath);
         if (isDevicesRead) {
             return true;
         }
@@ -338,6 +344,14 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
 
     private static final String ALERT_HISTORY_PATH = "/api/alerts/history";
 
+    private static final String CATALOG_SHADOW_PATH = "/api/devices/catalog-shadow";
+
+    /** True when either view of the path names the catalog report or anything under it (normalised paths deny, never admit). */
+    private static boolean isCatalogShadow(String raw, String normalised, String contextPath) {
+        String base = contextPath + CATALOG_SHADOW_PATH;
+        return raw.equals(base) || raw.startsWith(base + "/") || normalised.equals(base) || normalised.startsWith(base + "/");
+    }
+
     /** The single write path a guest link may ever use, and only with the roof_spec scope. */
     static final String ROOF_SPEC_POST_PATH = "/api/roof-spec/entries";
 
@@ -381,7 +395,9 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
             .anyMatch(base -> equalsBoth(path, npath, base) || startsWithBoth(path, npath, base + "/"));
         // alerts_read maps to the whole /api/alerts prefix, which would reach
         // the alert history too -- but that is a signed-in-only view (W-64).
-        if (!covered || path.equals(contextPath + ALERT_HISTORY_PATH) || npath.equals(contextPath + ALERT_HISTORY_PATH)) {
+        // device_states maps to the whole /api/devices prefix; the catalog report stays signed-in only (W-217).
+        if (!covered || path.equals(contextPath + ALERT_HISTORY_PATH) || npath.equals(contextPath + ALERT_HISTORY_PATH)
+                || isCatalogShadow(path, npath, contextPath)) {
             recordGuestUse(accessToken, request, "DENY", HttpServletResponse.SC_FORBIDDEN);
             response.sendError(HttpServletResponse.SC_FORBIDDEN, "This access link doesn't cover that page");
             return false;

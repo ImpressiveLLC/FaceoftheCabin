@@ -532,6 +532,70 @@ class GoogleAuthInterceptorTest {
         }
     }
 
+    // W-217: the catalog disagreement report lists device ids, so it is the one device read that is not open.
+    private static final List<String> CATALOG_SHADOW_SPELLINGS = List.of(
+        "/api/devices/catalog-shadow", "/api/devices/catalog-shadow/", "/api/devices/catalog%2Dshadow",
+        "/api/devices/catalog-shadow;a=b", "/api/devices/x/../catalog-shadow", "/api/devices//catalog-shadow");
+
+    @Test
+    void theCatalogShadowReportIsRefusedToAnonymousAndBadTokenCallers() throws Exception {
+        for (String verb : List.of("GET", "HEAD")) {
+            for (String path : CATALOG_SHADOW_SPELLINGS) {
+                MockHttpServletResponse anonymous = new MockHttpServletResponse();
+                assertFalse(interceptor.preHandle(deviceRequest(verb, path), anonymous, new Object()), verb + " " + path);
+                assertEquals(401, anonymous.getStatus(), verb + " " + path);
+
+                MockHttpServletRequest badToken = deviceRequest(verb, path);
+                badToken.setParameter("t", "not-a-real-token");
+                assertFalse(interceptor.preHandle(badToken, new MockHttpServletResponse(), new Object()), verb + " " + path);
+            }
+        }
+    }
+
+    @Test
+    void aDeviceStatesGuestLinkCannotReadTheCatalogShadowReport() throws Exception {
+        for (String path : CATALOG_SHADOW_SPELLINGS) {
+            assertFalse(guestCall(List.of("device_states"), "GET", path), path);
+        }
+        assertTrue(guestCall(List.of("device_states"), "GET", "/api/devices"));
+    }
+
+    @Test
+    void aSignedInManagedViewerCanReadTheCatalogShadowReport() throws Exception {
+        MockHttpServletRequest request = deviceRequest("GET", "/api/devices/catalog-shadow");
+        request.addHeader("Authorization", "ManagedSession " + issueManagedSessionToken(ManagedUserRole.VIEWER));
+        assertTrue(interceptor.preHandle(request, new MockHttpServletResponse(), new Object()));
+    }
+
+    // W-217: the demo filter classifies the raw path, so a respelled report can look like an allowed {id} read to it.
+    // The real chain (filter, interceptor, handler) must still refuse it, and keep serving ordinary demo reads.
+    @Test
+    void aDemoLinkCannotReachTheCatalogShadowReportUnderAnySpelling() throws Exception {
+        String demo = accessTokens.create("preview", List.of("demo"), Duration.ofDays(1), "nate@example.com").token();
+        var filter = new com.cabin.orchestrator.security.demo.DemoAccessFilter(accessTokens,
+            org.mockito.Mockito.mock(com.cabin.orchestrator.security.demo.DemoPresenceClassifier.class));
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(new CatalogShadowStub())
+            .addInterceptors(interceptor).addFilters(filter).build();
+        for (String uri : List.of("/api/devices/catalog-shadow", "/api/devices/catalog-shadow;a=b",
+                "/api/devices/catalog-shadow;", "/api/devices/catalog%2Dshadow", "/api/devices/catalog%2Dshadow;a=b")) {
+            for (var method : List.of(org.springframework.http.HttpMethod.GET, org.springframework.http.HttpMethod.HEAD)) {
+                var result = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                    .request(method, java.net.URI.create(uri)).header("Authorization", "CabinToken " + demo)).andReturn();
+                assertEquals(403, result.getResponse().getStatus(), method + " " + uri);
+            }
+        }
+        var ordinary = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+            .get("/api/devices/x").header("Authorization", "CabinToken " + demo)).andReturn();
+        assertEquals(200, ordinary.getResponse().getStatus());
+    }
+
+    @org.springframework.web.bind.annotation.RestController
+    @org.springframework.web.bind.annotation.CrossOrigin
+    static class CatalogShadowStub {
+        @org.springframework.web.bind.annotation.GetMapping("/api/devices/catalog-shadow") String report() { return "report"; }
+        @org.springframework.web.bind.annotation.GetMapping("/api/devices/{id}") String device(@org.springframework.web.bind.annotation.PathVariable("id") String id) { return "device"; }
+    }
+
     // ── W-32: /api/locations writes, every route x every credential ──
 
     private List<WriteGateAuditTest.Route> locationsWriteRoutes() throws Exception {
