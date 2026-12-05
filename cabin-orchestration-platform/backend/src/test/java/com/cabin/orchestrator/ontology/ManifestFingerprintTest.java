@@ -22,4 +22,13 @@ class ManifestFingerprintTest {
         assertEquals(hash(row("{\"value\":1.00}")), hash(row("{\"value\":1.0}")));
         assertNotEquals(hash(row("{\"value\":[1,2]}")), hash(row("{\"value\":[2,1]}")));
     }
+
+    @Test void equivalentNumbersNormalizeAcrossJsonRepresentationsWithoutLosingPrecision() throws Exception {
+        assertEquals(hash(row("{\"value\":100}")), hash(row("{\"value\":100.0}")));
+        assertEquals(hash(row("{\"value\":100}")), hash(row("{\"value\":1e2}")));
+        assertEquals(hash(row("{\"value\":0}")), hash(row("{\"value\":-0.00}")));
+        assertEquals(hash(row("{\"value\":0.0000001}")), hash(row("{\"value\":1e-7}")));
+        assertNotEquals(hash(row("{\"value\":1.00000000000000001}")), hash(row("{\"value\":1.00000000000000002}")));
+        assertNotEquals(hash(row("{\"value\":100}")), hash(row("{\"value\":\"100\"}")));
+    }
 }

@@ -96,7 +96,7 @@ class SystemStateManifestServiceTest {
             "loadedCatalogHash", "sourceKind", "name", "status", "rowCount", "projectionVersion", "semanticHash",
             "capturedProvenanceHash", "location", "revision", "persistedAndPresent", "volatileOnly", "persistedOnly", "unknown",
             "consistency", "historicalReconstruction", "deployedUiBuild", "effectiveFlags", "cloneLineage", "excluded",
-            "maxRowsPerComponent", "queryTimeoutSeconds", "maxProjectionCharsPerComponent");
+            "maxRowsPerComponent", "queryTimeoutSeconds", "maxProjectionCharsPerComponent", "unavailableFields");
         assertFields(json, allowed);
         for (var type : SystemStateManifestService.class.getDeclaredClasses()) {
             if (!java.lang.reflect.Modifier.isPublic(type.getModifiers()) || !type.isRecord()) continue;
@@ -122,5 +122,47 @@ class SystemStateManifestServiceTest {
         assertEquals(List.of("candidateOverlay"), result.capture().failedComponents());
         assertNull(overlay(result).semanticHash());
         assertEquals("unavailable", result.candidates().status());
+    }
+
+    @Test void missingCatalogReportsBothFailedProvenanceComponents() throws Exception {
+        database();
+        var unavailable = new DeviceCatalogService("/nonexistent/catalog.json", new ClassLoader(null) {});
+        var result = new SystemStateManifestService(dataSource, registry, unavailable).capture();
+        assertEquals("partial", result.capture().completeness());
+        assertEquals(List.of("loadedCatalog", "ontologyProvenance"), result.capture().failedComponents());
+        assertEquals("unavailable", result.ontology().sourceKind());
+        assertNull(result.ontology().loadedCatalogHash());
+        assertNull(result.ontology().fullProvenanceHash());
+    }
+
+    @Test void completeCaptureStillExplicitlyListsUnimplementedFields() throws Exception {
+        database();
+        var result = service.capture();
+        assertEquals("complete", result.capture().completeness());
+        assertEquals("unavailable", result.ontology().d2ProjectionHash());
+        assertTrue(result.limits().unavailableFields().contains("ontology.d2ProjectionHash"));
+        assertTrue(result.limits().unavailableFields().contains("limits.deployedUiBuild"));
+    }
+
+    @Test void failedCaptureLogsSafeDiagnosticsButNotDriverMessages() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(SystemStateManifestService.class);
+        var appender = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            when(dataSource.getConnection()).thenThrow(new SQLException("SECRET connection password", "08001"));
+            when(registry.all()).thenReturn(List.of());
+            var result = service.capture();
+            assertEquals("partial", result.capture().completeness());
+            assertTrue(appender.list.stream().anyMatch(event -> event.getFormattedMessage().contains("exception=SQLException")
+                && event.getFormattedMessage().contains("sqlState=08001") && event.getFormattedMessage().contains("databaseSnapshot")));
+            assertTrue(appender.list.stream().noneMatch(event -> event.getFormattedMessage().contains("SECRET") || event.getThrowableProxy() != null));
+            String json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(result);
+            assertFalse(json.contains("08001"));
+            assertFalse(json.contains("SECRET"));
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
     }
 }

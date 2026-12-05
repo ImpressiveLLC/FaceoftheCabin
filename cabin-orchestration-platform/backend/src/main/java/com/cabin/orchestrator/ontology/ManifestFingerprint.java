@@ -12,20 +12,21 @@ import java.util.*;
 final class ManifestFingerprint {
     static final String VERSION = "w215-v1";
     static final ObjectMapper JSON = new ObjectMapper()
-        .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+        .enable(com.fasterxml.jackson.core.JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
 
     private ManifestFingerprint() {}
 
     static String hash(String component, List<JsonNode> rows) {
         try {
-            List<String> sorted = rows.stream().map(ManifestFingerprint::canonical).sorted().toList();
+            List<String> sorted = new ArrayList<>();
+            for (JsonNode row : rows) sorted.add(JSON.writeValueAsString(normalize(row)));
+            Collections.sort(sorted);
             String input = JSON.writeValueAsString(List.of(VERSION, component, sorted));
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                 .digest(input.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) { throw new IllegalStateException("Cannot fingerprint projection", e); }
     }
-
-    private static String canonical(JsonNode value) { return normalize(value).toString(); }
 
     private static JsonNode normalize(JsonNode value) {
         if (value.isObject()) {
@@ -40,7 +41,7 @@ final class ManifestFingerprint {
             value.forEach(item -> out.add(normalize(item)));
             return out;
         }
-        if (value.isFloatingPointNumber()) return JSON.getNodeFactory().numberNode(value.decimalValue().stripTrailingZeros());
+        if (value.isNumber()) return JSON.getNodeFactory().numberNode(value.decimalValue().stripTrailingZeros());
         return value;
     }
 }

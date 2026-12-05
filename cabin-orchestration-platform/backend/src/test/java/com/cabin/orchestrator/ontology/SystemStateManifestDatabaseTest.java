@@ -10,7 +10,9 @@ import org.springframework.jdbc.datasource.*;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
 import java.time.Instant;
+import java.sql.*;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -19,11 +21,12 @@ import static org.mockito.Mockito.*;
 class SystemStateManifestDatabaseTest {
     @Container static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine");
     private JdbcTemplate jdbc;
+    private SimpleDriverDataSource dataSource;
     private DeviceRegistry registry;
     private SystemStateManifestService service;
 
     @BeforeEach void setUp() {
-        var dataSource = new SimpleDriverDataSource(new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+        dataSource = new SimpleDriverDataSource(new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
         jdbc = new JdbcTemplate(dataSource);
         var mapper = new ObjectMapper();
         registry = mock(DeviceRegistry.class);
@@ -116,5 +119,43 @@ class SystemStateManifestDatabaseTest {
         assertNotEquals(first.semanticHash(), edited.semanticHash());
         jdbc.update("UPDATE device_discovery_result SET applied_at=now()");
         assertNotEquals(edited.semanticHash(), component(service.capture(),"discoveryProposals").semanticHash());
+    }
+
+    @Test void databaseEnforcesReadOnlyRepeatableSnapshotAcrossComponents() throws Exception {
+        device("before", "ASSIGNED");
+        AtomicBoolean inspected = new AtomicBoolean();
+        try (Connection connection = dataSource.getConnection()) {
+            // Delegate to the real PostgreSQL connection, probing it at the first capture SELECT.
+            Connection observed = mock(Connection.class, org.mockito.AdditionalAnswers.delegatesTo(connection));
+            doAnswer(call -> {
+                if (inspected.compareAndSet(false, true)) {
+                    try (Statement probe = connection.createStatement()) {
+                        try (ResultSet rows = probe.executeQuery("SHOW transaction_isolation")) {
+                            assertTrue(rows.next());
+                            assertEquals("repeatable read", rows.getString(1));
+                        }
+                        try (ResultSet rows = probe.executeQuery("SHOW transaction_read_only")) {
+                            assertTrue(rows.next());
+                            assertEquals("on", rows.getString(1));
+                        }
+                        try (ResultSet rows = probe.executeQuery("SELECT count(*) FROM device")) {
+                            assertTrue(rows.next());
+                            assertEquals(1, rows.getInt(1)); // Establish the actual snapshot.
+                        }
+                    }
+                    device("after", "CANDIDATE"); // Separate autocommit connection, after snapshot establishment.
+                }
+                return connection.createStatement();
+            }).when(observed).createStatement();
+            var source = mock(javax.sql.DataSource.class);
+            when(source.getConnection()).thenReturn(observed);
+            var captured = new SystemStateManifestService(source, registry, new DeviceCatalogService("/nonexistent/catalog.json")).capture();
+            assertTrue(inspected.get());
+            assertEquals("complete", captured.capture().completeness(), captured.capture().failedComponents().toString());
+            assertEquals(1, component(captured,"acceptedDevices").rowCount());
+            assertEquals(0, component(captured,"persistedCandidates").rowCount(), "later component must share the earlier snapshot");
+            assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM device", Integer.class));
+            verify(observed, never()).commit();
+        }
     }
 }

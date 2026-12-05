@@ -4,6 +4,8 @@ import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.stereotype.Service;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import javax.sql.DataSource;
 import java.sql.*;
 import java.io.Reader;
@@ -13,6 +15,7 @@ import java.util.*;
 /** Bounded capture of explicitly selected facts, not a backup or a reconstruction of the whole system. */
 @Service
 public class SystemStateManifestService {
+    private static final Logger log = LoggerFactory.getLogger(SystemStateManifestService.class);
     static final int MAX_ROWS = 10_000;
     static final int QUERY_SECONDS = 5;
     static final int MAX_ROW_CHARS = 16_384;
@@ -35,7 +38,7 @@ public class SystemStateManifestService {
     public record Candidates(String status, Integer persistedAndPresent, Integer volatileOnly, Integer persistedOnly,
                              Integer unknown, String consistency) {}
     public record Limits(String consistency, String historicalReconstruction, String deployedUiBuild,
-                         String effectiveFlags, String cloneLineage, List<String> excluded, int maxRowsPerComponent,
+                         String effectiveFlags, String cloneLineage, List<String> excluded, List<String> unavailableFields, int maxRowsPerComponent,
                          int queryTimeoutSeconds, int maxProjectionCharsPerComponent) {}
     public record Manifest(Capture capture, Ontology ontology, List<Component> components,
                            List<Revision> monitoringRevisions, Candidates candidates, Limits limits) {}
@@ -116,6 +119,7 @@ public class SystemStateManifestService {
                         projections.put(query.name(), read(connection, query.sql()));
                         connection.releaseSavepoint(savepoint);
                     } catch (Exception e) {
+                        logFailure(query.name(), e);
                         projections.remove(query.name());
                         failed.add(query.name());
                         connection.rollback(savepoint);
@@ -123,6 +127,7 @@ public class SystemStateManifestService {
                 }
             } finally { connection.rollback(); }
         } catch (Exception e) {
+            logFailure("databaseSnapshot", e);
             // Transaction/setup/connection failure means its snapshot cannot be attested.
             projections.clear();
             failed.clear();
@@ -159,7 +164,10 @@ public class SystemStateManifestService {
                 provenance.add(captured);
             }
             projections.put("candidateOverlay", new Projection(semantic, provenance));
-        } catch (RuntimeException e) { failed.add("candidateOverlay"); }
+        } catch (RuntimeException e) {
+            logFailure("candidateOverlay", e);
+            failed.add("candidateOverlay");
+        }
 
         List<Component> components = new ArrayList<>();
         for (Query query : QUERIES) components.add(component(query.name(), "postgres", projections.get(query.name())));
@@ -193,7 +201,21 @@ public class SystemStateManifestService {
                 "image".equals(catalog.source()) ? "classpath" : catalog.source()), List.copyOf(components), List.copyOf(revisions), candidates,
             new Limits("unproven: database snapshot and memory capture are separate", "unavailable", "unknown", "unknown", "unknown",
                 List.of("workflows", "discovery names, summaries, guides and sources", "connection strings", "raw config and attributes", "telemetry",
-                    "device names and actor identities", "D2 projection"), MAX_ROWS, QUERY_SECONDS, MAX_COMPONENT_CHARS));
+                    "device names and actor identities", "D2 projection"),
+                List.of("ontology.d2ProjectionHash", "limits.historicalReconstruction", "limits.deployedUiBuild",
+                    "limits.effectiveFlags", "limits.cloneLineage"), MAX_ROWS, QUERY_SECONDS, MAX_COMPONENT_CHARS));
+    }
+
+    // Driver/parser messages and stack traces can contain connection details or projected values.
+    // Keep useful server-side classification without copying those messages into logs or responses.
+    private static void logFailure(String component, Exception failure) {
+        String sqlState = failure instanceof SQLException sql && sql.getSQLState() != null
+            && sql.getSQLState().matches("[0-9A-Z]{5}") ? sql.getSQLState() : "unavailable";
+        String reason = failure instanceof SQLException ? "database read failed"
+            : failure instanceof IllegalStateException && "Capture limit".equals(failure.getMessage()) ? "capture limit exceeded"
+            : failure instanceof com.fasterxml.jackson.core.JsonProcessingException ? "invalid projected JSON" : "capture failed";
+        log.warn("State manifest component unavailable: component={}, exception={}, sqlState={}, reason={}",
+            component, failure.getClass().getSimpleName(), sqlState, reason);
     }
 
     private static Projection read(Connection connection, String sql) throws Exception {
