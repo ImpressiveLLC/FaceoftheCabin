@@ -184,6 +184,28 @@ class DemoAccessTest {
 
     // ── 4. Redaction ────────────────────────────────────────────────────────
 
+    // W-218: Spring drops path parameters and decodes before routing, so a respelled denied route must not
+    // pass as an allowed {id} read.
+    @Test
+    void aDeniedRouteStaysDeniedHoweverItIsSpelled() throws Exception {
+        String token = demoToken();
+        for (String path : List.of("/api/devices/candidates;a=b", "/api/devices/candidates;",
+                "/api/devices/previously-exposed;a=b", "/api/devices/catalog-shadow;a=b",
+                "/api/devices/candidat%65s", "/api/devices/previously%2Dexposed;a=b", "/api/devices/%E0%A4%A")) {
+            for (String method : List.of("GET", "HEAD")) {
+                var chain = new MockFilterChain();
+                assertEquals(403, run(method, path, token, chain).getStatus(), method + " " + path);
+                assertNull(chain.getRequest(), method + " " + path);
+            }
+        }
+        for (String path : List.of("/api/devices/z2m-Front%20Lamp", "/api/devices/ha-cabin-sensor.x%3Ay",
+                "/api/devices/reporting-relationships", "/api/devices/x/display-config")) {
+            var chain = new MockFilterChain();
+            run("GET", path, token, chain);
+            assertNotNull(chain.getRequest(), path);
+        }
+    }
+
     @Test
     void presenceClassRulesMatchR_DM_6() {
         List<DeviceReportingRelationship> none = List.of();
