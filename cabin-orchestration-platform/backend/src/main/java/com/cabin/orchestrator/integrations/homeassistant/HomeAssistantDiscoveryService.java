@@ -93,6 +93,10 @@ public class HomeAssistantDiscoveryService {
     // internal bookkeeping entirely.
     private final Map<String, Map<String, Object>> lastPolledAttrs = new ConcurrentHashMap<>();
     private final Map<String, String> lastPolledState = new ConcurrentHashMap<>();
+    // W-162: why a source is currently refused publication, so each reason is logged once.
+    private final Map<String, String> refusedSources = new ConcurrentHashMap<>();
+    // W-162: the assignment generation each baseline belongs to.
+    private final Map<String, Long> baselineGenerations = new ConcurrentHashMap<>();
 
     // Catalog S3b rule shadow (observation only). Optional so existing constructors and tests need no catalog.
     private com.cabin.orchestrator.ontology.DeviceCatalogService catalogService;
@@ -284,6 +288,9 @@ public class HomeAssistantDiscoveryService {
             String nativeId = nativeIdsByAddress.get(zigbeeAddresses.get(entity.entityId()));
             if (nativeId == null) nativeId = nativeParentFor(entity.entityId(), nativeIdsBySlug);
             if (nativeId != null) linkUnderNative(id, nativeId);
+            // W-162 (D29 N2): only a source with an explicit ASSIGNED record publishes. Decided here, from the
+            // registry as it is now, and before duplicate suppression, so no exception below can admit one.
+            if (!admittedToTelemetry(id)) continue;
             // A sensor entity of a Zigbee device repeats readings the native device already logs
             // (found 2026-10-21: the attic sensor charted twice, once per device id). The entity
             // keeps its live state above; only the duplicate TELEMETRY row is skipped, and only when
@@ -494,6 +501,32 @@ public class HomeAssistantDiscoveryService {
         eventPublisher.publish(new CabinEvent(
             UUID.randomUUID().toString(), deviceId, "TELEMETRY",
             AlertSeverityClassifier.classify(payload), Instant.now(), payload));
+    }
+
+    /**
+     * W-162: may this source publish TELEMETRY? Enabled is not part of the answer. A source that is refused, or
+     * that lost and regained assignment between polls, loses its diff baseline, so it starts fresh and replays
+     * nothing.
+     */
+    private boolean admittedToTelemetry(String deviceId) {
+        DeviceRegistry.TelemetryAdmission admission = registry.telemetryAdmission(deviceId);
+        if (admission.recorded().filter(DeviceLifecycleState::allowsActiveUse).isPresent()) {
+            refusedSources.remove(deviceId);
+            Long previous = baselineGenerations.put(deviceId, admission.generation());
+            if (previous != null && previous != admission.generation()) forgetBaseline(deviceId);
+            return true;
+        }
+        forgetBaseline(deviceId);
+        String reason = admission.recorded().map(Enum::name).orElse("NO_RECORD");
+        if (!reason.equals(refusedSources.put(deviceId, reason))) {
+            log.info("No telemetry for {}: lifecycle {}", deviceId, reason);
+        }
+        return false;
+    }
+
+    private void forgetBaseline(String deviceId) {
+        lastPolledAttrs.remove(deviceId);
+        lastPolledState.remove(deviceId);
     }
 
     /**
