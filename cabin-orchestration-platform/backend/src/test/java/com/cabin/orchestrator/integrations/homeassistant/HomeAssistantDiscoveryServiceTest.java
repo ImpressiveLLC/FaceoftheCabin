@@ -255,6 +255,8 @@ class HomeAssistantDiscoveryServiceTest {
     @Test
     void theDerivedDewPointNeverCarriesAnAmbientTemperatureReadingEvenWhenOneWasStored() {
         reportIndex("cabin", DEW_POINT, "41.0", temperatureClassF());
+        // W-162: only an assigned source publishes, so the poll below can reach the event stream.
+        assignAndBaseline("cabin");
         DeviceStatus first = registry.get(DEW_POINT_ID);
         // A reading stored before this change (the live record), then every kind of poll.
         Map<String, Object> seeded = new java.util.LinkedHashMap<>(first.attributes());
