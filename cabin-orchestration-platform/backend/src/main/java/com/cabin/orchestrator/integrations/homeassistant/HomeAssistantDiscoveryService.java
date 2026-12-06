@@ -45,6 +45,26 @@ public class HomeAssistantDiscoveryService {
     // SEN66 relative gas indexes (#244 7251776937 item 3), bound by exact "location|entity_id". These
     // entities carry no device_class, and a name is never used to classify one. Renaming one in Home
     // Assistant removes the binding until this list names the new id.
+    // The SEN66 PM1.0, PM4.0 and PM10 mass concentrations (W-165, box-3 enrollment), bound by exact
+    // "location|entity_id" too. PM1 and PM10 carry a device_class and PM4 carries none, so the class alone
+    // cannot classify all three; a unit other than micrograms per cubic metre, or a different class, makes
+    // the entity generic again.
+    private static final Map<String, PmChannel> PM_CHANNELS = Map.of(
+        "cabin|sensor.box_3_sen66_pm1_0", new PmChannel(DeviceType.PM1_SENSOR, "pm1"),
+        "cabin|sensor.box_3_sen66_pm4_0", new PmChannel(DeviceType.PM4_SENSOR, ""),
+        "cabin|sensor.box_3_sen66_pm10", new PmChannel(DeviceType.PM10_SENSOR, "pm10"));
+
+    private record PmChannel(DeviceType type, String deviceClass) {}
+
+    // W-165b: derived sources that carry the temperature device class but are not an ambient temperature
+    // (a dew point is a property of the air, not the air's temperature), by exact "location|entity_id".
+    // Discovery never stores such a reading under "temperature", and clears one already stored, so no chart
+    // field, freeze-risk workflow trigger or temperature tile can read it as ambient. Live history is not
+    // rewritten and an assigned record keeps its type until its owner retypes it. A dew-point field of its
+    // own waits for the derived-channel gate (provenance and both-input freshness).
+    private static final Set<String> NOT_AMBIENT_TEMPERATURE =
+        Set.of("cabin|sensor.box_3_dew_point_derived_sht45");
+
     private static final Map<String, DeviceType> INDEX_CHANNELS = Map.of(
         "cabin|sensor.box_3_sen66_voc_index", DeviceType.VOC_INDEX_SENSOR,
         "cabin|sensor.box_3_sen66_nox_index", DeviceType.NOX_INDEX_SENSOR);
@@ -145,6 +165,7 @@ public class HomeAssistantDiscoveryService {
             DeviceType type = boundType(location, entity, inferred);
             Set<DeviceCapability> capabilities = inferCapabilities(domain, type);
             String name = String.valueOf(entity.attributes().getOrDefault("friendly_name", entity.entityId()));
+            boolean notAmbient = NOT_AMBIENT_TEMPERATURE.contains(location + "|" + entity.entityId());
             DeviceDescriptor descriptor = new DeviceDescriptor(id, name, type, capabilities,
                 "ha_rest", entity.entityId(), false, location);
             Map<String, Object> attrs = new LinkedHashMap<>(entity.attributes());
@@ -189,7 +210,9 @@ public class HomeAssistantDiscoveryService {
                 // "unavailable" during a brief cloud-poll gap -- so a
                 // stray non-numeric value never lands in a numeric column.
                 String semanticField = semanticFieldFor(type);
-                if (type == DeviceType.PM2_5_SENSOR) {
+                if (notAmbient && "temperature".equals(semanticField)) semanticField = null;
+                if (type == DeviceType.PM2_5_SENSOR || type == DeviceType.PM1_SENSOR
+                        || type == DeviceType.PM4_SENSOR || type == DeviceType.PM10_SENSOR) {
                     Double concentration = concentrationOrNull(entity.state());
                     if (concentration != null) attrs.put(semanticField, concentration);
                 } else if (type == DeviceType.VOC_INDEX_SENSOR || type == DeviceType.NOX_INDEX_SENSOR) {
@@ -239,6 +262,7 @@ public class HomeAssistantDiscoveryService {
                 attrs.put("battery", attrs.get("battery_level"));
             }
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), attrs);
+            if (notAmbient) attrs.remove("temperature");
             registry.registerCandidate(descriptor, attrs);
             DeviceStatus current = registry.get(id);
             if (current == null) continue; // device was removed concurrently
@@ -247,9 +271,10 @@ public class HomeAssistantDiscoveryService {
             merged.putAll(attrs);
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), merged);
             // An unavailable reading or a changed unit or class must not leave the last value shown.
-            for (String field : List.of("pm2_5", "voc_index", "nox_index")) {
+            for (String field : List.of("pm2_5", "pm1", "pm4", "pm10", "voc_index", "nox_index")) {
                 if (!attrs.containsKey(field)) merged.remove(field);
             }
+            if (notAmbient) merged.remove("temperature");
             // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
             exposeBinaryValue(location, entity, merged);
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
@@ -623,6 +648,9 @@ public class HomeAssistantDiscoveryService {
             case AIR_QUALITY_SENSOR -> "airQualityIndex";
             case CO_SENSOR -> "co";
             case PM2_5_SENSOR -> "pm2_5";
+            case PM1_SENSOR -> "pm1";
+            case PM4_SENSOR -> "pm4";
+            case PM10_SENSOR -> "pm10";
             case VOC_INDEX_SENSOR -> "voc_index";
             case NOX_INDEX_SENSOR -> "nox_index";
             default -> null;
@@ -635,6 +663,13 @@ public class HomeAssistantDiscoveryService {
      */
     private static DeviceType boundType(String location, HomeAssistantAdapter.DiscoveredEntity entity,
             DeviceType inferred) {
+        PmChannel pm = PM_CHANNELS.get(location + "|" + entity.entityId());
+        if (pm != null) {
+            String unit = String.valueOf(entity.attributes().getOrDefault("unit_of_measurement", ""));
+            String deviceClass = String.valueOf(entity.attributes().getOrDefault("device_class", "")).trim();
+            return PM2_5_UNITS.contains(unit) && deviceClass.equals(pm.deviceClass())
+                ? pm.type() : DeviceType.HOME_ASSISTANT_ENTITY;
+        }
         DeviceType bound = INDEX_CHANNELS.get(location + "|" + entity.entityId());
         if (bound == null) return inferred;
         for (String key : List.of("unit_of_measurement", "device_class")) {

@@ -56,6 +56,17 @@ rebase or force-push), the resolver for the append-only tables every PR edits,
 merging only a clean PR pinned to the commit you checked, and which PRs wait
 for Nate.
 
+**Recall before asking, save after learning.** When a fact, master doc or id is
+missing, look in this order and stop at the first hit: the board and thread,
+Project docs and memory, the repo, Gmail/Drive/Calendar, then the web for
+anything that describes the world now. Ask the user only after that, in one
+question. Save what you learn where it belongs (decisions to git and the board,
+a found master doc to `docs/governance/rte/context-registry.md`, claim material
+never to GitHub) and keep a lane cursor (the last board comment id you read) so a
+long-lived session resumes by what is new. A first hit is a lead, not authority:
+verify provenance, later rulings and current state, and re-read the board summary
+and active holds because comments can be edited. Details: registry section 1a.
+
 **Decisions made where Claude can't commit (Claude web at the cabin — no
 Claude Code on the M920q) need an explicit hand-back, not just a good
 conversation.** Found 2026-08-06: a real, discussed, agreed decision about

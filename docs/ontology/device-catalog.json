@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "bf55e5e52bb26d640011851e41da0526526269c320d5a1da6dc4497daec31829",
+ "catalog_hash": "09abc7765f67afea930a95e45cbe91d297c47c3bf0455ee532d94bc327d69e69",
  "entries": [
   {
    "category": "CLIMATE",
@@ -547,6 +547,74 @@
     "reported_fields": "DeviceType.java",
     "triggers_naming_type": "docs/ontology.yaml"
    },
+   "id": "PM10_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "pm10"
+   ],
+   "stamp": {
+    "ontology_content_hash": "1ea47b57459219d3f457b561c40e785b0acdada977ba996380099d7f1c3ede5d",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "47974fdd12ceb8f09587181125a17a29e12b86084afb6c3e763885f4220162ff"
+   },
+   "status": "enum",
+   "triggers_naming_type": [
+    "device_type_pm10_sensor",
+    "pm10_mass_concentration"
+   ]
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "PM1_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "pm1"
+   ],
+   "stamp": {
+    "ontology_content_hash": "7977476daf952af1870a9a090fa0d7b86d37c08dacfdc22b1271b31c1e405966",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "5b1444d4caa830144dfc00505f8a01407618445f000aaf13d137a45f066466eb"
+   },
+   "status": "enum",
+   "triggers_naming_type": [
+    "device_type_pm1_sensor",
+    "pm1_mass_concentration"
+   ]
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
    "id": "PM2_5_SENSOR",
    "match_rule_ids": [
     "ha-16-pm2-5"
@@ -567,6 +635,40 @@
    "triggers_naming_type": [
     "device_type_pm2_5_sensor",
     "pm2_5_mass_concentration"
+   ]
+  },
+  {
+   "category": "CLIMATE",
+   "checkin_minutes": {
+    "non_zigbee": 30,
+    "zigbee_battery": 1560,
+    "zigbee_mains": 10
+   },
+   "field_sources": {
+    "category": "DeviceType.java",
+    "checkin_minutes": "seed",
+    "id": "DeviceType.java",
+    "match_rule_ids": "seed",
+    "protocols": "seed match rules",
+    "reported_fields": "DeviceType.java",
+    "triggers_naming_type": "docs/ontology.yaml"
+   },
+   "id": "PM4_SENSOR",
+   "match_rule_ids": [],
+   "protocols": [],
+   "reason": null,
+   "reported_fields": [
+    "pm4"
+   ],
+   "stamp": {
+    "ontology_content_hash": "79a5b9981c01b7b57f948a5c31b8bc5c45dd5d61e77619495f1b3788eba14e1c",
+    "seed_hash": "61bfb281e378b3bf1a59c6299faa2aaf37026f03beb41cf8f131b52303d4b4d9",
+    "source_hash": "05a5fb5b9df0c1546812617695b174a30192b724c9cb4c7fa80b5201d38f74ef"
+   },
+   "status": "enum",
+   "triggers_naming_type": [
+    "device_type_pm4_sensor",
+    "pm4_mass_concentration"
    ]
   },
   {
@@ -980,10 +1082,10 @@
   }
  ],
  "generated_from": {
-  "device_type_source_sha256": "e4ccc3ddba890eee5239e3b0991d9a20eabb1cd00ec9a3ff4aa1ecea6ba8788a",
+  "device_type_source_sha256": "09a835263a06a6f9c5ad652bc6dd7e62082d99faa1795756d091cf0c8294aed4",
   "generator_version": 1,
-  "ontology_sha256": "41a4967bbbd9f238980f67a109cf9fce15e39273055970857caf16d0329142b9",
-  "ontology_version_label": "0.7.0",
+  "ontology_sha256": "f31eb71b1c1cb8275106951ae4fb63b4e90d79eba614230931270b5126a74f59",
+  "ontology_version_label": "0.8.0",
   "seed_sha256": "72cc9115aa88cf51e4293b5726bc9bc1471083a1e63dac78ae3145e92945ae00"
  },
  "match_rules": [
