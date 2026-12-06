@@ -57,7 +57,11 @@
         }
       ],
       "bindings": [
-        "z2m-temp_kitchen"
+        "z2m-temp_kitchen",
+        "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity"
+      ],
+      "unprovenBindings": [
+        "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity"
       ]
     },
     "ambient-local": {
@@ -118,7 +122,10 @@
           "maxInclusive": false
         }
       ],
-      "bindings": []
+      "bindings": [
+        "z2m-temp_kitchen"
+      ],
+      "unprovenBindings": []
     },
     "freeze-precaution": {
       "version": 1,
@@ -161,7 +168,8 @@
           "maxInclusive": false
         }
       ],
-      "bindings": []
+      "bindings": [],
+      "unprovenBindings": []
     },
     "co2-ventilation": {
       "version": 1,
@@ -209,7 +217,8 @@
           "maxInclusive": false
         }
       ],
-      "bindings": []
+      "bindings": [],
+      "unprovenBindings": []
     },
     "battery-local": {
       "version": 1,
@@ -256,7 +265,8 @@
           "maxInclusive": true
         }
       ],
-      "bindings": []
+      "bindings": [],
+      "unprovenBindings": []
     },
     "aurora-forecast": {
       "version": 1,
@@ -285,8 +295,9 @@
           "maxInclusive": true
         }
       ],
-      "bindings": []
+      "bindings": [],
+      "unprovenBindings": []
     }
   },
-  "sourceSha256": "e6d774a41ea6ef669ca8bc32d3b0ad88348422d679475465096da0ca4ebfaef5"
+  "sourceSha256": "85893fe9bcbbe52ea37bfe068e893facf6e0c26c6d75779da7c9ee4f0a0fbe35"
 }

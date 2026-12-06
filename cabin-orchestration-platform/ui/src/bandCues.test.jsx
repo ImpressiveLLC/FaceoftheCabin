@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { bandBound, bandCue, reportTime } from "./bandCues";
+import { bandBound, bandCue, profilesFor, reportTime } from "./bandCues";
 import { AppContext, MnSeeView } from "./App.jsx";
 import { ThemeProvider } from "./ThemeProvider.jsx";
 
@@ -143,5 +143,117 @@ describe("the Monitoring tile", () => {
     expect(await screen.findByText("Synthetic Humidity")).toBeTruthy();
     expect(screen.queryByText(/humidity (normal|not classified)/i)).toBeNull();
     expect(urls(fetchMock).some((u) => u.includes("/checkin-details") || u.includes("/api/events?"))).toBe(false);
+  });
+});
+
+describe("W-222 P3b-1: more than one profile, and one-sided limits", () => {
+  const generic = (attributes, deviceId = ID) => ({ deviceId, name: "Synthetic", type: "TEMPERATURE_SENSOR", state: "ONLINE",
+    location: "cabin", attributes: { enabled: true, ...attributes } });
+  const text = (profileId, attributes) => bandCue({ device: generic(attributes), profileId, observedAt: AT,
+    interval: stated(1560), now: NOW, signedIn: true }).text;
+
+  it("binds the kitchen sensor under humidity and temperature, and nothing else", () => {
+    expect(profilesFor(ID)).toEqual(["indoor-rh", "ambient-local"]);
+    expect(profilesFor("z2m-temp_mech_room")).toEqual([]);
+    expect(profilesFor("ha-cabin-sensor-box-3-sen66-temperature")).toEqual([]);
+  });
+
+  it("reads temperature from the Celsius attribute and keeps the range out of the tile", () => {
+    expect(text("ambient-local", { temperature: 20 })).toBe("Temperature normal: Local preferred band");
+    expect(text("ambient-local", { temperature: 12.8 })).toBe("Temperature watch, low: Cool");
+    expect(text("ambient-local", { temperature: 2 })).toBe("Temperature alert, low: Local freeze precaution");
+  });
+
+  it("handles an upper-limit-only profile (CO2) the same way", () => {
+    expect(text("co2-ventilation", { co2: 800 })).toBe("CO2 normal: Below screening threshold");
+    expect(text("co2-ventilation", { co2: 1200 })).toBe("CO2 watch, high: Review ventilation trend (preferred 0 to 1000 ppm)");
+    expect(text("co2-ventilation", { co2: 1600 }))
+      .toBe("CO2 alert, high: High ventilation concern when persistent (preferred 0 to 1000 ppm)");
+  });
+
+  it("handles a lower-limit-only profile (battery) the same way", () => {
+    expect(text("battery-local", { battery: 100 })).toBe("Battery normal: Battery at or above 20%");
+    expect(text("battery-local", { battery: 15 })).toBe("Battery watch, low: Battery below 20% (preferred 20 to 100%)");
+    expect(text("battery-local", { battery: 5 }).startsWith("Battery alert, low")).toBe(true);
+  });
+
+  it("never classifies a device that reports no such field", () => {
+    expect(text("co2-ventilation", {})).toBe("CO2 not classified: no valid reading");
+  });
+});
+
+describe("the kitchen tile with two profiles", () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+  it("shows one line per profile and nothing for an unbound device", async () => {
+    const kitchen = { ...device(45), attributes: { enabled: true, temperature: 12.8, humidity: 45 } };
+    const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => {
+      if (url.includes("/checkin-details")) return { [ID]: { expectedMinutes: 1560, ...stated(1560) } };
+      if (url.includes("/api/events?")) return [{ sourceDeviceId: ID, timestamp: new Date(Date.now() - 3600000).toISOString(),
+        payload: { humidity: 45, temperature: 12.8 } }];
+      return {};
+    } }));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) })));
+    render(
+      <ThemeProvider>
+        <AppContext.Provider value={{ devices: [kitchen], displayConfigs: {} }}>
+          <MnSeeView devices={[kitchen]} activeLocation="cabin" active={false} reorderMode={false}
+            auth={{ authedFetch, signedIn: true }} />
+        </AppContext.Provider>
+      </ThemeProvider>
+    );
+    expect(await screen.findByText("Humidity normal: Preferred moisture range")).toBeTruthy();
+    expect(await screen.findByText("Temperature watch, low: Cool")).toBeTruthy();
+    expect(screen.getAllByText("reported 1 h ago").length).toBe(2); // one age line per cue
+  });
+});
+
+describe("W-222: Home Assistant ids carry unproven freshness (Cowork ruling 7455133697)", () => {
+  const BOX3_CO2 = "ha-cabin-sensor-box-3-sen66-co2";
+  const KIDDE_CO2 = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level";
+  const KIDDE_RH = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity";
+  const haCue = (deviceId, attributes, extra = {}) => bandCue({
+    device: { deviceId, name: "Synthetic", type: "HUMIDITY_SENSOR", state: "ONLINE", location: "cabin", attributes: { enabled: true, ...attributes } },
+    profileId: "indoor-rh",
+    // Even a fresh-looking report and a stated interval must not make a Home Assistant id Normal.
+    observedAt: AT, interval: stated(1560), now: NOW, signedIn: true, ...extra,
+  });
+
+  it("binds only the propose-yes Home Assistant id; both CO2 tiles stay unbound (B8)", () => {
+    expect(profilesFor(KIDDE_RH)).toEqual(["indoor-rh"]);
+    expect(profilesFor(KIDDE_CO2)).toEqual([]);
+    expect(profilesFor(BOX3_CO2)).toEqual([]);
+    expect(bandBound("ha-cabin-sensor-box-3-sen66-temperature")).toBe(false);
+  });
+
+  it("never reads Normal, however fresh the report looks", () => {
+    expect(haCue(KIDDE_RH, { humidity: 45 })).toMatchObject({ text: "Humidity not classified: freshness unknown", attn: "unavailable" });
+    expect(haCue(KIDDE_RH, { humidity: 45 }, { signedIn: false }).text).toBe("Humidity not classified: freshness unknown");
+  });
+
+  it("still shows Watch and Alert from the value, with the suffix", () => {
+    expect(haCue(KIDDE_RH, { humidity: 65 }).attn).toBe("alert");
+  });
+
+  it("a native Zigbee id may still read Normal", () => {
+    expect(cue(45).attn).toBe("normal");
+  });
+
+  it("asks for no report times for ids that can never use them", async () => {
+    const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => (url.includes("/checkin-details") ? {} : []) }));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) })));
+    const rh = { deviceId: KIDDE_RH, name: "Synthetic RH", type: "HUMIDITY_SENSOR", state: "ONLINE", location: "cabin",
+      attributes: { enabled: true, humidity: 45 } };
+    render(
+      <ThemeProvider>
+        <AppContext.Provider value={{ devices: [rh], displayConfigs: {} }}>
+          <MnSeeView devices={[rh]} activeLocation="cabin" active={false} reorderMode={false}
+            auth={{ authedFetch, signedIn: true }} />
+        </AppContext.Provider>
+      </ThemeProvider>
+    );
+    expect(await screen.findByText("Humidity not classified: freshness unknown")).toBeTruthy();
+    expect(authedFetch.mock.calls.some((c) => c[0].includes("/api/events?"))).toBe(false);
+    cleanup(); vi.unstubAllGlobals();
   });
 });

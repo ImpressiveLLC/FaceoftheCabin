@@ -5,6 +5,8 @@ import yaml
 
 import generate_attention_profiles as ga
 
+KIDDE_RH = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity"
+
 
 class AttentionProfileGeneratorTest(unittest.TestCase):
     def setUp(self):
@@ -65,12 +67,31 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.source["profiles"].append(copy.deepcopy(self.profile("indoor-rh")))
         self.assert_refused("declared twice")
 
-    def test_only_the_ruled_first_tile_is_bound(self):
+    def test_only_the_ruled_tiles_are_bound(self):
+        # The kitchen humidity binding is ruled (#244 7289203449). The kitchen temperature binding is W-222 P3b-1,
+        # provisional on Nate's answer to Q1 and Cowork's ruling; widen this list only with a ruling.
         profiles = ga.build(self.source, self.ontology)["profiles"]
         self.assertEqual(
             {pid: p["bindings"] for pid, p in profiles.items() if p["bindings"]},
-            {"indoor-rh": ["z2m-temp_kitchen"]},
+            {
+                "indoor-rh": ["z2m-temp_kitchen", KIDDE_RH],
+                "ambient-local": ["z2m-temp_kitchen"],
+            },
         )
+        # co2-ventilation stays unbound: B8 holds persistent classification and the Kidde CO2 field is not proven direct.
+        self.assertEqual(profiles["co2-ventilation"]["bindings"], [])
+        # Only the Home Assistant ids carry the unproven-freshness flag; the native Zigbee id does not.
+        self.assertEqual(profiles["indoor-rh"]["unprovenBindings"], [KIDDE_RH])
+        self.assertEqual(profiles["ambient-local"]["unprovenBindings"], [])
+
+    def test_a_home_assistant_id_needs_the_unproven_flag(self):
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity"}]
+        self.assert_refused("freshness: unproven only")
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity", "freshness": "fresh"}]
+        self.assert_refused("freshness: unproven only")
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity", "freshness": "unproven"}]
+        profiles = ga.build(self.source, self.ontology)["profiles"]
+        self.assertEqual(profiles["indoor-rh"]["unprovenBindings"], ["ha-cabin-sensor-humidity"])
 
     def test_a_binding_that_is_not_native_zigbee_is_refused(self):
         self.profile("indoor-rh")["bindings"] = ["ha-cabin-sensor-humidity"]
