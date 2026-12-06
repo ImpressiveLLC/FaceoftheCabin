@@ -33,6 +33,7 @@ profiles:
     selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
     sources: [local-ontology]
     note: "Occupied indoor air. Local preference, not a health or device standard."
+    bindings: [z2m-temp_kitchen]   # W-222 P3b-1, provisional on Q1 (occupied room)
     bands:
       - {state: alert, direction: low, range: "(-inf, 3.3)", label: "Local freeze precaution", ontology_range: freeze_risk}
       - {state: watch, direction: low, range: "[3.3, 15.5)", label: "Cool", ontology_range: cold}

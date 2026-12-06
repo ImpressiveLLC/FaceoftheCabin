@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { bandBound, bandCue, reportTime } from "./bandCues";
+import { bandBound, bandCue, profilesFor, reportTime } from "./bandCues";
 import { AppContext, MnSeeView } from "./App.jsx";
 import { ThemeProvider } from "./ThemeProvider.jsx";
 
@@ -143,5 +143,67 @@ describe("the Monitoring tile", () => {
     expect(await screen.findByText("Synthetic Humidity")).toBeTruthy();
     expect(screen.queryByText(/humidity (normal|not classified)/i)).toBeNull();
     expect(urls(fetchMock).some((u) => u.includes("/checkin-details") || u.includes("/api/events?"))).toBe(false);
+  });
+});
+
+describe("W-222 P3b-1: more than one profile, and one-sided limits", () => {
+  const generic = (attributes, deviceId = ID) => ({ deviceId, name: "Synthetic", type: "TEMPERATURE_SENSOR", state: "ONLINE",
+    location: "cabin", attributes: { enabled: true, ...attributes } });
+  const text = (profileId, attributes) => bandCue({ device: generic(attributes), profileId, observedAt: AT,
+    interval: stated(1560), now: NOW, signedIn: true }).text;
+
+  it("binds the kitchen sensor under humidity and temperature, and nothing else", () => {
+    expect(profilesFor(ID)).toEqual(["indoor-rh", "ambient-local"]);
+    expect(profilesFor("z2m-temp_mech_room")).toEqual([]);
+    expect(profilesFor("ha-cabin-sensor-box-3-sen66-co2")).toEqual([]);
+  });
+
+  it("reads temperature from the Celsius attribute and keeps the range out of the tile", () => {
+    expect(text("ambient-local", { temperature: 20 })).toBe("Temperature normal: Local preferred band");
+    expect(text("ambient-local", { temperature: 12.8 })).toBe("Temperature watch, low: Cool");
+    expect(text("ambient-local", { temperature: 2 })).toBe("Temperature alert, low: Local freeze precaution");
+  });
+
+  it("handles an upper-limit-only profile (CO2) the same way", () => {
+    expect(text("co2-ventilation", { co2: 800 })).toBe("CO2 normal: Below screening threshold");
+    expect(text("co2-ventilation", { co2: 1200 })).toBe("CO2 watch, high: Review ventilation trend (preferred 0 to 1000 ppm)");
+    expect(text("co2-ventilation", { co2: 1600 }))
+      .toBe("CO2 alert, high: High ventilation concern when persistent (preferred 0 to 1000 ppm)");
+  });
+
+  it("handles a lower-limit-only profile (battery) the same way", () => {
+    expect(text("battery-local", { battery: 100 })).toBe("Battery normal: Battery at or above 20%");
+    expect(text("battery-local", { battery: 15 })).toBe("Battery watch, low: Battery below 20% (preferred 20 to 100%)");
+    expect(text("battery-local", { battery: 5 }).startsWith("Battery alert, low")).toBe(true);
+  });
+
+  it("never classifies a device that reports no such field", () => {
+    expect(text("co2-ventilation", {})).toBe("CO2 not classified: no valid reading");
+  });
+});
+
+describe("the kitchen tile with two profiles", () => {
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+  it("shows one line per profile and nothing for an unbound device", async () => {
+    const kitchen = { ...device(45), attributes: { enabled: true, temperature: 12.8, humidity: 45 } };
+    const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => {
+      if (url.includes("/checkin-details")) return { [ID]: { expectedMinutes: 1560, ...stated(1560) } };
+      if (url.includes("/api/events?")) return [{ sourceDeviceId: ID, timestamp: new Date(Date.now() - 3600000).toISOString(),
+        payload: { humidity: 45, temperature: 12.8 } }];
+      return {};
+    } }));
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) })));
+    render(
+      <ThemeProvider>
+        <AppContext.Provider value={{ devices: [kitchen], displayConfigs: {} }}>
+          <MnSeeView devices={[kitchen]} activeLocation="cabin" active={false} reorderMode={false}
+            auth={{ authedFetch, signedIn: true }} />
+        </AppContext.Provider>
+      </ThemeProvider>
+    );
+    expect(await screen.findByText("Humidity normal: Preferred moisture range")).toBeTruthy();
+    expect(await screen.findByText("Temperature watch, low: Cool")).toBeTruthy();
+    expect(screen.getAllByText("reported 1 h ago").length).toBe(1);
   });
 });

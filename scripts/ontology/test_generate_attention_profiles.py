@@ -65,11 +65,13 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.source["profiles"].append(copy.deepcopy(self.profile("indoor-rh")))
         self.assert_refused("declared twice")
 
-    def test_only_the_ruled_first_tile_is_bound(self):
+    def test_only_the_ruled_tiles_are_bound(self):
+        # The kitchen humidity binding is ruled (#244 7289203449). The kitchen temperature binding is W-222 P3b-1,
+        # provisional on Nate's answer to Q1 and Cowork's ruling; widen this list only with a ruling.
         profiles = ga.build(self.source, self.ontology)["profiles"]
         self.assertEqual(
             {pid: p["bindings"] for pid, p in profiles.items() if p["bindings"]},
-            {"indoor-rh": ["z2m-temp_kitchen"]},
+            {"indoor-rh": ["z2m-temp_kitchen"], "ambient-local": ["z2m-temp_kitchen"]},
         )
 
     def test_a_binding_that_is_not_native_zigbee_is_refused(self):

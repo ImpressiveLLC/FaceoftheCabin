@@ -118,7 +118,9 @@
           "maxInclusive": false
         }
       ],
-      "bindings": []
+      "bindings": [
+        "z2m-temp_kitchen"
+      ]
     },
     "freeze-precaution": {
       "version": 1,
@@ -288,5 +290,5 @@
       "bindings": []
     }
   },
-  "sourceSha256": "e6d774a41ea6ef669ca8bc32d3b0ad88348422d679475465096da0ca4ebfaef5"
+  "sourceSha256": "4c09881dd5d2bad7447c13dd4907743384ef3a28bfa705c12bbbf180df0ac1cb"
 }

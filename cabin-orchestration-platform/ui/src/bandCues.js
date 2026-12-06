@@ -1,24 +1,34 @@
-// W-177 P3: the humidity band line on a Monitoring tile (Cowork ruling 7289203449). A tile gets one only when
-// a profile binds its device id. Nothing here raises, clears or changes an alert.
+// W-177 P3 and W-222 P3b-1: the band lines on a Monitoring tile (Cowork ruling 7289203449). A tile gets a line
+// for each profile that binds its device id, and nothing when none does: a device with no known limit shows no
+// text at all. One-sided profiles (CO2, battery) work the same way. Nothing here raises, clears or changes an alert.
 import { useEffect, useState } from "react";
 import data from "./attentionProfiles.json";
 import { bandFor } from "./bandFor";
 import { readingNumber } from "./readingFormat";
 
-const PROFILE_ID = "indoor-rh";
-const FIELD = "humidity";
+// Which attribute and report field a profile's element reads, and the word the tile uses. A mapping, not a limit.
+const ELEMENTS = {
+  humidity_percent: { field: "humidity", noun: "Humidity" },
+  temperature_celsius: { field: "temperature", noun: "Temperature" },
+  carbon_dioxide_concentration: { field: "co2", noun: "CO2" },
+  battery_percent: { field: "battery", noun: "Battery" },
+};
+const DEFAULT_PROFILE = "indoor-rh";
 // Longer than the longest check-in window (26 h), so a reading that has gone stale is still found and named.
 const LOOKBACK = "48h";
 const REFRESH_MS = 60000;
 
-export const bandBound = (deviceId) => data.profiles[PROFILE_ID].bindings.includes(deviceId);
+// The profile ids that bind this exact device id and read an element this tile can show.
+export const profilesFor = (deviceId) => Object.entries(data.profiles)
+  .filter(([, p]) => p.bindings.includes(deviceId) && ELEMENTS[p.element]).map(([id]) => id);
+export const bandBound = (deviceId) => profilesFor(deviceId).length > 0;
 
 // The time of the report that carried the value on screen, or null when no report is known to carry it.
-export function reportTime(rows, deviceId, shown) {
+export function reportTime(rows, deviceId, shown, field = ELEMENTS.humidity_percent.field) {
   const value = readingNumber(shown);
   const row = Array.isArray(rows) && rows.find((r) =>
-    r?.sourceDeviceId === deviceId && readingNumber(r.payload?.[FIELD]) !== null);
-  return row && value !== null && readingNumber(row.payload[FIELD]) === value ? row.timestamp : null;
+    r?.sourceDeviceId === deviceId && readingNumber(r.payload?.[field]) !== null);
+  return row && value !== null && readingNumber(row.payload[field]) === value ? row.timestamp : null;
 }
 
 function age(observedAt, now) {
@@ -27,33 +37,42 @@ function age(observedAt, now) {
   return minutes < 60 ? `reported ${minutes} min ago` : `reported ${Math.floor(minutes / 60)} h ago`;
 }
 
+// Temperature stays in the tooltip: the profile is in Celsius and the tile may show Fahrenheit.
+function preferredRange(band, unit) {
+  const u = unit === "%" ? "%" : ` ${unit}`;
+  if (band.min === null) return `preferred below ${band.max}${u}`;
+  if (band.max === null) return `preferred ${band.min}${u} or more`;
+  return `preferred ${band.min} to ${band.max}${u}`;
+}
+
 const stateWords = ({ state, direction }) => (direction ? `${state}, ${direction}` : state);
 
 // { text, attn, age, title } for one bound device. attn is the W-109 chip state.
-export function bandCue({ device, observedAt = null, interval, now, signedIn = false }) {
-  const profile = data.profiles[PROFILE_ID];
+export function bandCue({ device, observedAt = null, interval, now, signedIn = false, profileId = DEFAULT_PROFILE }) {
+  const profile = data.profiles[profileId];
+  const { field, noun } = ELEMENTS[profile.element];
   const preferred = profile.bands.find((b) => b.state === "normal");
   // W-181: only an interval someone stated (a person or the device's adapter) says how long a reading stays current.
   // A built-in default is the hub's lateness assumption, so it never makes a reading Normal.
   const stated = interval?.source === "declared" || interval?.source === "adapter";
   const maxAgeMs = stated && Number.isFinite(interval.freshnessMinutes) ? interval.freshnessMinutes * 60000 : undefined;
-  const result = bandFor(PROFILE_ID, device.attributes?.[FIELD], observedAt, now, { maxAgeMs });
-  const title = `Profile ${PROFILE_ID} version ${result.version}. ${profile.note}`;
+  const result = bandFor(profileId, device.attributes?.[field], observedAt, now, { maxAgeMs });
+  const title = `Profile ${profileId} version ${result.version}. ${profile.note}`;
   const cue = (text, attn) => ({ text, attn, age: observedAt ? age(observedAt, now) : null, title });
 
   if (result.state === "stale") {
     const last = result.lastKnown;
-    return cue(`Humidity reading is stale${last ? `. Last known ${stateWords(last)}: ${last.label}` : ""}`,
+    return cue(`${noun} reading is stale${last ? `. Last known ${stateWords(last)}: ${last.label}` : ""}`,
       last?.state === "alert" ? "last-known-alert" : "unavailable");
   }
   if (result.state === "unclassified") {
     const why = result.reason === "no_value" || result.reason === "out_of_domain" ? "no valid reading"
       : !signedIn ? "sign in to check how recent it is" : "freshness unknown";
-    return cue(`Humidity not classified: ${why}`, "unavailable");
+    return cue(`${noun} not classified: ${why}`, "unavailable");
   }
-  const range = result.state === "normal" ? "" : ` (preferred ${preferred.min} to ${preferred.max}%)`;
+  const range = result.state === "normal" || profile.unit === "Cel" ? "" : ` (${preferredRange(preferred, profile.unit)})`;
   const unproven = result.reason ? ", freshness unknown" : "";
-  return cue(`Humidity ${stateWords(result)}: ${result.label}${range}${unproven}`, result.state);
+  return cue(`${noun} ${stateWords(result)}: ${result.label}${range}${unproven}`, result.state);
 }
 
 // Band cues by device id for the bound devices in this list. Reads nothing when none is bound. The check-in
@@ -73,7 +92,7 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
       if (!cancelled) setWindows(details || {});
       if (!signedIn) { if (!cancelled) setReports({}); return; }
       const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(
-        `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=5`)]));
+        `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=20`)]));
       if (!cancelled) setReports(Object.fromEntries(rows));
     };
     load();
@@ -82,11 +101,16 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   }, [ids, apiBase, authedFetch, signedIn]);
 
   const now = Date.now();
-  return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId, bandCue({
-    device,
-    observedAt: reportTime(reports[device.deviceId], device.deviceId, device.attributes?.[FIELD]),
-    interval: windows[device.deviceId],
-    now,
-    signedIn,
-  })]));
+  // One list of cues per bound device, one cue per profile that binds it.
+  return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId,
+    profilesFor(device.deviceId).map((profileId) => {
+      const field = ELEMENTS[data.profiles[profileId].element].field;
+      return bandCue({
+        device, profileId,
+        observedAt: reportTime(reports[device.deviceId], device.deviceId, device.attributes?.[field], field),
+        interval: windows[device.deviceId],
+        now,
+        signedIn,
+      });
+    })]));
 }

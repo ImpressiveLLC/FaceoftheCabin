@@ -8081,10 +8081,14 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
       {footnote && <div className="kpi-footnote">{footnote}</div>}
-      {bandCue && (
-        <div className="kpi-footnote" title={bandCue.title}>
-          <span data-attn-chip={signal ? bandCue.attn : undefined}>{bandCue.text}</span>
-          {bandCue.age && <div>{bandCue.age}</div>}
+      {bandCue?.length > 0 && (
+        <div className="kpi-footnote">
+          {bandCue.map((cue) => (
+            <div key={cue.title} title={cue.title}>
+              <span data-attn-chip={signal ? cue.attn : undefined}>{cue.text}</span>
+            </div>
+          ))}
+          {bandCue[0].age && <div>{bandCue[0].age}</div>}
         </div>
       )}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>
