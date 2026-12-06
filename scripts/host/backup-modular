@@ -3,9 +3,12 @@
 # Installed on the M920q as /usr/local/bin/backup-modular and run by the systemd
 # timers backup-home / backup-configs / backup-services / backup-data (about 02:00).
 #
-# Pruning is OFF by default (2026-12-06, Codex review of PR 706 and Cowork ruling on the single
-# pruning authority): the automatic storage trim already prunes backups. Set BACKUP_PRUNE=1 in the
-# unit environment to turn script pruning on; even then it prunes only after a fully clean run.
+# Pruning is ON by default (Nate, 2026-12-06: fix the pruning and have it on). This script is the
+# retention authority per backup type; the host cabin-storage-trim-agent (W-11b) stays as the
+# disk-pressure valve (trims the oldest dated folders only at or above 70% disk, never fewer than
+# 3 per folder), so with KEEP of 7 or more per type the two do not overlap in normal operation.
+# BACKUP_PRUNE=0 in the unit environment turns script pruning off. Pruning only ever follows a
+# fully clean run (every copy exited exactly 0, today's snapshot is not empty).
 #
 # Changed 2026-10-10 (W-48). The previous version made a FULL copy into a new dated
 # folder every night and never deleted any, so /storage/backups reached 640 GB of a
@@ -32,7 +35,7 @@ esac
 
 mkdir -p "$BASE"
 
-PRUNE="${BACKUP_PRUNE:-0}"   # script retention is off unless BACKUP_PRUNE=1
+PRUNE="${BACKUP_PRUNE:-1}"   # script retention is on unless BACKUP_PRUNE=0
 CLEAN=1                      # stays 1 only while every copy exits exactly 0
 
 # sync_dir required|optional SRC DEST: one rsync.
@@ -95,9 +98,9 @@ case "$TYPE" in
     ;;
 esac
 
-# Prune, only when BACKUP_PRUNE=1 and every copy above exited exactly 0 (CLEAN=1). Only
-# directories named exactly YYYY-MM-DD directly under $ROOT, oldest first, never today's.
-if [ "$PRUNE" != 1 ] || [ "$CLEAN" != 1 ]; then
+# Prune, unless BACKUP_PRUNE=0, and only when every copy above exited exactly 0 (CLEAN=1)
+# and today's snapshot is not empty. Only directories named exactly YYYY-MM-DD directly under $ROOT, oldest first, never today's.
+if [ "$PRUNE" = 0 ] || [ "$CLEAN" != 1 ] || [ -z "$(ls -A "$BASE")" ]; then
   exit 0
 fi
 find "$ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended      -regex '.*/[0-9]{4}-[0-9]{2}-[0-9]{2}' -printf '%f

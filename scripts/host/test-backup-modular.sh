@@ -16,10 +16,14 @@ seed() {
   for d in "$@"; do mkdir -p "$T/storage/$d"; done
   for i in $(seq 1 16); do mkdir -p "$T/storage/backups/$type/2026-11-$(printf %02d "$i")"; done
 }
-# run TYPE RSYNC_RC PRUNE   (sets RC and SNAPS = snapshot dirs left, including today's)
+# run TYPE RSYNC_RC PRUNE   (PRUNE "" means unset = default on; sets RC and SNAPS = snapshot dirs left, including today's)
 run() {
   set +e
-  PATH="$T/bin:$PATH" FAKE_RC="$2" BACKUP_PRUNE="$3" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
+  if [ -n "$3" ]; then
+    PATH="$T/bin:$PATH" FAKE_RC="$2" BACKUP_PRUNE="$3" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
+  else
+    PATH="$T/bin:$PATH" FAKE_RC="$2" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
+  fi
   set -e
   SNAPS=$(ls "$T/storage/backups/$1" | wc -l)
 }
@@ -27,7 +31,8 @@ fail() { echo "FAIL: $1 (rc=$RC snaps=$SNAPS)"; exit 1; }
 SV="services homeassistant"                 # required services sources; docker is optional and absent
 DT="data documents cabin weather"           # required data sources
 
-seed services $SV; run services 0 0;  [ "$RC" = 0 ]  && [ "$SNAPS" = 17 ] || fail "default is prune OFF: clean run keeps all 16 old plus today"
+seed services $SV; run services 0 0;  [ "$RC" = 0 ]  && [ "$SNAPS" = 17 ] || fail "BACKUP_PRUNE=0 turns pruning off: keeps all 16 old plus today"
+seed services $SV; run services 0 "";  [ "$RC" = 0 ]  && [ "$SNAPS" = 14 ] || fail "default is prune ON: clean run prunes to 14"
 seed services $SV; run services 0 1;  [ "$RC" = 0 ]  && [ "$SNAPS" = 14 ] || fail "PRUNE=1 clean run prunes to 14; absent optional docker skipped"
 seed services $SV; run services 24 1; [ "$RC" = 0 ]  && [ "$SNAPS" = 17 ] || fail "exit 24 finishes but never prunes"
 seed services $SV; run services 23 1; [ "$RC" = 23 ] && [ "$SNAPS" = 17 ] || fail "exit 23 fails the run, no prune"
@@ -37,4 +42,4 @@ seed services;                run services 0 1; [ "$RC" = 2 ] && [ "$SNAPS" -ge 
 seed data $DT;                run data 0 1;     [ "$RC" = 0 ] && [ "$SNAPS" = 14 ] || fail "data clean run with PRUNE=1 prunes to 14"
 seed data data documents;     run data 0 1;     [ "$RC" = 2 ] && [ "$SNAPS" -ge 16 ] || fail "data with required sources missing must fail and keep every old snapshot"
 seed data;                    run data 0 1;     [ "$RC" = 2 ] && [ "$SNAPS" -ge 16 ] || fail "all data sources missing must fail and keep every old snapshot"
-echo "PASS: 10 cases"
+echo "PASS: 11 cases"
