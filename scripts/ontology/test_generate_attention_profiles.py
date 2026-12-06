@@ -5,6 +5,10 @@ import yaml
 
 import generate_attention_profiles as ga
 
+KIDDE_RH = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity"
+KIDDE_CO2 = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level"
+BOX3_CO2 = "ha-cabin-sensor-box-3-sen66-co2"
+
 
 class AttentionProfileGeneratorTest(unittest.TestCase):
     def setUp(self):
@@ -71,8 +75,24 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         profiles = ga.build(self.source, self.ontology)["profiles"]
         self.assertEqual(
             {pid: p["bindings"] for pid, p in profiles.items() if p["bindings"]},
-            {"indoor-rh": ["z2m-temp_kitchen"], "ambient-local": ["z2m-temp_kitchen"]},
+            {
+                "indoor-rh": ["z2m-temp_kitchen", KIDDE_RH],
+                "ambient-local": ["z2m-temp_kitchen"],
+                "co2-ventilation": [KIDDE_CO2, BOX3_CO2],
+            },
         )
+        # Only the Home Assistant ids carry the unproven-freshness flag; the native Zigbee id does not.
+        self.assertEqual(profiles["indoor-rh"]["unprovenBindings"], [KIDDE_RH])
+        self.assertEqual(profiles["ambient-local"]["unprovenBindings"], [])
+
+    def test_a_home_assistant_id_needs_the_unproven_flag(self):
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity"}]
+        self.assert_refused("freshness: unproven only")
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity", "freshness": "fresh"}]
+        self.assert_refused("freshness: unproven only")
+        self.profile("indoor-rh")["bindings"] = [{"id": "ha-cabin-sensor-humidity", "freshness": "unproven"}]
+        profiles = ga.build(self.source, self.ontology)["profiles"]
+        self.assertEqual(profiles["indoor-rh"]["unprovenBindings"], ["ha-cabin-sensor-humidity"])
 
     def test_a_binding_that_is_not_native_zigbee_is_refused(self):
         self.profile("indoor-rh")["bindings"] = ["ha-cabin-sensor-humidity"]

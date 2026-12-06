@@ -18,7 +18,11 @@ profiles:
     selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
     sources: [epa-rh]
     note: "Indoor room air only, not outdoor, attic or duct humidity. Normal means only this range."
-    bindings: [z2m-temp_kitchen]   # first P3 tile (#244 7289203449)
+    bindings:
+      - z2m-temp_kitchen   # first P3 tile (#244 7289203449)
+      # W-222, Cowork ruling 7455133697: Home Assistant ids carry no real report time yet, so they may show
+      # Watch or Alert but never Normal. Plan note section 3, rows marked propose-yes only.
+      - {id: ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity, freshness: unproven}
     bands:
       - {state: watch, direction: low, range: "[0, 30)", label: "Dry", ontology_range: dry}
       - {state: normal, range: "[30, 50]", label: "Preferred moisture range"}
@@ -64,6 +68,9 @@ profiles:
     selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
     sources: [mdh-co2, hse-co2]
     note: "A ventilation proxy for an occupied room, never a statement that the air is safe."
+    bindings:
+      - {id: ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level, freshness: unproven}
+      - {id: ha-cabin-sensor-box-3-sen66-co2, freshness: unproven}
     bands:
       - {state: normal, range: "[0, 1000)", label: "Below screening threshold"}
       - {state: watch, direction: high, range: "[1000, 1500]", label: "Review ventilation trend"}

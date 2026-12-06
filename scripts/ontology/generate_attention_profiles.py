@@ -131,17 +131,30 @@ def build(source, ontology):
             low = bands[0]
             if not (low["state"] == "alert" and low["min"] is None and low["max"] is not None and low["max"] >= limit):
                 raise ProfileError(f"{pid}: the freeze alert below {limit} C must not be weakened")
-        bindings = raw.get("bindings") or []
-        for device in bindings:
-            # A native Zigbee row's report time is a real report; other sources do not carry one yet.
-            if not str(device).startswith("z2m-"):
-                raise ProfileError(f"{pid}: binding {device!r} is not a native Zigbee device id")
+        # A binding is a bare id (a native Zigbee row, whose report time is a real report) or a mapping
+        # {id, freshness: unproven} for any other source (W-222, Cowork ruling 7455133697): that id may show
+        # Watch or Alert from its value but never Normal. A non-native id without the flag is still refused.
+        bindings, unproven = [], []
+        for entry in raw.get("bindings") or []:
+            if isinstance(entry, dict):
+                device = entry.get("id")
+                if set(entry) - {"id", "freshness"} or not device or entry.get("freshness") != "unproven":
+                    raise ProfileError(f"{pid}: a binding mapping takes an id and freshness: unproven only")
+                unproven.append(device)
+            else:
+                device = entry
+                # A native Zigbee row's report time is a real report; other sources do not carry one yet.
+                if not str(device).startswith("z2m-"):
+                    raise ProfileError(f"{pid}: binding {device!r} is not a native Zigbee device id")
+            if device in bindings:
+                raise ProfileError(f"{pid}: {device} is bound twice")
             if any(device in p["bindings"] and p["element"] == element for p in profiles.values()):
                 raise ProfileError(f"{pid}: {device} already has a profile for {element}")
+            bindings.append(device)
         profiles[pid] = {
             "version": raw["version"], "element": element, "feeder": raw.get("feeder"), "unit": raw["unit"],
             "domain": domain, "selected": raw["selected"], "sources": raw["sources"], "note": raw["note"],
-            "bands": bands, "bindings": bindings,
+            "bands": bands, "bindings": bindings, "unprovenBindings": unproven,
         }
     return {
         "generatedBy": "scripts/ontology/generate_attention_profiles.py",

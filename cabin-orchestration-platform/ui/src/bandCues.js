@@ -21,6 +21,8 @@ const REFRESH_MS = 60000;
 // The profile ids that bind this exact device id and read an element this tile can show.
 export const profilesFor = (deviceId) => Object.entries(data.profiles)
   .filter(([, p]) => p.bindings.includes(deviceId) && ELEMENTS[p.element]).map(([id]) => id);
+// W-222 (Cowork ruling 7455133697): a non-native id carries no real report time, so it never reads Normal.
+const unprovenFor = (profileId, deviceId) => !!data.profiles[profileId]?.unprovenBindings?.includes(deviceId);
 export const bandBound = (deviceId) => profilesFor(deviceId).length > 0;
 
 // The time of the report that carried the value on screen, or null when no report is known to carry it.
@@ -51,6 +53,8 @@ const stateWords = ({ state, direction }) => (direction ? `${state}, ${direction
 export function bandCue({ device, observedAt = null, interval, now, signedIn = false, profileId = DEFAULT_PROFILE }) {
   const profile = data.profiles[profileId];
   const { field, noun } = ELEMENTS[profile.element];
+  const unprovenId = unprovenFor(profileId, device.deviceId);
+  if (unprovenId) { observedAt = null; interval = undefined; }
   const preferred = profile.bands.find((b) => b.state === "normal");
   // W-181: only an interval someone stated (a person or the device's adapter) says how long a reading stays current.
   // A built-in default is the hub's lateness assumption, so it never makes a reading Normal.
@@ -67,7 +71,7 @@ export function bandCue({ device, observedAt = null, interval, now, signedIn = f
   }
   if (result.state === "unclassified") {
     const why = result.reason === "no_value" || result.reason === "out_of_domain" ? "no valid reading"
-      : !signedIn ? "sign in to check how recent it is" : "freshness unknown";
+      : !signedIn && !unprovenId ? "sign in to check how recent it is" : "freshness unknown";
     return cue(`${noun} not classified: ${why}`, "unavailable");
   }
   const range = result.state === "normal" || profile.unit === "Cel" ? "" : ` (${preferredRange(preferred, profile.unit)})`;
@@ -78,7 +82,10 @@ export function bandCue({ device, observedAt = null, interval, now, signedIn = f
 // Band cues by device id for the bound devices in this list. Reads nothing when none is bound. The check-in
 // window is open to read; report times need a signed-in session, so a signed-out tile can never say Normal.
 export function useBandCues(devices, apiBase, authedFetch, signedIn) {
-  const ids = devices.map((d) => d.deviceId).filter(bandBound).join(",");
+  const bound = devices.map((d) => d.deviceId).filter(bandBound);
+  const ids = bound.join(",");
+  // Report times are read only for a device with at least one profile whose reports count (a native Zigbee id).
+  const reportIds = bound.filter((id) => profilesFor(id).some((pid) => !unprovenFor(pid, id))).join(",");
   const [windows, setWindows] = useState({});
   const [reports, setReports] = useState({});
 
@@ -91,14 +98,14 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
       const details = await json(`${apiBase}/api/devices/checkin-details`);
       if (!cancelled) setWindows(details || {});
       if (!signedIn) { if (!cancelled) setReports({}); return; }
-      const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(
+      const rows = await Promise.all((reportIds ? reportIds.split(",") : []).map(async (id) => [id, await json(
         `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=20`)]));
       if (!cancelled) setReports(Object.fromEntries(rows));
     };
     load();
     const timer = setInterval(load, REFRESH_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [ids, apiBase, authedFetch, signedIn]);
+  }, [ids, reportIds, apiBase, authedFetch, signedIn]);
 
   const now = Date.now();
   // One list of cues per bound device, one cue per profile that binds it.
