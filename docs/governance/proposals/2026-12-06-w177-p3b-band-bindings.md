@@ -11,9 +11,11 @@ Raised by Nate, 2026-12-06, from the Cabin Monitoring screen on desktop: the Box
 - The cue is a boxed footnote under the reading: the label, the preferred range when outside it, "freshness unknown" when unproven, and the report age. Nate finds it large and awkward, and accepts it only if it is applied consistently and made more concise.
 - Mobile is untested by Code. The only style rule behind the cue is the generic `.kpi-footnote`.
 
-## 2. Scope rule (Nate, 2026-12-06)
+## 2. Scope rule (Nate, 2026-12-06; corrected the same day)
 
-A tile gets a band only when its measurement has recommended lower and upper limits, that is, when a ratified profile exists for it and the sensor sits in the context the profile was written for. Leak, motion, door, outdoor, aurora and appliance-zone tiles get none. A tile with no eligible measurement is left alone, not given a placeholder.
+A tile gets a band when its measurement has an upper limit, a lower limit, or both. One-sided limits count, and they can matter most: a smart switch's power may sit below a level the household configures without concern but must never go over its maximum. The limit may come from a ratified profile (humidity, temperature, CO2, battery, freeze) or, where the framework says no universal range exists (`power-unresolved`, `current-unresolved`: "limits require actual nameplate/circuit/mode/commissioned baseline"), from a value a person sets per device. A tile with no limit of either kind is left alone. Leak, motion, door, outdoor and aurora tiles stay out; an on/off state has no band.
+
+An earlier draft of this note said "upper and lower". That wrongly excluded one-sided cases and is replaced by this rule.
 
 ## 3. Proposed bindings (each row needs a yes or no from Nate)
 
@@ -31,6 +33,7 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 | Attic Zigbee sensor (`z2m-0xb0e8e8fffef4e8ae`) | temperature | `freeze-precaution` only | the `ambient-local` profile says occupied indoor air, so a "Cool" label on an attic would mislead; the `indoor-rh` note excludes attic humidity | Q2 |
 | Mechanical room sensor (`z2m-temp_mech_room`) | temperature | `freeze-precaution` only | ambient air near plumbing, not a living space; humidity excluded for the same reason as the attic unless Nate says it is a room | Q2 |
 | Battery on every Zigbee tile | battery | `battery-local` | show the band only when Watch or Alert, never "Battery 100% Normal" on every card | Q3 |
+| Smart plugs and switches with power or current (mechanical room heater `ha-...-heater-mech-room-current`, Starlink power, the dehumidifier and fan switches) | power, current | per-device configured upper limit; no profile yet | one-sided: fine below the configured level, never over the maximum. The framework has no universal range, so the household sets the maximum per device from the nameplate or circuit | Q5 |
 | Box 3 PM2.5, VOC index, NOx | pm2_5, voc_index, nox_index | none yet | slice P4: needs a profile and a vote; PM2.5 stays Unclassified until a valid 24 h aggregate exists, VOC and NOx use the Sensirion relative index, never ppm or AQI | later |
 | Kidde VOC (ppb) and the Kidde indoor air quality score | tvoc, aqi | none | no ratified profile; not proposed | out of scope |
 | Outdoor temperature, fridge and freezer zones, leak, motion, door, aurora | | none | no recommended range for the context | out of scope |
@@ -46,7 +49,7 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 
 ## 5. Build slices (each a separate small PR after Nate answers)
 
-1. P3b-1: generalise the cue from one profile and one field to a list of (profile, field) pairs per device, bound by a table in the generated profile data, with the compact one-line render and the tooltip. Tests: every binding row above, boundary values, stale, unclassified, signed-out, and a snapshot of the compact line.
+1. P3b-1: generalise the cue from one profile and one field to a list of (profile, field) pairs per device, with one-sided profiles and per-device configured limits as first-class cases, bound by a table in the generated profile data, with the compact one-line render and the tooltip. Tests: every binding row above, boundary values, stale, unclassified, signed-out, and a snapshot of the compact line.
 2. P3b-2: bind the approved rows (humidity, temperature, CO2, freeze, battery-when-low).
 3. P4: PM2.5, VOC and NOx profiles after the panel vote and the SEN66 slices (not before).
 4. Check at phone width (375), kiosk and desktop; record what was and was not rendered.
@@ -63,3 +66,4 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 - Q2: attic and mechanical room: freeze precaution only (recommended), or no band at all?
 - Q3: battery band only when Watch or Alert (recommended), or always?
 - Q4: the compact one-line format in section 4, or a different shape?
+- Q5: for smart plugs and switches, who sets the "never over" maximum per device (value and unit, from the nameplate or the circuit), and where is it stored: the profile data, or a per-device setting you can change in the app? A band for these needs that value before it can say anything; until then they stay Unclassified, never Normal.
