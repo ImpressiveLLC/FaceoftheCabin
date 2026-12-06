@@ -210,6 +210,53 @@ class DeviceCatalogParityTest {
         }
     }
 
+    // ---- W-216: CO fallback fixture, pinned before any air-quality cohort rule may change. The ppm fallback
+    // (ha-14-unit-ppm) is the vendor workaround that keeps the classless Kidde CO reading; a cohort reading that
+    // carries its device_class must never fall through to it.
+    @Test
+    void cohortReadingsInPpmNeverFallThroughToTheCoSensorRule() throws Exception {
+        Map<String, DeviceType> expected = new LinkedHashMap<>();
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"carbon_dioxide\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.CO2_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"volatile_organic_compounds_parts\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"volatile_organic_compounds_parts\",\"unit_of_measurement\":\"ppb\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"device_class\":\"aqi\",\"unit_of_measurement\":\"ppm\"}}", DeviceType.AIR_QUALITY_SENSOR);
+        // The fallback itself stays: a classless ppm sensor is still read as CO.
+        expected.put("{\"domain\":\"sensor\",\"attributes\":{\"unit_of_measurement\":\"ppm\"}}", DeviceType.CO_SENSOR);
+        for (var fixture : expected.entrySet()) {
+            assertEquals(fixture.getValue(), runInferType("home_assistant", JSON.readTree(fixture.getKey())), fixture.getKey());
+        }
+    }
+
+    // ---- W-216: for the air-quality cohort the ontology states category and reported fields, compared with the enum
+    @Test
+    @SuppressWarnings("unchecked")
+    void theAirQualityCohortOntologyRowsEqualTheEnum() throws Exception {
+        Path ontology = findUp("docs", "ontology.yaml");
+        requirePresent(ontology != null, "docs/ontology.yaml not present next to the backend");
+        Map<String, Map<String, Object>> byId = new TreeMap<>();
+        try (InputStream input = Files.newInputStream(ontology)) {
+            Map<String, Object> root = new Yaml().load(input);
+            for (Map<String, Object> element : (List<Map<String, Object>>) root.get("elements")) {
+                byId.put(String.valueOf(element.get("id")), element);
+            }
+        }
+        for (DeviceType type : EnumSet.of(DeviceType.AIR_QUALITY_SENSOR, DeviceType.CO2_SENSOR, DeviceType.PM2_5_SENSOR,
+                DeviceType.VOC_INDEX_SENSOR, DeviceType.NOX_INDEX_SENSOR)) {
+            Map<String, Object> row = byId.get("device_type_" + type.name().toLowerCase(java.util.Locale.ROOT));
+            assertNotNull(row, type.name() + " has no ontology type row");
+            assertEquals(List.of(type.name()), row.get("applies_to_device_type"), type.name());
+            assertEquals(type.category().name(), row.get("device_category"), type.name());
+            assertEquals(new TreeSet<>(type.telemetryFields()), new TreeSet<>((List<String>) row.get("reported_fields")), type.name());
+            List<Map<String, Object>> relationships = (List<Map<String, Object>>) row.get("relationships");
+            assertFalse(relationships.isEmpty(), type.name() + " names no measurement element");
+            for (Map<String, Object> relationship : relationships) {
+                Map<String, Object> measurement = byId.get(String.valueOf(relationship.get("target")));
+                assertNotNull(measurement, type.name() + " reports an unknown element " + relationship.get("target"));
+                assertEquals(List.of(type.name()), measurement.get("applies_to_device_type"), String.valueOf(relationship.get("target")));
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static int durationMinutes(String source, String constant) {

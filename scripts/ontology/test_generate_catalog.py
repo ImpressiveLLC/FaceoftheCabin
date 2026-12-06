@@ -366,5 +366,29 @@ class CrlfCheckoutTests(unittest.TestCase):
             self.assertNotEqual(gc.generate(root)["generated_from"]["seed_sha256"], gc.generate()["generated_from"]["seed_sha256"])
 
 
+class AirQualityCohortStampTests(unittest.TestCase):
+    """W-216: each cohort type has contributing ontology rows, and editing one changes that type's stamp only."""
+
+    COHORT = ("AIR_QUALITY_SENSOR", "CO2_SENSOR", "PM2_5_SENSOR", "VOC_INDEX_SENSOR", "NOX_INDEX_SENSOR")
+
+    def build_with(self, ontology_bytes):
+        java = gc.DEVICE_TYPE_JAVA.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        catalog = gc.build(java, ontology_bytes, gc.lf_bytes(gc.SEED))
+        return {e["id"]: e["stamp"]["ontology_content_hash"] for e in catalog["entries"]}
+
+    def test_no_cohort_type_keeps_the_empty_stamp(self):
+        stamps = self.build_with(gc.lf_bytes(gc.ONTOLOGY))
+        for name in self.COHORT:
+            self.assertNotEqual(gc.canonical_hash([]), stamps[name], name)
+
+    def test_editing_a_contributing_row_changes_only_that_types_stamp(self):
+        original = gc.lf_bytes(gc.ONTOLOGY)
+        before = self.build_with(original)
+        marker = b"Sensirion relative VOC index;"
+        self.assertEqual(1, original.count(marker))
+        after = self.build_with(original.replace(marker, b"Sensirion relative VOC index (edited);"))
+        self.assertEqual(["VOC_INDEX_SENSOR"], sorted(k for k in before if before[k] != after[k]))
+
+
 if __name__ == "__main__":
     unittest.main()

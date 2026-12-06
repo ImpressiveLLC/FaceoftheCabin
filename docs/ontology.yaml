@@ -138,10 +138,10 @@
 #   notes:            implementation notes, constraints, known issues
 # ─────────────────────────────────────────────────────────────────────────────
 
-version: "0.6.0"
+version: "0.7.0"
 status: draft
 maintainer: FaceoftheCabin platform team
-last_updated: "2026-10-04"
+last_updated: "2026-12-05"
 # Note: this top-level version/last_updated pair had drifted stale
 # (frozen at 0.3.0/2026-07-28) even though per-entity schema_version
 # tags already referenced 0.4.0/0.4.1 work done since — not reconciled
@@ -11755,6 +11755,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: Carbon Dioxide
+    applies_to_device_type: [CO2_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: Carbon Dioxide
@@ -11804,6 +11805,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: PM2.5
+    applies_to_device_type: [PM2_5_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: PM2.5
@@ -11876,6 +11878,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: VOC Index
+    applies_to_device_type: [VOC_INDEX_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: VOC Index
@@ -11900,6 +11903,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: NOx Index
+    applies_to_device_type: [NOX_INDEX_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: NOx Index
@@ -11914,6 +11918,180 @@ elements:
     notes: 'Unit: dimensionless index. Candidate ontology definition, not proof of a registered D7/D13 MeasurementType
       or live value. Map actual HA device_class/unit and field keys in implementation; reject nonnumeric/unavailable/stale
       values. Preserve existing temperature_celsius and humidity_percent definitions and per-sensor provenance.'
+  - id: total_volatile_organic_compound_concentration
+    entity_type: owl:DatatypeProperty
+    layer: ontology
+    primitive: true
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: raw
+    data_type: xsd:decimal
+    ui_display_name: Total VOC
+    applies_to_device_type: [AIR_QUALITY_SENSOR]
+    source: W-216 cohort conflict 1
+    rendering:
+      semantic: Total VOC
+      systems: Total VOC (ppb)
+      technical: total_volatile_organic_compound_concentration
+      compliance: Source and observed timestamp required
+    definition: Total volatile organic compound concentration reported by a source; not the Sensirion VOC index.
+    relationships:
+    - target: environmental_measurement_service
+      type: consumed_by
+      cardinality: N:1
+    notes: 'Unit: ppb. Recorded exception: shares the airQualityIndex field with indoor_air_quality_index; the source decides which quantity it is. Never compare or merge the two.'
+  - id: indoor_air_quality_index
+    entity_type: owl:DatatypeProperty
+    layer: ontology
+    primitive: true
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: raw
+    data_type: xsd:decimal
+    ui_display_name: Indoor Air Quality
+    applies_to_device_type: [AIR_QUALITY_SENSOR]
+    source: W-216 cohort conflict 1
+    rendering:
+      semantic: Indoor Air Quality
+      systems: Indoor Air Quality (unitless index)
+      technical: indoor_air_quality_index
+      compliance: Source and observed timestamp required
+    definition: Vendor indoor air quality score reported by a source; not a concentration and not comparable across vendors.
+    relationships:
+    - target: environmental_measurement_service
+      type: consumed_by
+      cardinality: N:1
+    notes: 'Unit: unitless index. Recorded exception: shares the airQualityIndex field with total_volatile_organic_compound_concentration; the source decides which quantity it is. Never compare or merge the two.'
+  - id: device_type_co2_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: CO2 sensor
+    applies_to_device_type: [CO2_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [co2]
+    source: W-216 air-quality cohort; DeviceType.java
+    rendering:
+      semantic: CO2 sensor
+      systems: Device type CO2_SENSOR
+      technical: DeviceType.CO2_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports co2.
+    relationships:
+    - target: carbon_dioxide_concentration
+      type: reports
+      cardinality: 1:N
+    notes: 'Bound by device_class carbon_dioxide.'
+  - id: device_type_pm2_5_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: PM2.5 sensor
+    applies_to_device_type: [PM2_5_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [pm2_5]
+    source: W-216 air-quality cohort; DeviceType.java
+    rendering:
+      semantic: PM2.5 sensor
+      systems: Device type PM2_5_SENSOR
+      technical: DeviceType.PM2_5_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports pm2_5.
+    relationships:
+    - target: pm2_5_mass_concentration
+      type: reports
+      cardinality: 1:N
+    notes: 'Bound by device_class pm25 with a micrograms per cubic metre unit.'
+  - id: device_type_voc_index_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: VOC index sensor
+    applies_to_device_type: [VOC_INDEX_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [voc_index]
+    source: W-216 air-quality cohort; DeviceType.java
+    rendering:
+      semantic: VOC index sensor
+      systems: Device type VOC_INDEX_SENSOR
+      technical: DeviceType.VOC_INDEX_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports voc_index.
+    relationships:
+    - target: volatile_organic_compound_index
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: bound only by exact location and entity id (HomeAssistantDiscoveryService.INDEX_CHANNELS); no generic match rule.'
+  - id: device_type_nox_index_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: NOx index sensor
+    applies_to_device_type: [NOX_INDEX_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [nox_index]
+    source: W-216 air-quality cohort; DeviceType.java
+    rendering:
+      semantic: NOx index sensor
+      systems: Device type NOX_INDEX_SENSOR
+      technical: DeviceType.NOX_INDEX_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports nox_index.
+    relationships:
+    - target: nitrogen_oxide_index
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: bound only by exact location and entity id (HomeAssistantDiscoveryService.INDEX_CHANNELS); no generic match rule.'
+  - id: device_type_air_quality_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: Air quality sensor
+    applies_to_device_type: [AIR_QUALITY_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [airQualityIndex]
+    source: W-216 air-quality cohort; DeviceType.java
+    rendering:
+      semantic: Air quality sensor
+      systems: Device type AIR_QUALITY_SENSOR
+      technical: DeviceType.AIR_QUALITY_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports airQualityIndex.
+    relationships:
+    - target: total_volatile_organic_compound_concentration
+      type: reports
+      cardinality: 1:N
+    - target: indoor_air_quality_index
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: one reported field carries two quantities, mapped per source to the two measurement elements.'
   - id: dew_point
     entity_type: owl:DatatypeProperty
     layer: ontology
