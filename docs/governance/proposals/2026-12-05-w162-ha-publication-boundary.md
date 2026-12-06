@@ -37,8 +37,8 @@ Grandfathering means preserving an already established ASSIGNED record through e
 ## Publication sequence and transition behavior
 
 1. Discover and normalize as today; retain registry observations and linking even when publication is refused.
-2. Preserve the existing native same-measurement suppression. It remains authoritative for eligible HA duplicates; admission must never make a duplicate publish.
-3. Immediately before the HA event can be emitted, obtain the registry admission decision. Refused sources emit no TELEMETRY and invalidate their publication-diff baseline. Use the existing last-polled maps for this state; do not retain a second backlog of suppressed observations.
+2. At the publication edge, obtain the registry admission decision. Refused sources emit no TELEMETRY and invalidate their publication-diff baseline, including sources that would also qualify for duplicate suppression. Use the existing last-polled maps for this state; do not retain a second backlog of suppressed observations.
+3. For eligible sources, preserve the existing native same-measurement suppression before diff/publication. Admission must never make a duplicate publish.
 4. For an eligible source with no baseline, record the current observation and emit nothing. For later unchanged observations, emit nothing; for a changed observation, preserve the existing payload/severity/event behavior and emit once.
 5. An ineligible-to-eligible transition therefore starts a fresh baseline; do not replay candidate-era changes or synthesize an event at acceptance. Eligible-to-ineligible invalidates the baseline, so later re-entry cannot replay an old active period. Restart also retains the current first-observation/no-event behavior.
 
