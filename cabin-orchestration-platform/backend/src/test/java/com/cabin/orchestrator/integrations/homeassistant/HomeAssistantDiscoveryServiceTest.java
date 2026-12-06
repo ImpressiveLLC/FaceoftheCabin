@@ -182,6 +182,67 @@ class HomeAssistantDiscoveryServiceTest {
         }
     }
 
+    private static final Map<String, String> PM_BOUND = Map.of(
+        "sensor.box_3_sen66_pm1_0", "pm1", "sensor.box_3_sen66_pm4_0", "pm4", "sensor.box_3_sen66_pm10", "pm10");
+    private static final Map<String, DeviceType> PM_TYPES = Map.of(
+        "pm1", DeviceType.PM1_SENSOR, "pm4", DeviceType.PM4_SENSOR, "pm10", DeviceType.PM10_SENSOR);
+
+    private static Map<String, Object> pmAttributes(String entityId, String unit) {
+        // The live Box 3 classes: PM1 and PM10 publish one, PM4 publishes none.
+        String deviceClass = entityId.endsWith("pm1_0") ? "pm1" : entityId.endsWith("pm10") ? "pm10" : "";
+        Map<String, Object> attributes = new java.util.LinkedHashMap<>();
+        if (!deviceClass.isEmpty()) attributes.put("device_class", deviceClass);
+        attributes.put("unit_of_measurement", unit);
+        return attributes;
+    }
+
+    @Test
+    void theBoundSen66MassChannelsBecomeTheirOwnPmTypesWithTheirOwnField() {
+        for (Map.Entry<String, String> channel : PM_BOUND.entrySet()) {
+            setUp();
+            String id = "ha-cabin-" + channel.getKey().replace('.', '-').replace('_', '-');
+            reportIndex("cabin", channel.getKey(), "7.5", pmAttributes(channel.getKey(), GREEK_MU_UNIT));
+            DeviceStatus status = registry.get(id);
+            assertThat(status.type()).as(id).isEqualTo(PM_TYPES.get(channel.getValue()));
+            assertThat(status.attributes()).containsEntry(channel.getValue(), 7.5)
+                .containsEntry("reportsFields", List.of(channel.getValue()))
+                .doesNotContainKey("pm2_5").doesNotContainKey("airQualityIndex");
+        }
+    }
+
+    @Test
+    void aBoundMassChannelWithAnotherUnitOrClassOrOnAnotherSiteStaysGeneric() {
+        for (String entityId : PM_BOUND.keySet()) {
+            String id = "ha-cabin-" + entityId.replace('.', '-').replace('_', '-');
+            for (Map<String, Object> changed : List.<Map<String, Object>>of(
+                    Map.of("unit_of_measurement", "ppm"), Map.of("unit_of_measurement", "mg/m³"),
+                    Map.of("device_class", "aqi", "unit_of_measurement", GREEK_MU_UNIT),
+                    Map.of("device_class", "pm25", "unit_of_measurement", GREEK_MU_UNIT), Map.of())) {
+                setUp();
+                reportIndex("cabin", entityId, "7.5", changed);
+                assertThat(registry.get(id).type()).as(id + changed).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+                assertThat(registry.get(id).attributes()).as(id + changed)
+                    .doesNotContainKey("pm1").doesNotContainKey("pm4").doesNotContainKey("pm10");
+            }
+            setUp();
+            reportIndex("home", entityId, "7.5", pmAttributes(entityId, GREEK_MU_UNIT));
+            assertThat(registry.get("ha-home-" + entityId.replace('.', '-').replace('_', '-')).type())
+                .isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+        }
+    }
+
+    @Test
+    void anUnreadableBoundMassStateIsNotStoredAndDropsTheLastValue() {
+        String entityId = "sensor.box_3_sen66_pm4_0";
+        String id = "ha-cabin-sensor-box-3-sen66-pm4-0";
+        for (String state : List.of("unavailable", "unknown", "", "NaN", "Infinity", "-1")) {
+            reportIndex("cabin", entityId, "3.0", pmAttributes(entityId, GREEK_MU_UNIT));
+            assertThat(registry.get(id).attributes()).containsEntry("pm4", 3.0);
+            reportIndex("cabin", entityId, state, pmAttributes(entityId, GREEK_MU_UNIT));
+            assertThat(registry.get(id).attributes()).as(state).doesNotContainKey("pm4");
+        }
+    }
+
     private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
     private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
 

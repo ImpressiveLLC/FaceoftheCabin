@@ -32,6 +32,8 @@ public final class D7MeasurementTypes {
         // PM2.5 mass concentration (Cowork ruling #244 7251776937, 2026-11-29): micrograms per cubic
         // metre, ontology row pm2_5_mass_concentration. Never an air quality index.
         "pm2_5",
+        // The other SEN66 mass concentrations (W-165): ontology rows pm1, pm4 and pm10_mass_concentration.
+        "pm1", "pm4", "pm10",
         // SEN66 relative gas indexes (#244 7251776937 item 3): dimensionless, never ppb, ppm or an
         // air quality index. Ontology rows volatile_organic_compound_index and nitrogen_oxide_index.
         "voc_index", "nox_index");

@@ -161,7 +161,8 @@ class InputConsistency(unittest.TestCase):
 
     def test_the_real_source_parses_to_the_expected_shape(self):
         constants, fields, _ = gc.parse_device_types(JAVA)
-        self.assertEqual(len(constants), 27)
+        self.assertEqual(len(constants), 30)
+        self.assertEqual([fields[t] for t in ("PM1_SENSOR", "PM4_SENSOR", "PM10_SENSOR")], [["pm1"], ["pm4"], ["pm10"]])
         self.assertEqual(constants["WATER_VALVE"], "SAFETY")
         self.assertEqual(fields["CO2_SENSOR"], ["co2"])
         self.assertEqual(fields["POWER_METER"], ["current", "energy", "power", "voltage"])
