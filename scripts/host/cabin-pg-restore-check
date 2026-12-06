@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# cabin-pg-restore-check -- prove a dump restores, by loading it into a scratch database (W-223 slice 2).
+#
+#   cabin-pg-restore-check                 check the newest dump in the dump directory (it must be fresh, see below)
+#   cabin-pg-restore-check --dump FILE     check this dump
+#   cabin-pg-restore-check --mark          on PASS, write cabin-<stamp>.dump.verified so pruning keeps this generation
+#
+# Steps: verify the sha256 sidecar (dump and manifest); read the manifest cabin-pg-dump wrote from the same database
+# snapshot as the dump; check every role that owns a table exists and the container's timescaledb version equals the
+# manifest's; create a scratch database with a unique name owned by this run; call timescaledb_pre_restore(); pg_restore
+# with --exit-on-error (the timescaledb extension entry is left out of the restore list, because the scratch database
+# already has the extension, so no error is ever ignored by wording); timescaledb_post_restore(); count rows per user
+# table and compare each count with the manifest. The scratch database is dropped on every exit, only if this run
+# created it, and a failed drop fails the run.
+#
+# The comparison is exact: the manifest counts and the dump come from one snapshot, so any difference is a failed
+# restore (MISSING, EMPTY, MISMATCH, or an UNEXPECTED extra table), never drift. The live database is not read at all.
+# With no --dump, the newest dump must be younger than CABIN_PGDUMP_MAX_AGE_HOURS (default 30): a stalled dump timer
+# makes this check fail, and the failure is reported (cabin-pg-notice).
+# Counts, table names, role names and version numbers only are printed; no row content.
+# Creating and dropping the scratch database is a host write: do not run this on the host without Nate's go (W-223).
+# One run at a time (flock). Exit 0 only when every check passes.
+# Environment: CABIN_POSTGRES_CONTAINER, CABIN_DB_USER, CABIN_PGDUMP_DIR as in cabin-pg-dump.
+set -euo pipefail
+
+CONTAINER=${CABIN_POSTGRES_CONTAINER:-cabin-postgres}
+DB_USER=${CABIN_DB_USER:-cabin}
+DIR=${CABIN_PGDUMP_DIR:-/storage/backups/databases}
+MAX_AGE_H=${CABIN_PGDUMP_MAX_AGE_HOURS:-30}
+DUMP=""
+MARK=0
+
+die() { echo "cabin-pg-restore-check: ERROR: $*" >&2; exit 2; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dump) [ $# -ge 2 ] || die "--dump needs a file"; DUMP=$2; shift ;;
+    --mark) MARK=1 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) die "unknown argument '$1'" ;;
+  esac
+  shift
+done
+[[ $MAX_AGE_H =~ ^[0-9]{1,4}$ ]] || die "CABIN_PGDUMP_MAX_AGE_HOURS must be a whole number"
+
+[ -d "$DIR" ] || die "no dump directory $DIR"
+exec 8>"$DIR/.restorecheck.lock"
+if ! flock -n 8; then die "another restore check is already running"; fi
+
+if [ -z "$DUMP" ]; then
+  DUMP=$(find "$DIR" -maxdepth 1 -type f -name 'cabin-????-??-??T??????.dump' | sort | tail -n 1)
+  [ -n "$DUMP" ] || die "no dump found in $DIR"
+  AGE_H=$(( ( $(date +%s) - $(stat -c %Y "$DUMP") ) / 3600 ))
+  [ "$AGE_H" -le "$MAX_AGE_H" ] || die "the newest dump is $AGE_H hours old (limit $MAX_AGE_H): the nightly dump has stopped"
+fi
+[ -r "$DUMP" ] || die "cannot read $DUMP"
+[ -r "$DUMP.sha256" ] || die "no sha256 sidecar for $(basename "$DUMP"); it was not written by cabin-pg-dump"
+( cd "$(dirname "$DUMP")" && sha256sum --check --status "$(basename "$DUMP").sha256" ) \
+  || die "sha256 of $(basename "$DUMP") or its manifest does not match the sidecar"
+MANIFEST="$DUMP.manifest"
+[ -r "$MANIFEST" ] || die "no manifest for $(basename "$DUMP"); it was not written by cabin-pg-dump"
+WANT_TS=$(awk -F'|' '$1 == "timescaledb" { print $2 }' "$MANIFEST")
+[ -n "$WANT_TS" ] || die "the manifest names no timescaledb version"
+grep -q '^count|' "$MANIFEST" || die "the manifest holds no table counts"
+
+# stdin is closed for psql: it takes the SQL from -c, and must not swallow input a loop is reading.
+psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -X -A -t -F '|' -U "$DB_USER" -d "$1" -c "$2" </dev/null; }
+TABLE_FILTER="c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE '\\_timescaledb%' AND n.nspname NOT LIKE 'timescaledb%'"
+
+SCRATCH="cabin_rc_$(date +%s)_$$"
+CREATED=0
+LISTFILE=""
+cleanup() {
+  local rc=$?
+  trap - EXIT
+  [ -z "$LISTFILE" ] || docker exec -i "$CONTAINER" rm -f -- "$LISTFILE" </dev/null >/dev/null 2>&1 || true
+  if [ "$CREATED" -eq 1 ]; then
+    if ! docker exec -i "$CONTAINER" psql -X -q -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS $SCRATCH" </dev/null >/dev/null 2>&1; then
+      echo "cabin-pg-restore-check: ERROR: could not drop scratch database $SCRATCH; drop it by hand" >&2
+      [ "$rc" -ne 0 ] || rc=3
+    fi
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+FAILS=0
+HAVE_ROLE() { psql_in postgres "SELECT 1 FROM pg_roles WHERE rolname = '$1'"; }
+while IFS='|' read -r kind role _; do
+  [ "$kind" = "role" ] || continue
+  [[ $role =~ ^[A-Za-z0-9_]+$ ]] || { echo "FAIL role name in the manifest is not a plain identifier"; FAILS=$((FAILS + 1)); continue; }
+  found=$(HAVE_ROLE "$role") || die "could not read the roles"
+  if [ "$found" = "1" ]; then echo "ok   role $role exists"; else echo "FAIL role $role is missing in the container"; FAILS=$((FAILS + 1)); fi
+done < "$MANIFEST"
+
+psql_in postgres "CREATE DATABASE $SCRATCH" >/dev/null || die "could not create the scratch database"
+CREATED=1
+psql_in "$SCRATCH" "CREATE EXTENSION IF NOT EXISTS timescaledb" >/dev/null || die "could not enable timescaledb in the scratch database"
+HAVE_TS=$(psql_in "$SCRATCH" "SELECT coalesce((SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'), 'none')") || die "could not read the timescaledb version"
+if [ "$HAVE_TS" = "$WANT_TS" ]; then echo "ok   timescaledb $WANT_TS (manifest) equals the container"; else echo "FAIL timescaledb manifest $WANT_TS, container $HAVE_TS"; FAILS=$((FAILS + 1)); fi
+psql_in "$SCRATCH" "SELECT timescaledb_pre_restore()" >/dev/null || die "timescaledb_pre_restore failed"
+
+# Restore list without the extension entries (the scratch database already has the extension).
+TOC=$(docker exec -i "$CONTAINER" pg_restore --list < "$DUMP") || die "pg_restore cannot read the dump"
+LISTFILE="/tmp/cabin-restorecheck-$SCRATCH.list"
+grep -vE ' (EXTENSION - timescaledb|COMMENT - EXTENSION timescaledb)$' <<<"$TOC" \
+  | docker exec -i "$CONTAINER" sh -c 'cat > "$1"' sh "$LISTFILE" || die "could not stage the restore list in the container"
+rc=0
+docker exec -i "$CONTAINER" pg_restore --exit-on-error --no-owner -L "$LISTFILE" -U "$DB_USER" -d "$SCRATCH" < "$DUMP" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 0 ] || die "pg_restore exited $rc; the dump did not restore (rerun by hand on the host to read its messages)"
+psql_in "$SCRATCH" "SELECT timescaledb_post_restore()" >/dev/null || die "timescaledb_post_restore failed"
+
+RESTORED=$(psql_in "$SCRATCH" "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE $TABLE_FILTER ORDER BY 1") || die "could not list the restored tables"
+TOTAL=0
+while IFS='|' read -r kind tbl want; do
+  [ "$kind" = "count" ] || continue
+  TOTAL=$((TOTAL + 1))
+  [[ $tbl =~ ^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$ && $want =~ ^[0-9]+$ ]] || { echo "FAIL manifest line for $tbl is malformed"; FAILS=$((FAILS + 1)); continue; }
+  if ! grep -qx "$tbl" <<<"$RESTORED"; then echo "FAIL $tbl MISSING (dump snapshot $want)"; FAILS=$((FAILS + 1)); continue; fi
+  have=$(psql_in "$SCRATCH" "SELECT count(*) FROM \"${tbl%%.*}\".\"${tbl#*.}\"") || die "could not count $tbl"
+  [[ $have =~ ^[0-9]+$ ]] || die "the count of $tbl is not a number"
+  if [ "$want" -gt 0 ] && [ "$have" -eq 0 ]; then echo "FAIL $tbl EMPTY (dump snapshot $want, restored 0)"; FAILS=$((FAILS + 1))
+  elif [ "$have" -ne "$want" ]; then echo "FAIL $tbl MISMATCH (dump snapshot $want, restored $have)"; FAILS=$((FAILS + 1))
+  else echo "ok   $tbl $want rows"; fi
+done < "$MANIFEST"
+while IFS= read -r tbl; do
+  [ -n "$tbl" ] || continue
+  grep -q "^count|$tbl|" "$MANIFEST" || { echo "FAIL $tbl UNEXPECTED (restored, not in the manifest)"; FAILS=$((FAILS + 1)); }
+done <<<"$RESTORED"
+
+if [ "$FAILS" -ne 0 ]; then echo "cabin-pg-restore-check: FAIL, $FAILS check(s) failed of $TOTAL tables"; exit 1; fi
+echo "cabin-pg-restore-check: PASS, $TOTAL tables"
+if [ "$MARK" -eq 1 ]; then
+  date +%Y-%m-%dT%H:%M:%S > "$DUMP.verified"
+  echo "cabin-pg-restore-check: marked $(basename "$DUMP") restore-verified"
+fi

@@ -1,0 +1,12 @@
+[Unit]
+Description=Restore the newest database dump into a scratch database and compare it with its manifest (W-223)
+After=docker.service cabin-pg-dump.service
+Requires=docker.service
+OnFailure=cabin-pg-notice@%n.service
+
+[Service]
+Type=oneshot
+# --mark: on PASS the dump is marked restore-verified, which pruning keeps. Fails (and reports) when the newest dump is
+# older than 30 hours, so a stopped dump timer is noticed within a day.
+ExecStart=/usr/local/bin/cabin-pg-restore-check --mark
+TimeoutStartSec=2h

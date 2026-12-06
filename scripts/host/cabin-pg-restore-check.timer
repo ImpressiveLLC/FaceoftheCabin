@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily restore check of the newest database dump at 04:30 (W-223)
+
+[Timer]
+# After the 03:15 dump.
+OnCalendar=*-*-* 04:30:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
