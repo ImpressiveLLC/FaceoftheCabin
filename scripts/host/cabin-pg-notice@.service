@@ -1,0 +1,8 @@
+[Unit]
+Description=Report that %i failed (W-223)
+
+[Service]
+Type=oneshot
+# The same channels and file as the recovery heartbeat: HB_NTFY_TOPIC, HB_NOTIFY_HOOK. Root-readable only, never in git.
+EnvironmentFile=-/etc/cabin-recovery-heartbeat.env
+ExecStart=/usr/local/bin/cabin-pg-notice %i

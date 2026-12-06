@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# cabin-pg-notice UNIT -- report that a database dump or restore-check unit failed (W-223).
+#
+# Started by systemd through OnFailure= (cabin-pg-notice@.service). It uses the same notice channels as the recovery
+# heartbeat and the same environment file (/etc/cabin-recovery-heartbeat.env, root-only, never in git):
+#   HB_NTFY_TOPIC (and HB_NTFY_URL, default https://ntfy.sh)   a push notice
+#   HB_NOTIFY_HOOK                                              an optional executable called as HOOK LEVEL TITLE MESSAGE
+# The message names the unit and nothing else: no database content, no path, no secret. Bounded: 10 seconds per send.
+# Exit 0 when at least one channel took the notice. Exit 1 when every configured channel failed, and exit 2 when no
+# channel is configured; the unit then shows failed in `systemctl --failed` and the journal, so a missing alert path is
+# never silent.
+set -uo pipefail
+
+UNIT=${1:-}
+[[ $UNIT =~ ^cabin-pg-(dump|restore-check)\.service$ ]] || { echo "cabin-pg-notice: ERROR: unknown unit '${UNIT:0:60}'" >&2; exit 64; }
+HB_NTFY_URL=${HB_NTFY_URL:-https://ntfy.sh}
+HB_NTFY_TOPIC=${HB_NTFY_TOPIC:-}
+HB_NOTIFY_HOOK=${HB_NOTIFY_HOOK:-}
+TITLE="Database backup problem"
+MESSAGE="$UNIT failed on $(hostname -s). Run: journalctl -u $UNIT -n 40"
+echo "cabin-pg-notice: $MESSAGE"
+
+sent=0 tried=0
+if [ -n "$HB_NOTIFY_HOOK" ] && [ -x "$HB_NOTIFY_HOOK" ]; then
+  tried=1
+  if timeout 10 "$HB_NOTIFY_HOOK" critical "$TITLE" "$MESSAGE" >/dev/null 2>&1; then sent=1; else echo "cabin-pg-notice: the notify hook failed" >&2; fi
+fi
+if [ -n "$HB_NTFY_TOPIC" ]; then
+  tried=1
+  if curl -fsS -m 10 -o /dev/null -H "Title: $TITLE" -H "Priority: urgent" -d "$MESSAGE" "$HB_NTFY_URL/$HB_NTFY_TOPIC" 2>/dev/null; then sent=1; else echo "cabin-pg-notice: the ntfy send failed" >&2; fi
+fi
+[ "$tried" -eq 1 ] || { echo "cabin-pg-notice: ERROR: no notice channel is configured (set HB_NTFY_TOPIC or HB_NOTIFY_HOOK)" >&2; exit 2; }
+[ "$sent" -eq 1 ] || exit 1

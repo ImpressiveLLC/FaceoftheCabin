@@ -2,8 +2,11 @@
 Description=Nightly consistent dump of the platform database (W-223)
 After=docker.service
 Requires=docker.service
+# A failed dump is reported through the same channels as the recovery heartbeat.
+OnFailure=cabin-pg-notice@%n.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/cabin-pg-dump
-# A failure leaves the unit failed in `systemctl --failed` and in the journal; nothing retries silently.
+# Bounded: a stuck dump is killed and counts as a failure. A failure also stays in `systemctl --failed` and the journal.
+TimeoutStartSec=2h

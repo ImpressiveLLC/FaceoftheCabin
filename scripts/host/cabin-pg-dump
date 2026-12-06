@@ -2,18 +2,27 @@
 # cabin-pg-dump -- nightly consistent dump of the platform database (W-223 slice 1).
 #
 #   cabin-pg-dump             write one dump, verify it, then prune old dumps. Fails loudly (non-zero) on any problem.
-#   cabin-pg-dump --keep N    keep the newest N dumps (default 14, minimum 3).
+#   cabin-pg-dump --keep N    keep the newest N dumps (default 14, minimum 3), plus the newest restore-verified one.
 #
-# What it does: pg_dump in custom format, run inside the database container, streamed to a ".partial" file on the host.
-# The file is renamed to its final name only after (1) pg_dump exited 0, (2) the file is not empty, (3) pg_restore
-# --list can read it and it holds table data, and (4) its sha256 is written next to it. Only then are older dumps
-# pruned, so a failed run never costs a good dump. A failed run removes its own partial file.
+# The dump is taken from an exported snapshot, and the same snapshot is used to count every user table, so the manifest
+# written next to the dump (cabin-<stamp>.dump.manifest: row counts, timescaledb version, owning roles) describes exactly
+# the data in the dump. cabin-pg-restore-check compares a restore against it. The dump file gets its final name only
+# after (1) pg_dump exited 0, (2) the file is not empty, (3) pg_restore --list can read it and it holds table data, and
+# (4) the manifest is complete and a sha256 sidecar covering both files is written. Only then are older dumps pruned, so
+# a failed run never costs a good dump. A failed run removes its own partial files. Every database read is checked: a
+# failed or non-numeric answer fails the run instead of becoming an empty count.
+#
+# Retention: this script is the only retention authority for its folder. cabin-storage-prune and backup-modular do not
+# list or count it. Pruning keeps the newest N dumps and also the newest dump that cabin-pg-restore-check has marked
+# restore-verified (cabin-<stamp>.dump.verified), even when that one is older than N, so a verified generation survives.
 #
 # Secrets: none are read, passed or printed. The dump runs through the container's local database socket, the same way
-# the other host scripts reach the database. A dump holds the database contents (it is private data): the directory and
-# files are mode 0700 and 0600.
+# the other host scripts reach the database. A dump holds database contents (private data): the directory is mode 0700
+# and the files 0600.
 # Environment: CABIN_POSTGRES_CONTAINER (cabin-postgres), CABIN_DB (cabin), CABIN_DB_USER (cabin),
-#   CABIN_PGDUMP_DIR (/storage/backups/database), CABIN_PGDUMP_KEEP (14).
+#   CABIN_PGDUMP_DIR (/storage/backups/databases), CABIN_PGDUMP_KEEP (14).
+# Recovery prerequisites are written into every manifest: the timescaledb version (the restoring container must run the
+# same one) and the roles that own tables (they must exist before a non-scratch restore).
 # Not installed by the repo. Install and the first live run need Nate's go (W-223).
 set -euo pipefail
 umask 077
@@ -21,7 +30,7 @@ umask 077
 CONTAINER=${CABIN_POSTGRES_CONTAINER:-cabin-postgres}
 DB=${CABIN_DB:-cabin}
 DB_USER=${CABIN_DB_USER:-cabin}
-DIR=${CABIN_PGDUMP_DIR:-/storage/backups/database}
+DIR=${CABIN_PGDUMP_DIR:-/storage/backups/databases}
 KEEP=${CABIN_PGDUMP_KEEP:-14}
 
 die() { echo "cabin-pg-dump: ERROR: $*" >&2; exit 2; }
@@ -29,7 +38,7 @@ die() { echo "cabin-pg-dump: ERROR: $*" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in
     --keep) [ $# -ge 2 ] || die "--keep needs a whole number"; KEEP=$2; shift ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown argument '$1'" ;;
   esac
   shift
@@ -48,11 +57,41 @@ if ! flock -n 9; then die "another dump is already running"; fi
 STAMP=$(date +%Y-%m-%dT%H%M%S)
 FINAL="$DIR/cabin-$STAMP.dump"
 PARTIAL="$FINAL.partial"
+MANIFEST="$FINAL.manifest"
 [ ! -e "$FINAL" ] || die "$FINAL already exists"
-cleanup() { rm -f "$PARTIAL"; }
+
+# One database session holds a repeatable-read snapshot open while pg_dump and the row counts both read from it.
+coproc SESSION { exec docker exec -i "$CONTAINER" psql -X -A -t -q -v ON_ERROR_STOP=1 -U "$DB_USER" -d "$DB"; }
+session_close() { # idempotent: end the transaction and close the pipe so the session exits
+  [ -n "${SESSION[1]:-}" ] || return 0
+  { echo 'COMMIT;' >&"${SESSION[1]}"; } 2>/dev/null || true
+  eval "exec ${SESSION[1]}>&-" 2>/dev/null || true
+  SESSION[1]=""
+}
+cleanup() { session_close; rm -f "$PARTIAL" "$MANIFEST.partial"; }
 trap cleanup EXIT
 
-docker exec -i "$CONTAINER" pg_dump -Fc -U "$DB_USER" -d "$DB" > "$PARTIAL" \
+q() { # q SQL : run in the snapshot session, print the output lines; non-zero when the session fails
+  local line
+  printf '%s\n' "$1" '\echo __END__' >&"${SESSION[1]}" || return 1
+  while IFS= read -r line <&"${SESSION[0]}"; do
+    [ "$line" = "__END__" ] && return 0
+    printf '%s\n' "$line"
+  done
+  return 1
+}
+qone() { # qone SQL PATTERN : exactly one line that matches the pattern, or the run fails
+  local out
+  out=$(q "$1") || die "a database read failed: $1"
+  [ "$(grep -c . <<<"$out")" -eq 1 ] && [[ $out =~ $2 ]] || die "unexpected answer to: $1"
+  printf '%s\n' "$out"
+}
+TABLE_FILTER="c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\\_toast%' AND n.nspname NOT LIKE '\\_timescaledb%' AND n.nspname NOT LIKE 'timescaledb%'"
+
+q "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;" >/dev/null || die "could not open the snapshot session"
+SNAP=$(qone "SELECT pg_export_snapshot();" '^[0-9A-Fa-f-]+$')
+
+docker exec -i "$CONTAINER" pg_dump -Fc --snapshot="$SNAP" -U "$DB_USER" -d "$DB" > "$PARTIAL" \
   || die "pg_dump failed; no dump was kept and no older dump was pruned"
 [ -s "$PARTIAL" ] || die "pg_dump wrote an empty file; no dump was kept"
 
@@ -60,18 +99,48 @@ LIST=$(docker exec -i "$CONTAINER" pg_restore --list < "$PARTIAL") \
   || die "pg_restore cannot read the new dump; no dump was kept"
 grep -q ' TABLE DATA ' <<<"$LIST" || die "the new dump holds no table data; no dump was kept"
 
+# The manifest, read from the snapshot the dump used.
+TSV=$(qone "SELECT coalesce((SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'), 'none');" '^[0-9A-Za-z._-]+$')
+SRV=$(qone "SHOW server_version_num;" '^[0-9]+$')
+ROLES=$(q "SELECT DISTINCT pg_get_userbyid(c.relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE $TABLE_FILTER ORDER BY 1;") || die "a database read failed: table owners"
+TABLES=$(q "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE $TABLE_FILTER ORDER BY 1;") || die "a database read failed: table list"
+[ -n "$TABLES" ] || die "the database lists no user tables; no dump was kept"
+{
+  echo "timescaledb|$TSV"
+  echo "server|$SRV"
+  while IFS= read -r role; do
+    [ -n "$role" ] || continue
+    [[ $role =~ ^[A-Za-z0-9_]+$ ]] || die "a table owner is not a plain identifier"
+    echo "role|$role"
+  done <<<"$ROLES"
+  while IFS= read -r tbl; do
+    [ -n "$tbl" ] || continue
+    [[ $tbl =~ ^[A-Za-z0-9_]+\.[A-Za-z0-9_]+$ ]] || die "a table name is not a plain identifier: skipped is not allowed"
+    n=$(qone "SELECT count(*) FROM \"${tbl%%.*}\".\"${tbl#*.}\";" '^[0-9]+$')
+    echo "count|$tbl|$n"
+  done <<<"$TABLES"
+} > "$MANIFEST.partial"
+session_close
+
 mv "$PARTIAL" "$FINAL"
-( cd "$DIR" && sha256sum "$(basename "$FINAL")" > "$(basename "$FINAL").sha256" )
+mv "$MANIFEST.partial" "$MANIFEST"
+( cd "$DIR" && sha256sum "$(basename "$FINAL")" "$(basename "$MANIFEST")" > "$(basename "$FINAL").sha256" ) || die "could not write the sha256 sidecar"
 trap - EXIT
-BYTES=$(wc -c < "$FINAL")
-echo "cabin-pg-dump: wrote $(basename "$FINAL"), $BYTES bytes, $(grep -c ' TABLE DATA ' <<<"$LIST") table-data entries"
+echo "cabin-pg-dump: wrote $(basename "$FINAL"), $(wc -c < "$FINAL") bytes, $(grep -c ' TABLE DATA ' <<<"$LIST") table-data entries, $(grep -c '^count|' "$MANIFEST") tables counted"
 
 # Prune only after a verified dump. Names are fixed-width timestamps, so a name sort is oldest first.
 mapfile -t DUMPS < <(find "$DIR" -maxdepth 1 -type f -name 'cabin-????-??-??T??????.dump' | sort)
+KEPT_VERIFIED=""
+for ((i=${#DUMPS[@]}-1; i>=0; i--)); do
+  if [ -f "${DUMPS[$i]}.verified" ]; then KEPT_VERIFIED=${DUMPS[$i]}; break; fi
+done
 EXTRA=$(( ${#DUMPS[@]} - KEEP ))
+PRUNED=0
 if [ "$EXTRA" -gt 0 ]; then
   for old in "${DUMPS[@]:0:$EXTRA}"; do
-    rm -f -- "$old" "$old.sha256"
+    [ "$old" != "$KEPT_VERIFIED" ] || continue
+    rm -f -- "$old" "$old.sha256" "$old.manifest" "$old.verified"
+    PRUNED=$((PRUNED + 1))
   done
-  echo "cabin-pg-dump: pruned $EXTRA older dump(s), kept $KEEP"
+  echo "cabin-pg-dump: pruned $PRUNED older dump(s), kept the newest $KEEP${KEPT_VERIFIED:+ and the newest restore-verified one}"
 fi

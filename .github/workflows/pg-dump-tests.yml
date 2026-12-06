@@ -3,14 +3,16 @@ on:
   pull_request:
     paths:
       - 'scripts/host/cabin-pg-dump*'
-      - 'scripts/host/cabin-pg-restore-check'
+      - 'scripts/host/cabin-pg-restore-check*'
+      - 'scripts/host/cabin-pg-notice*'
       - 'scripts/host/test_cabin_pg_dump.sh'
       - '.github/workflows/pg-dump-tests.yml'
   push:
     branches: [main]
     paths:
       - 'scripts/host/cabin-pg-dump*'
-      - 'scripts/host/cabin-pg-restore-check'
+      - 'scripts/host/cabin-pg-restore-check*'
+      - 'scripts/host/cabin-pg-notice*'
       - 'scripts/host/test_cabin_pg_dump.sh'
       - '.github/workflows/pg-dump-tests.yml'
 permissions:
@@ -20,5 +22,5 @@ jobs:
     runs-on: ubuntu-latest   # stand-in docker, no database, no production access, no secrets
     steps:
       - uses: actions/checkout@v5
-      - name: Database dump and restore-check script tests
+      - name: Database dump, restore-check and notice script tests
         run: bash scripts/host/test_cabin_pg_dump.sh
