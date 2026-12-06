@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "857a06b5e26ce9fdf25724c45d01f680c92f49e0aed23cade3fb42da44de56dd",
+ "catalog_hash": "bf55e5e52bb26d640011851e41da0526526269c320d5a1da6dc4497daec31829",
  "entries": [
   {
    "category": "CLIMATE",
@@ -982,8 +982,8 @@
  "generated_from": {
   "device_type_source_sha256": "e4ccc3ddba890eee5239e3b0991d9a20eabb1cd00ec9a3ff4aa1ecea6ba8788a",
   "generator_version": 1,
-  "ontology_sha256": "173d61a0ca832e02312dd38faae48e1bcadf192904400e195880dc7b930c5421",
-  "ontology_version_label": "0.6.0",
+  "ontology_sha256": "41a4967bbbd9f238980f67a109cf9fce15e39273055970857caf16d0329142b9",
+  "ontology_version_label": "0.7.0",
   "seed_sha256": "72cc9115aa88cf51e4293b5726bc9bc1471083a1e63dac78ae3145e92945ae00"
  },
  "match_rules": [

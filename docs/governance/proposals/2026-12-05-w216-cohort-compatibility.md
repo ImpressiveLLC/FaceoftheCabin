@@ -12,7 +12,7 @@ Status: proposed with the cohort rows. Author: Code. Date: 2026-12-05. Follows t
 
 ## 2. Generated catalog
 
-Catalog hash `a29b435be2c9` to `857a06b5e26c`. Only the five cohort entries changed.
+Catalog hash `a29b435be2c9` to `bf55e5e52bb2`. Only the five cohort entries changed. The ontology version label moved from 0.6.0 to 0.7.0 (D29 Q4).
 
 | Type | Ontology content hash before | after |
 |---|---|---|

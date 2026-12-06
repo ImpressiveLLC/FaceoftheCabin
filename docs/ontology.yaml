@@ -138,10 +138,10 @@
 #   notes:            implementation notes, constraints, known issues
 # ─────────────────────────────────────────────────────────────────────────────
 
-version: "0.6.0"
+version: "0.7.0"
 status: draft
 maintainer: FaceoftheCabin platform team
-last_updated: "2026-10-04"
+last_updated: "2026-12-05"
 # Note: this top-level version/last_updated pair had drifted stale
 # (frozen at 0.3.0/2026-07-28) even though per-entity schema_version
 # tags already referenced 0.4.0/0.4.1 work done since — not reconciled
