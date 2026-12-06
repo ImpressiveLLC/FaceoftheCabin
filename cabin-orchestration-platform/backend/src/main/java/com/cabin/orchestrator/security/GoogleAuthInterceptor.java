@@ -77,7 +77,7 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
         // token, refused every non-GET and every DENY route, and set this
         // attribute only for a GET it classified ALLOW or ALLOW_REDACT.
         // Without this pass-through a gated ALLOW route (e.g.
-        // /api/system/platform-info) would fall into handleGuestToken(),
+        // /api/devices/monitoring-preferences) would fall into handleGuestToken(),
         // where "demo" has no SCOPE_PATH_PREFIXES entry, and 403.
         // W-217: not for the catalog report. The filter classifies the raw path, so a respelled report can pass it
         // as an {id} read; falling through refuses the demo token below.
