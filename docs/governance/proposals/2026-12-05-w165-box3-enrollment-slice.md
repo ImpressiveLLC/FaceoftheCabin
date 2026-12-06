@@ -1,10 +1,16 @@
-# W-165 first slice: Box 3 mass-concentration channels (catalog-native, candidates only)
+# W-165 first slice: Box 3 mass-concentration vocabulary and channel mapping (prerequisite, not enrollment)
 
 Status: implemented, in review. Code, 5 Dec 2026, per Cowork's ACTION CODE on #656 (7450615276, deadlines tightened in 7450649691). Ruling basis: D29 N2 (an unmatched or candidate device publishes no telemetry or workflows) and N3 as amended in #700 for the 12 box-3 none-cohort sources.
 
-## What this slice does
+## What this slice is, and is not
 
-It closes the vocabulary and mapping part of the W-84 gate for three of the seven Box 3 air-quality sources, with no assignment.
+It is the vocabulary and mapping prerequisite of the W-84 gate for three of the seven Box 3 air-quality sources. It is **not** completed catalog-native enrollment (S7): no source is assigned, no D28 name is applied, and the seven sources still need Nate's assignment in Device Manager after this lands (Codex 7450902042, Cowork 7450787923).
+
+## Interim release impact until #697 lands (read this before merging)
+
+Discovery today publishes telemetry for any changed candidate; #697 (held) is the change that stops it. So until #697 merges, deploying this slice **does** store `pm1`, `pm4` and `pm10` readings from these three candidates into telemetry and into workflow inputs, which today they do not. Nothing is assigned or enabled by it, and no rule reads these fields. D29 N3 as amended in #700 allows recording to continue for the twelve sources; this slice adds three stored fields to that recording. After #697 merges, a source publishes only once Nate assigns it.
+
+## What this slice does
 
 | Source (Box 3, cabin) | Before | After |
 |---|---|---|
@@ -18,7 +24,7 @@ It closes the vocabulary and mapping part of the W-84 gate for three of the seve
 
 ## What this slice does not do
 
-- No assignment, no enabled flag, no workflow or Ask change. The new types are candidate types: D29 N2 and the W-162 publication gate (#697) still decide what publishes, and #697 stays held until Nate's merge-time deploy go.
+- No assignment, no enabled flag, no workflow or Ask change. The new types are candidate types: the W-162 publication gate (#697) is what will decide what publishes, and #697 stays held until Nate's merge-time deploy go. See the interim release impact above.
 - No UI change (SEN66 slice C3). Labels, units and tiles for the new fields are a separate PR.
 - No derived channel (dew point, absolute humidity) and no diagnostic (uptime, Wi-Fi, heap). Dew point still needs schema and Java parity, the regression proving it never becomes ambient temperature, and the two-input freshness proof. The existing dew point entity is already assigned as a temperature sensor; that finding is with Cowork (7450639961).
 - No CO2, PM2.5, VOC or NOx change: they already map (class or explicit binding).
