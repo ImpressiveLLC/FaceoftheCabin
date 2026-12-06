@@ -217,14 +217,8 @@
           "maxInclusive": false
         }
       ],
-      "bindings": [
-        "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level",
-        "ha-cabin-sensor-box-3-sen66-co2"
-      ],
-      "unprovenBindings": [
-        "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level",
-        "ha-cabin-sensor-box-3-sen66-co2"
-      ]
+      "bindings": [],
+      "unprovenBindings": []
     },
     "battery-local": {
       "version": 1,
@@ -305,5 +299,5 @@
       "unprovenBindings": []
     }
   },
-  "sourceSha256": "d1f0aaaa1375136c8f8636c8e5a20213b8e1683ef426614a58e8d9e842cec698"
+  "sourceSha256": "85893fe9bcbbe52ea37bfe068e893facf6e0c26c6d75779da7c9ee4f0a0fbe35"
 }

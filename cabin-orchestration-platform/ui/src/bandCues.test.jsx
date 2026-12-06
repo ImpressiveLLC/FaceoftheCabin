@@ -204,35 +204,34 @@ describe("the kitchen tile with two profiles", () => {
     );
     expect(await screen.findByText("Humidity normal: Preferred moisture range")).toBeTruthy();
     expect(await screen.findByText("Temperature watch, low: Cool")).toBeTruthy();
-    expect(screen.getAllByText("reported 1 h ago").length).toBe(1);
+    expect(screen.getAllByText("reported 1 h ago").length).toBe(2); // one age line per cue
   });
 });
 
 describe("W-222: Home Assistant ids carry unproven freshness (Cowork ruling 7455133697)", () => {
   const BOX3_CO2 = "ha-cabin-sensor-box-3-sen66-co2";
+  const KIDDE_CO2 = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level";
   const KIDDE_RH = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity";
   const haCue = (deviceId, attributes, extra = {}) => bandCue({
-    device: { deviceId, name: "Synthetic", type: "CO2_SENSOR", state: "ONLINE", location: "cabin", attributes: { enabled: true, ...attributes } },
-    profileId: deviceId === KIDDE_RH ? "indoor-rh" : "co2-ventilation",
+    device: { deviceId, name: "Synthetic", type: "HUMIDITY_SENSOR", state: "ONLINE", location: "cabin", attributes: { enabled: true, ...attributes } },
+    profileId: "indoor-rh",
     // Even a fresh-looking report and a stated interval must not make a Home Assistant id Normal.
     observedAt: AT, interval: stated(1560), now: NOW, signedIn: true, ...extra,
   });
 
-  it("binds only the propose-yes Home Assistant ids", () => {
-    expect(profilesFor(BOX3_CO2)).toEqual(["co2-ventilation"]);
+  it("binds only the propose-yes Home Assistant id; both CO2 tiles stay unbound (B8)", () => {
     expect(profilesFor(KIDDE_RH)).toEqual(["indoor-rh"]);
+    expect(profilesFor(KIDDE_CO2)).toEqual([]);
+    expect(profilesFor(BOX3_CO2)).toEqual([]);
     expect(bandBound("ha-cabin-sensor-box-3-sen66-temperature")).toBe(false);
   });
 
   it("never reads Normal, however fresh the report looks", () => {
-    expect(haCue(BOX3_CO2, { co2: 432 })).toMatchObject({ text: "CO2 not classified: freshness unknown", attn: "unavailable" });
-    expect(haCue(KIDDE_RH, { humidity: 45 })).toMatchObject({ text: "Humidity not classified: freshness unknown" });
-    expect(haCue(BOX3_CO2, { co2: 432 }, { signedIn: false }).text).toBe("CO2 not classified: freshness unknown");
+    expect(haCue(KIDDE_RH, { humidity: 45 })).toMatchObject({ text: "Humidity not classified: freshness unknown", attn: "unavailable" });
+    expect(haCue(KIDDE_RH, { humidity: 45 }, { signedIn: false }).text).toBe("Humidity not classified: freshness unknown");
   });
 
   it("still shows Watch and Alert from the value, with the suffix", () => {
-    expect(haCue(BOX3_CO2, { co2: 1200 })).toMatchObject({
-      text: "CO2 watch, high: Review ventilation trend (preferred 0 to 1000 ppm), freshness unknown", attn: "watch" });
     expect(haCue(KIDDE_RH, { humidity: 65 }).attn).toBe("alert");
   });
 
@@ -243,17 +242,17 @@ describe("W-222: Home Assistant ids carry unproven freshness (Cowork ruling 7455
   it("asks for no report times for ids that can never use them", async () => {
     const authedFetch = vi.fn((url) => Promise.resolve({ ok: true, json: async () => (url.includes("/checkin-details") ? {} : []) }));
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) })));
-    const co2 = { deviceId: BOX3_CO2, name: "Synthetic CO2", type: "CO2_SENSOR", state: "ONLINE", location: "cabin",
-      attributes: { enabled: true, co2: 432 } };
+    const rh = { deviceId: KIDDE_RH, name: "Synthetic RH", type: "HUMIDITY_SENSOR", state: "ONLINE", location: "cabin",
+      attributes: { enabled: true, humidity: 45 } };
     render(
       <ThemeProvider>
-        <AppContext.Provider value={{ devices: [co2], displayConfigs: {} }}>
-          <MnSeeView devices={[co2]} activeLocation="cabin" active={false} reorderMode={false}
+        <AppContext.Provider value={{ devices: [rh], displayConfigs: {} }}>
+          <MnSeeView devices={[rh]} activeLocation="cabin" active={false} reorderMode={false}
             auth={{ authedFetch, signedIn: true }} />
         </AppContext.Provider>
       </ThemeProvider>
     );
-    expect(await screen.findByText("CO2 not classified: freshness unknown")).toBeTruthy();
+    expect(await screen.findByText("Humidity not classified: freshness unknown")).toBeTruthy();
     expect(authedFetch.mock.calls.some((c) => c[0].includes("/api/events?"))).toBe(false);
     cleanup(); vi.unstubAllGlobals();
   });

@@ -14,6 +14,8 @@ const ELEMENTS = {
   battery_percent: { field: "battery", noun: "Battery" },
 };
 const DEFAULT_PROFILE = "indoor-rh";
+// Worst first on a tile: an alert, then a stale alert, then Watch, then unclassified or stale, then Normal.
+const ATTN_RANK = { alert: 0, "last-known-alert": 1, watch: 2, unavailable: 3, normal: 4 };
 // Longer than the longest check-in window (26 h), so a reading that has gone stale is still found and named.
 const LOOKBACK = "48h";
 const REFRESH_MS = 60000;
@@ -108,7 +110,7 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   }, [ids, reportIds, apiBase, authedFetch, signedIn]);
 
   const now = Date.now();
-  // One list of cues per bound device, one cue per profile that binds it.
+  // One list of cues per bound device, one cue per profile that binds it, worst first.
   return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId,
     profilesFor(device.deviceId).map((profileId) => {
       const field = ELEMENTS[data.profiles[profileId].element].field;
@@ -119,5 +121,5 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
         now,
         signedIn,
       });
-    })]));
+    }).sort((a, b) => ATTN_RANK[a.attn] - ATTN_RANK[b.attn])]));
 }

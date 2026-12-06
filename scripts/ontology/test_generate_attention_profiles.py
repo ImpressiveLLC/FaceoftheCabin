@@ -6,8 +6,6 @@ import yaml
 import generate_attention_profiles as ga
 
 KIDDE_RH = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-humidity"
-KIDDE_CO2 = "ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level"
-BOX3_CO2 = "ha-cabin-sensor-box-3-sen66-co2"
 
 
 class AttentionProfileGeneratorTest(unittest.TestCase):
@@ -78,9 +76,10 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
             {
                 "indoor-rh": ["z2m-temp_kitchen", KIDDE_RH],
                 "ambient-local": ["z2m-temp_kitchen"],
-                "co2-ventilation": [KIDDE_CO2, BOX3_CO2],
             },
         )
+        # co2-ventilation stays unbound: B8 holds persistent classification and the Kidde CO2 field is not proven direct.
+        self.assertEqual(profiles["co2-ventilation"]["bindings"], [])
         # Only the Home Assistant ids carry the unproven-freshness flag; the native Zigbee id does not.
         self.assertEqual(profiles["indoor-rh"]["unprovenBindings"], [KIDDE_RH])
         self.assertEqual(profiles["ambient-local"]["unprovenBindings"], [])

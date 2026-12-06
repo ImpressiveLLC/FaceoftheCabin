@@ -8086,9 +8086,9 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
           {bandCue.map((cue) => (
             <div key={cue.title} title={cue.title}>
               <span data-attn-chip={signal ? cue.attn : undefined}>{cue.text}</span>
+              {cue.age && <div>{cue.age}</div>}
             </div>
           ))}
-          {bandCue[0].age && <div>{bandCue[0].age}</div>}
         </div>
       )}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>

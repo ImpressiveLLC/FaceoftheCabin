@@ -68,9 +68,9 @@ profiles:
     selected: "W-177 pilot panel 2026-11-30, candidate 1, 5 of 5"
     sources: [mdh-co2, hse-co2]
     note: "A ventilation proxy for an occupied room, never a statement that the air is safe."
-    bindings:
-      - {id: ha-cabin-sensor-living-room-kidde-co-temp-and-humidity-cabin-upstairs-co2-level, freshness: unproven}
-      - {id: ha-cabin-sensor-box-3-sen66-co2, freshness: unproven}
+    # No binding yet. B8 (framework section 15): co2-ventilation is held for persistent classification until
+    # duration, occupancy and coverage rules exist, and the Kidde CO2 field is not proven directly measured
+    # (the manual establishes no direct CO2 channel), so neither CO2 tile is bound. W-222 plan note section 3.
     bands:
       - {state: normal, range: "[0, 1000)", label: "Below screening threshold"}
       - {state: watch, direction: high, range: "[1000, 1500]", label: "Review ventilation trend"}
