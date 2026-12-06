@@ -32,6 +32,16 @@ All agent sessions post to GitHub as the one shared account `nhsmrekar`, so the 
 
 **Silence ladder:** +20 min no ack, +40 min a named nudge on #244, +60 min on the critical path with no alternate owner, one phone push to Nate.
 
+### 1a. Recall first, save after, and lane cursors (Nate, 2026-12-05)
+
+**Recall order when a fact, master doc, id or decision is missing:** stop at the first hit. (1) The board and the thread. (2) The Project docs and the memory listing. (3) The repo: a clean clone, a read-only folder grant on the linked computer, or `gh api` REST. (4) Gmail, Drive and Calendar. (5) The web, only for things that describe the world now. Only then ask Nate, one question, saying what was already checked. A master doc that cannot be found is recorded on the board as a named gap with an owner, never as a silent assumption.
+
+**Save where it belongs, once, without being asked:** a decision, ruling, id or status goes to git and the board (mirrors regenerate from git, never the reverse); a master doc found or created gets a row in this registry; claim material stays in the Project docs and never reaches GitHub; facts about Nate are filed by the memory pass, written directly only when he says remember, save or forget; scratch stays in the scratchpad. Never copy repo content, secrets, sealed or private grading rows into another layer. A read-only folder grant or filesystem server is for recall; writes go through git PRs. `cabin-storage-tiers` (M920q disks) is a different subject.
+
+**Lane cursors (floating cache for long-lived sessions):** the issue thread is an append-only log, and each lane keeps an offset. Every lane states, in its own board line or comment, the id of the last comment it has read (`COWORK read through <comment id>`). A session resuming after days reads the board comment plus the comments after its cursor, not the whole thread. Anything that goes stale (heads, deploy state, who holds what) is re-checked through REST on wake and never kept in session memory. Agent traffic does not use the cabin Mosquitto or Kafka: the cloud sessions cannot reach the M920q (Tailscale only) and those brokers sit beside device topics.
+
+**Read-only reader agents (Nate, 2026-12-05 20:29 CST, "go"):** Cowork may start short-lived read-only agents for heavy reading, tracing and independent review without asking each time. They return a summary of a stated length, with ids and counts, and have no write, merge, post, host or credential rights. Anything else needs Nate's yes. Step sizing for large reads and writes follows the `step-size-guard` skill.
+
 ## 2. Where context lives
 
 ### 2.1 GitHub (canonical)
@@ -164,3 +174,4 @@ Reach: only through Code sessions or Nate. The permission layer refuses remote h
 | 2026-10-28 09:45 CDT | Recorded finding F6 (the Windows carriage-return test defect, fixed in #306) and a Windows shell and test tooling row in 2.5, from Codex's Windows run (#244 comment 6462406295) and Code's fix (comment 6462813561). Only those rows changed, so "Last verified" is not moved. The `docs/governance/backlog.md` W-119 row and the hub skill's `merge-protocol.md` and `docs-federation.md` carry the matching text |
 | 2026-10-28 09:57 CDT | Wording follow-up to #307 (Codex's nonblocking notes on its CLEAN, PR comment 6472321593): the `jq` sentences in F6, in 2.5 and in the W-119 row now attribute the install constraint to Code's session instead of reading as a repo rule; F1's open item no longer lists the Windows run, which happened (F6). Only those rows changed, so "Last verified" is not moved |
 | 2026-10-29 | Added the stand-in role and pattern-mining capability (Nate's request of 15:17 CDT, after his 14:52 CDT order to cover Codex until Saturday): hub skill section 13 with two references (`stand-in-role.md`, `pattern-mining.md`), the `CODEX-PROXY` speaker header and PR-comment row in section 1, and `schedule.md` rule 10. No location changed, so "Last verified" is not moved |
+| 2026-12-05 | Added section 1a (recall order, save routing, lane cursors, read-only reader agents), Nate's request in the Cowork chat. No other section changed |
