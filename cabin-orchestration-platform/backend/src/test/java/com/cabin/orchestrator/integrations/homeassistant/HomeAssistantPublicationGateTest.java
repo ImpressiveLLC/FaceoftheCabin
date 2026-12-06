@@ -165,11 +165,11 @@ class HomeAssistantPublicationGateTest {
         registry.register(new DeviceStatus("no-record", DeviceType.HUMIDITY_SENSOR, "Synthetic", "ONLINE",
             java.time.Instant.now(), Map.of(), "cabin"));
         assertThat(registry.lifecycleState("no-record")).isEqualTo(DeviceLifecycleState.ASSIGNED);
-        assertThat(registry.recordedLifecycle("no-record")).isEmpty();
-        assertThat(registry.recordedLifecycle("never-seen")).isEmpty();
+        assertThat(registry.telemetryAdmission("no-record").recorded()).isEmpty();
+        assertThat(registry.telemetryAdmission("never-seen").recorded()).isEmpty();
 
         DeviceRegistry spy = spy(registry);
-        doReturn(Optional.empty()).when(spy).recordedLifecycle(ID);
+        doReturn(new DeviceRegistry.TelemetryAdmission(Optional.empty(), 0)).when(spy).telemetryAdmission(ID);
         start(spy);
         poll("40");
         poll("41");
@@ -200,6 +200,24 @@ class HomeAssistantPublicationGateTest {
         registry.saveConfiguration(ID, null, true);
         poll("57");
         assertThat(publisher.published).isEmpty();
+        poll("58");
+        assertThat(publisher.published).hasSize(1);
+    }
+
+    @Test
+    void aRoundTripBetweenTwoPollsAlsoStartsAFreshBaseline() {
+        poll("40");
+        assign(ID);
+        poll("40");
+        registry.applyLifecycleAction(ID, DeviceLifecycleAction.IGNORE);
+        registry.applyLifecycleAction(ID, DeviceLifecycleAction.REVIEW);
+        registry.applyLifecycleAction(ID, DeviceLifecycleAction.ACCEPT);
+        registry.saveConfiguration(ID, null, true);
+        publisher.published.clear();
+        poll("57");
+        assertThat(publisher.published).isEmpty();
+        // Writes that keep the assignment keep the baseline.
+        registry.saveConfiguration(ID, "Renamed", false);
         poll("58");
         assertThat(publisher.published).hasSize(1);
     }

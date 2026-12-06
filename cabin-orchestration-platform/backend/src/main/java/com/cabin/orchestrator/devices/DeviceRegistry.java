@@ -23,6 +23,8 @@ public class DeviceRegistry {
     private final Map<String, DeviceDescriptor> descriptors = new ConcurrentHashMap<>();
     private final Map<String, ProtocolAdapter> adapters = new ConcurrentHashMap<>();
     private final Map<String, DeviceLifecycleState> lifecycleStates = new ConcurrentHashMap<>();
+    // W-162: counts each time a device gains or loses assignment, so a publisher can tell that its history broke.
+    private final Map<String, Long> assignmentGenerations = new ConcurrentHashMap<>();
     private final Set<String> configurationAsserted = ConcurrentHashMap.newKeySet();
     private final DeviceLifecycleStore lifecycleStore;
     private final DeviceRepository deviceRepository;
@@ -182,7 +184,7 @@ public class DeviceRegistry {
             synchronized (lockFor(deviceId)) {
                 DeviceDescriptor descriptor = record.descriptor();
                 descriptors.put(deviceId, descriptor);
-                lifecycleStates.put(deviceId, record.lifecycleState());
+                setLifecycle(deviceId, record.lifecycleState());
                 if (record.configurationAsserted()) configurationAsserted.add(deviceId);
                 else configurationAsserted.remove(deviceId);
                 statuses.put(deviceId, statusWithLifecycle(
@@ -203,7 +205,7 @@ public class DeviceRegistry {
             DeviceLifecycleState lifecycle = lifecycleStates.getOrDefault(
                 desc.deviceId(), DeviceLifecycleState.ASSIGNED);
             descriptors.put(desc.deviceId(), desc);
-            lifecycleStates.put(desc.deviceId(), lifecycle);
+            setLifecycle(desc.deviceId(), lifecycle);
             configurationAsserted.add(desc.deviceId());
             statuses.put(desc.deviceId(), statusWithLifecycle(desc, statuses.get(desc.deviceId()), lifecycle));
         }
@@ -228,7 +230,7 @@ public class DeviceRegistry {
                 && (configurationAsserted.contains(desc.deviceId()) || lifecycle != DeviceLifecycleState.CANDIDATE);
             DeviceDescriptor merged = mergeDiscoveryDescriptor(existingDescriptor, desc, configured);
             descriptors.put(desc.deviceId(), merged);
-            lifecycleStates.put(desc.deviceId(), lifecycle);
+            setLifecycle(desc.deviceId(), lifecycle);
 
             statuses.compute(desc.deviceId(), (id, existing) -> {
                 Map<String, Object> attrs = new LinkedHashMap<>(existing == null ? Map.of() : existing.attributes());
@@ -604,13 +606,26 @@ public class DeviceRegistry {
     }
 
     /**
-     * W-162: the lifecycle this registry explicitly holds for a registered device, or empty. For decisions that
-     * must not rest on {@link #lifecycleState}'s ASSIGNED fallback for a missing record.
+     * W-162: one consistent read for a publication decision. {@code recorded} is the lifecycle this registry
+     * explicitly holds for a registered device, never {@link #lifecycleState}'s ASSIGNED fallback.
+     * {@code generation} changes whenever the device gains or loses assignment, also between two reads.
      */
-    public Optional<DeviceLifecycleState> recordedLifecycle(String deviceId) {
+    public TelemetryAdmission telemetryAdmission(String deviceId) {
         synchronized (lockFor(deviceId)) {
-            if (!descriptors.containsKey(deviceId) || !statuses.containsKey(deviceId)) return Optional.empty();
-            return Optional.ofNullable(lifecycleStates.get(deviceId));
+            DeviceLifecycleState recorded = descriptors.containsKey(deviceId) && statuses.containsKey(deviceId)
+                ? lifecycleStates.get(deviceId) : null;
+            return new TelemetryAdmission(Optional.ofNullable(recorded),
+                assignmentGenerations.getOrDefault(deviceId, 0L));
+        }
+    }
+
+    public record TelemetryAdmission(Optional<DeviceLifecycleState> recorded, long generation) {}
+
+    /** Every lifecycle write goes through here; the caller holds the device's lock. */
+    private void setLifecycle(String deviceId, DeviceLifecycleState next) {
+        DeviceLifecycleState previous = lifecycleStates.put(deviceId, next);
+        if ((previous != null && previous.allowsActiveUse()) != next.allowsActiveUse()) {
+            assignmentGenerations.merge(deviceId, 1L, Long::sum);
         }
     }
 
@@ -622,7 +637,7 @@ public class DeviceRegistry {
     private void applyPersistedRecord(DeviceLifecycleRecord record) {
         DeviceDescriptor descriptor = record.descriptor();
         descriptors.put(descriptor.deviceId(), descriptor);
-        lifecycleStates.put(descriptor.deviceId(), record.lifecycleState());
+        setLifecycle(descriptor.deviceId(), record.lifecycleState());
         if (record.configurationAsserted()) configurationAsserted.add(descriptor.deviceId());
         else configurationAsserted.remove(descriptor.deviceId());
         statuses.put(descriptor.deviceId(), statusWithLifecycle(

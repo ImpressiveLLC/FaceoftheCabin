@@ -6,17 +6,18 @@ Implements the [publication boundary design](2026-12-05-w162-ha-publication-boun
 ## Behaviour
 
 - Home Assistant discovery publishes TELEMETRY only for a source whose registry record is explicitly ASSIGNED
-  (`DeviceRegistry.recordedLifecycle`). CANDIDATE, AVAILABLE, DEFERRED, IGNORED and no record are refused.
+  (`DeviceRegistry.telemetryAdmission`). CANDIDATE, AVAILABLE, DEFERRED, IGNORED and no record are refused.
   `enabled` is not read.
 - The decision is made after the registry update and parent linking, before duplicate-native suppression.
 - A refused source loses its diff baseline. After acceptance the first poll is a baseline and nothing is replayed.
+  The registry counts each gain or loss of assignment, so a round trip between two polls also starts a fresh
+  baseline. Writes that keep the assignment, including enabled and name changes, keep it.
 - Each source's refusal reason is logged once per reason.
 - Polling, registry observations, candidate visibility, parent linking and presence signals are unchanged.
   Other adapters are not gated.
 
 ## Limits
 
-- A lifecycle that leaves ASSIGNED and returns entirely between two polls is not observed, so the old baseline stays.
 - An in-memory code seed counts as an assigned record, as `registerDescriptor` establishes it. If a seeded id had an
   unreadable persisted row, the seed's ASSIGNED would stand.
 - Candidate-sourced events no longer reach persistence, the live stream, push notifications, automation rules or

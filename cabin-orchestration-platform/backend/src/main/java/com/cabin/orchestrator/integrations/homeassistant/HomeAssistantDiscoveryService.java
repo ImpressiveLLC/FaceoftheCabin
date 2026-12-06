@@ -75,6 +75,8 @@ public class HomeAssistantDiscoveryService {
     private final Map<String, String> lastPolledState = new ConcurrentHashMap<>();
     // W-162: why a source is currently refused publication, so each reason is logged once.
     private final Map<String, String> refusedSources = new ConcurrentHashMap<>();
+    // W-162: the assignment generation each baseline belongs to.
+    private final Map<String, Long> baselineGenerations = new ConcurrentHashMap<>();
 
     // Catalog S3b rule shadow (observation only). Optional so existing constructors and tests need no catalog.
     private com.cabin.orchestrator.ontology.DeviceCatalogService catalogService;
@@ -477,22 +479,29 @@ public class HomeAssistantDiscoveryService {
     }
 
     /**
-     * W-162: may this source publish TELEMETRY? Enabled is not part of the answer. A refused source loses its
-     * diff baseline, so acceptance later starts fresh and replays nothing.
+     * W-162: may this source publish TELEMETRY? Enabled is not part of the answer. A source that is refused, or
+     * that lost and regained assignment between polls, loses its diff baseline, so it starts fresh and replays
+     * nothing.
      */
     private boolean admittedToTelemetry(String deviceId) {
-        Optional<DeviceLifecycleState> recorded = registry.recordedLifecycle(deviceId);
-        if (recorded.filter(DeviceLifecycleState::allowsActiveUse).isPresent()) {
+        DeviceRegistry.TelemetryAdmission admission = registry.telemetryAdmission(deviceId);
+        if (admission.recorded().filter(DeviceLifecycleState::allowsActiveUse).isPresent()) {
             refusedSources.remove(deviceId);
+            Long previous = baselineGenerations.put(deviceId, admission.generation());
+            if (previous != null && previous != admission.generation()) forgetBaseline(deviceId);
             return true;
         }
-        lastPolledAttrs.remove(deviceId);
-        lastPolledState.remove(deviceId);
-        String reason = recorded.map(Enum::name).orElse("NO_RECORD");
+        forgetBaseline(deviceId);
+        String reason = admission.recorded().map(Enum::name).orElse("NO_RECORD");
         if (!reason.equals(refusedSources.put(deviceId, reason))) {
             log.info("No telemetry for {}: lifecycle {}", deviceId, reason);
         }
         return false;
+    }
+
+    private void forgetBaseline(String deviceId) {
+        lastPolledAttrs.remove(deviceId);
+        lastPolledState.remove(deviceId);
     }
 
     /**
