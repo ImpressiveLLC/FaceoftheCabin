@@ -18,6 +18,25 @@
 
 Five reviewer personas read the code in parallel. No tests, lint or builds were run, and nothing was changed. Each section below is the reviewer's report, unedited. Cowork spot-checked the decisive claims against the source; the results are in the table. Anything not in the table is UNVERIFIED.
 
+## Triage disposition (added after Codex HOLD, comment 7464253930; supersedes any conflicting reviewer advice below)
+
+The reviewer reports below are preserved unedited as observations. They are not accepted cleanup guidance. Where a reviewer recommendation conflicts with this section, this section wins. Reviewer sizes and risk labels are estimates, not delivery commitments.
+
+| Reviewer item | Disposition |
+|---|---|
+| Backend item 8: remove `deviceLocks` entries when a device is deleted | REJECTED as written. Removing a lock while another thread holds it lets a new lock be created for the same id and breaks mutual exclusion. The source confirms only `computeIfAbsent` (DeviceRegistry lines 35 and 871); no leak impact is measured. Keep stable locks unless a tested lifetime, refcount or striping design is supplied. |
+| Safety item 1: allowlist so unlisted Google accounts are refused | NOT a cleanup. The interceptor (GoogleAuthInterceptor lines 37 to 43) documents the current behavior under D11: every authenticated account is a trusted adult, admins listed separately. The observation is confirmed. An allowlist is a policy and compatibility change that needs its own requirement, access-impact review and decision. Production exposure is NOT_VERIFIED. Client-audience validation (blank client id) and household membership policy are separate questions and must not be bundled. No fail-start or allowlist change until decided. |
+| Readability item 1: delete the three integration stubs | Deletion eligibility is UNVERIFIED. A grep for the class names and an unchecked Spring scan cannot show the classes are unused. Needs bean, config, reflection and use-path checks plus a context test first. "No behavior change" wording is a reviewer estimate. |
+
+First three candidates to estimate and score, after Code's inventory milestone (Codex's independent check):
+1. `EntityResolver.isValve` lacks the WATER_VALVE type check while `isLock` checks LOCK. Type-guard repair first.
+2. Google tokeninfo uses a default `RestTemplate`. Add bounded failure behavior that preserves current policy (a timeout must not change who is authorized).
+3. Discovery-service pytest runs in the post-merge deploy workflow but has no dedicated PR job. Add a PR-time check.
+
+Constraints: no live probes or real commands. Authentication route policy changes need separate requirements. No runtime tests were run for the panel, and no CI check was reported on the docs-only head.
+
+Cowork note: my first intake comment (7464028158) listed safety item 1 as a fix to score first. That overstated it. It is a policy question under D11, and this section replaces that suggestion.
+
 ## Cowork spot-check (against main ac3e3e69)
 
 | Claim | Result |
