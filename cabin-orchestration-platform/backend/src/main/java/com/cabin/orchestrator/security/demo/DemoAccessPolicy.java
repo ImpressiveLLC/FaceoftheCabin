@@ -37,7 +37,7 @@ public final class DemoAccessPolicy {
             "/api/events/live", "/api/events/export", "/api/events/status-checks", "/api/alerts/history");
 
         put(RouteClass.ALLOW,
-            "/api/dashboard/config", "/api/locations", "/api/system/health", "/api/system/platform-info",
+            "/api/dashboard/config", "/api/locations", "/api/system/health",
             "/api/ontology/entities", "/api/context/cabin-context.jsonld",
             "/api/devices/meta/types", "/api/devices/meta/lifecycle", "/api/devices/display-config",
             "/api/devices/monitoring-preferences",
@@ -64,6 +64,9 @@ public final class DemoAccessPolicy {
             "/api/system/storage", "/api/system/storage/trim",
             // Host component names and heartbeat ages: operator detail. The Critical banner reaches the demo only as alerts.
             "/api/system/recovery", "/api/system/state-manifest",
+            // W-218: the controller is administrator-only and a demo token holds no household role, so it answered 403 anyway;
+            // classified DENY so the table matches what the caller sees.
+            "/api/system/platform-info",
             "/api/profiles/**", "/api/profiles", "/api/chores/**", "/api/chores",
             "/api/notes/**", "/api/notes", "/api/schedule/**", "/api/schedule");
     }
