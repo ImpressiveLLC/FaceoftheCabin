@@ -52,6 +52,11 @@ public enum DeviceType {
     CO_SENSOR(DeviceCategory.CLIMATE),
     // PM2.5 mass concentration in micrograms per cubic metre. Not an air quality index.
     PM2_5_SENSOR(DeviceCategory.CLIMATE),
+    // The other SEN66 mass-concentration channels (W-165 box-3 enrollment): same unit, one type per size
+    // so each keeps its own reading. Bound only by exact entity id; none is an air quality index.
+    PM1_SENSOR(DeviceCategory.CLIMATE),
+    PM4_SENSOR(DeviceCategory.CLIMATE),
+    PM10_SENSOR(DeviceCategory.CLIMATE),
     // Sensirion relative gas indexes, 1 to 500: not a concentration and not an air quality index.
     VOC_INDEX_SENSOR(DeviceCategory.CLIMATE),
     NOX_INDEX_SENSOR(DeviceCategory.CLIMATE),
@@ -97,6 +102,9 @@ public enum DeviceType {
             case AIR_QUALITY_SENSOR -> Set.of("airQualityIndex");
             case CO_SENSOR -> Set.of("co");
             case PM2_5_SENSOR -> Set.of("pm2_5");
+            case PM1_SENSOR -> Set.of("pm1");
+            case PM4_SENSOR -> Set.of("pm4");
+            case PM10_SENSOR -> Set.of("pm10");
             case VOC_INDEX_SENSOR -> Set.of("voc_index");
             case NOX_INDEX_SENSOR -> Set.of("nox_index");
             // D15 (Energy Device Ontology, 2026-09-05).

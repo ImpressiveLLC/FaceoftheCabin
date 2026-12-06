@@ -138,7 +138,7 @@
 #   notes:            implementation notes, constraints, known issues
 # ─────────────────────────────────────────────────────────────────────────────
 
-version: "0.7.0"
+version: "0.8.0"
 status: draft
 maintainer: FaceoftheCabin platform team
 last_updated: "2026-12-05"
@@ -11781,6 +11781,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: PM1
+    applies_to_device_type: [PM1_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: PM1
@@ -11830,6 +11831,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: PM4
+    applies_to_device_type: [PM4_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: PM4
@@ -11854,6 +11856,7 @@ elements:
     data_class: raw
     data_type: xsd:decimal
     ui_display_name: PM10
+    applies_to_device_type: [PM10_SENSOR]
     source: SEN66; W-76 measurement mapping design
     rendering:
       semantic: PM10
@@ -12014,6 +12017,81 @@ elements:
       type: reports
       cardinality: 1:N
     notes: 'Bound by device_class pm25 with a micrograms per cubic metre unit.'
+  - id: device_type_pm1_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: PM1 sensor
+    applies_to_device_type: [PM1_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [pm1]
+    source: W-165 box-3 enrollment; DeviceType.java
+    rendering:
+      semantic: PM1 sensor
+      systems: Device type PM1_SENSOR
+      technical: DeviceType.PM1_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports pm1.
+    relationships:
+    - target: pm1_mass_concentration
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: bound only by exact location and entity id (HomeAssistantDiscoveryService.PM_CHANNELS) with a micrograms per cubic metre unit; no generic match rule.'
+  - id: device_type_pm4_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: PM4 sensor
+    applies_to_device_type: [PM4_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [pm4]
+    source: W-165 box-3 enrollment; DeviceType.java
+    rendering:
+      semantic: PM4 sensor
+      systems: Device type PM4_SENSOR
+      technical: DeviceType.PM4_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports pm4.
+    relationships:
+    - target: pm4_mass_concentration
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: bound only by exact location and entity id (HomeAssistantDiscoveryService.PM_CHANNELS) with a micrograms per cubic metre unit; no generic match rule.'
+  - id: device_type_pm10_sensor
+    entity_type: owl:Class
+    layer: ontology
+    primitive: false
+    schema_version: 0.3.0
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: conceptual
+    data_type: owl:Class
+    ui_display_name: PM10 sensor
+    applies_to_device_type: [PM10_SENSOR]
+    device_category: CLIMATE
+    reported_fields: [pm10]
+    source: W-165 box-3 enrollment; DeviceType.java
+    rendering:
+      semantic: PM10 sensor
+      systems: Device type PM10_SENSOR
+      technical: DeviceType.PM10_SENSOR
+      compliance: Candidate definition; no assignment or enrollment implied
+    definition: Non-safety air-quality device type that reports pm10.
+    relationships:
+    - target: pm10_mass_concentration
+      type: reports
+      cardinality: 1:N
+    notes: 'Recorded exception: bound only by exact location and entity id (HomeAssistantDiscoveryService.PM_CHANNELS) with a micrograms per cubic metre unit; no generic match rule.'
   - id: device_type_voc_index_sensor
     entity_type: owl:Class
     layer: ontology
