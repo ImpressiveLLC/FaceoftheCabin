@@ -58,6 +58,7 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 
 - Every banded tile shows the same compact line on desktop and phone width; a tile with no eligible field shows nothing.
 - No band changes an alert, a rule or a workflow. A band is a reading of meaning, not a trigger.
+- Power and current bands are Unclassified until a nameplate value is recorded for that device (Q5).
 - Not run until built: rendered check on a real phone, kiosk width, signed-in report-age line, declared-interval coverage per device, P4 profiles.
 
 ## 7. Questions for Nate
@@ -66,4 +67,8 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 - Q2: attic and mechanical room: freeze precaution only (recommended), or no band at all?
 - Q3: battery band only when Watch or Alert (recommended), or always?
 - Q4: the compact one-line format in section 4, or a different shape?
-- Q5: for smart plugs and switches, who sets the "never over" maximum per device (value and unit, from the nameplate or the circuit), and where is it stored: the profile data, or a per-device setting you can change in the app? A band for these needs that value before it can say anything; until then they stay Unclassified, never Normal.
+- Q5 (answered, Nate, chat 2026-12-06: "Use nameplate defaults"): the "never over" maximum for a smart plug or switch defaults to the rated limit of the plug and of the load on it, from a nameplate value recorded in the device catalog. Consequences:
+  - The repository holds no verified nameplate for the installed plugs or their loads today (the hardware notes say "verify installed nameplate", and warn against converting an analogy into a 15 or 16 A rating). So a nameplate value is recorded per device first, with where it was read (label, manual, model sheet) and by whom.
+  - Until a device has a recorded nameplate value, its power and current tile stays Unclassified, never Normal and never a guessed limit.
+  - A person can still lower the maximum per device later; raising it above the nameplate is not offered.
+  - Storage: a per-device field in the catalog data, not a number written in the UI code.
