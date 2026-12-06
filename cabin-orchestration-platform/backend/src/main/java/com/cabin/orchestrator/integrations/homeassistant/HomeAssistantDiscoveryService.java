@@ -56,6 +56,15 @@ public class HomeAssistantDiscoveryService {
 
     private record PmChannel(DeviceType type, String deviceClass) {}
 
+    // W-165b: derived sources that carry the temperature device class but are not an ambient temperature
+    // (a dew point is a property of the air, not the air's temperature), by exact "location|entity_id".
+    // Discovery never stores such a reading under "temperature", and clears one already stored, so no chart
+    // field, freeze-risk workflow trigger or temperature tile can read it as ambient. Live history is not
+    // rewritten and an assigned record keeps its type until its owner retypes it. A dew-point field of its
+    // own waits for the derived-channel gate (provenance and both-input freshness).
+    private static final Set<String> NOT_AMBIENT_TEMPERATURE =
+        Set.of("cabin|sensor.box_3_dew_point_derived_sht45");
+
     private static final Map<String, DeviceType> INDEX_CHANNELS = Map.of(
         "cabin|sensor.box_3_sen66_voc_index", DeviceType.VOC_INDEX_SENSOR,
         "cabin|sensor.box_3_sen66_nox_index", DeviceType.NOX_INDEX_SENSOR);
@@ -152,6 +161,7 @@ public class HomeAssistantDiscoveryService {
             DeviceType type = boundType(location, entity, inferred);
             Set<DeviceCapability> capabilities = inferCapabilities(domain, type);
             String name = String.valueOf(entity.attributes().getOrDefault("friendly_name", entity.entityId()));
+            boolean notAmbient = NOT_AMBIENT_TEMPERATURE.contains(location + "|" + entity.entityId());
             DeviceDescriptor descriptor = new DeviceDescriptor(id, name, type, capabilities,
                 "ha_rest", entity.entityId(), false, location);
             Map<String, Object> attrs = new LinkedHashMap<>(entity.attributes());
@@ -196,6 +206,7 @@ public class HomeAssistantDiscoveryService {
                 // "unavailable" during a brief cloud-poll gap -- so a
                 // stray non-numeric value never lands in a numeric column.
                 String semanticField = semanticFieldFor(type);
+                if (notAmbient && "temperature".equals(semanticField)) semanticField = null;
                 if (type == DeviceType.PM2_5_SENSOR || type == DeviceType.PM1_SENSOR
                         || type == DeviceType.PM4_SENSOR || type == DeviceType.PM10_SENSOR) {
                     Double concentration = concentrationOrNull(entity.state());
@@ -247,6 +258,7 @@ public class HomeAssistantDiscoveryService {
                 attrs.put("battery", attrs.get("battery_level"));
             }
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), attrs);
+            if (notAmbient) attrs.remove("temperature");
             registry.registerCandidate(descriptor, attrs);
             DeviceStatus current = registry.get(id);
             if (current == null) continue; // device was removed concurrently
@@ -258,6 +270,7 @@ public class HomeAssistantDiscoveryService {
             for (String field : List.of("pm2_5", "pm1", "pm4", "pm10", "voc_index", "nox_index")) {
                 if (!attrs.containsKey(field)) merged.remove(field);
             }
+            if (notAmbient) merged.remove("temperature");
             // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
             exposeBinaryValue(location, entity, merged);
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
