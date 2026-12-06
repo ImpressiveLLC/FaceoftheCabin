@@ -3,10 +3,14 @@
 # Installed on the M920q as /usr/local/bin/backup-modular and run by the systemd
 # timers backup-home / backup-configs / backup-services / backup-data (about 02:00).
 #
+# Pruning is OFF by default (2026-12-06, Codex review of PR 706 and Cowork ruling on the single
+# pruning authority): the automatic storage trim already prunes backups. Set BACKUP_PRUNE=1 in the
+# unit environment to turn script pruning on; even then it prunes only after a fully clean run.
+#
 # Changed 2026-10-10 (W-48). The previous version made a FULL copy into a new dated
 # folder every night and never deleted any, so /storage/backups reached 640 GB of a
 # 916 GB disk (94% full), 577 GB of it 101 copies of /home, each carrying the 13 GB
-# poc1-work directory. This version (1) prunes to the newest KEEP snapshots after a
+# poc1-work directory. This version (1) can prune to the newest KEEP snapshots (off by default, see above) after a
 # successful run and (2) leaves regenerable or bulky things out of the home copy.
 #
 # poc1-work is NOT backed up by this script any more: if anything in it is not
@@ -28,20 +32,32 @@ esac
 
 mkdir -p "$BASE"
 
-# sync_dir SRC DEST: one rsync. A source directory that does not exist is skipped with
-# a note (it is not a failure, so the nightly run is not blocked forever by a folder that
-# was never created, for example /storage/docker). Any other rsync failure stops the whole
-# run (non-zero exit), so the prune below is never reached after a bad copy. rsync exit 24
-# (files vanished while copying, normal on a live system) is accepted; 0 is success.
+PRUNE="${BACKUP_PRUNE:-0}"   # script retention is off unless BACKUP_PRUNE=1
+CLEAN=1                      # stays 1 only while every copy exits exactly 0
+
+# sync_dir required|optional SRC DEST: one rsync.
+#  - required source missing: the run fails (exit 2); a missing required source may mean a
+#    mount or path problem, and an empty snapshot must never replace good ones.
+#  - optional source missing: skipped with a note. Only /storage/docker is optional; it does
+#    not exist on the M920q.
+#  - rsync exit 24 (files vanished while copying, normal on a live system) lets the run finish
+#    but marks it not clean, so it never prunes. Any other non-zero rsync exit fails the run.
 sync_dir() {
-  local src="$1" dest="$2" rc=0
+  local kind="$1" src="$2" dest="$3" rc=0
   if [ ! -d "$src" ]; then
-    echo "backup-modular: skipping missing source $src" >&2
-    return 0
+    if [ "$kind" = optional ]; then
+      echo "backup-modular: skipping optional missing source $src" >&2
+      return 0
+    fi
+    echo "backup-modular: required source $src is missing; failing the run" >&2
+    exit 2
   fi
   rsync -a --delete "$src/" "$dest/" || rc=$?
-  if [ "$rc" -ne 0 ] && [ "$rc" -ne 24 ]; then
-    echo "backup-modular: rsync of $src failed with exit $rc; not pruning" >&2
+  if [ "$rc" -eq 24 ]; then
+    echo "backup-modular: rsync of $src had vanished files (exit 24); run is not clean" >&2
+    CLEAN=0
+  elif [ "$rc" -ne 0 ]; then
+    echo "backup-modular: rsync of $src failed with exit $rc" >&2
     exit "$rc"
   fi
 }
@@ -66,26 +82,26 @@ case "$TYPE" in
     ;;
 
   services)
-    sync_dir /storage/services "$BASE/services"
-    sync_dir /storage/homeassistant "$BASE/homeassistant"
-    sync_dir /storage/docker "$BASE/docker"
+    sync_dir required /storage/services "$BASE/services"
+    sync_dir required /storage/homeassistant "$BASE/homeassistant"
+    sync_dir optional /storage/docker "$BASE/docker"
     ;;
 
   data)
-    sync_dir /storage/data "$BASE/data"
-    sync_dir /storage/documents "$BASE/documents"
-    sync_dir /storage/cabin "$BASE/cabin"
-    sync_dir /storage/weather "$BASE/weather"
+    sync_dir required /storage/data "$BASE/data"
+    sync_dir required /storage/documents "$BASE/documents"
+    sync_dir required /storage/cabin "$BASE/cabin"
+    sync_dir required /storage/weather "$BASE/weather"
     ;;
 esac
 
-# Prune. Reached only if every step above succeeded (set -e, and sync_dir exits on any
-# rsync failure other than the accepted exit 24). Only directories named
-# exactly YYYY-MM-DD directly under $ROOT, oldest first, and never today's.
-find "$ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended \
-     -regex '.*/[0-9]{4}-[0-9]{2}-[0-9]{2}' -printf '%f\n' \
-  | sort | head -n "-$KEEP" \
-  | while read -r old; do
+# Prune, only when BACKUP_PRUNE=1 and every copy above exited exactly 0 (CLEAN=1). Only
+# directories named exactly YYYY-MM-DD directly under $ROOT, oldest first, never today's.
+if [ "$PRUNE" != 1 ] || [ "$CLEAN" != 1 ]; then
+  exit 0
+fi
+find "$ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended      -regex '.*/[0-9]{4}-[0-9]{2}-[0-9]{2}' -printf '%f
+'   | sort | head -n "-$KEEP"   | while read -r old; do
       [ "$old" = "$DATE" ] && continue
       # ${VAR:?} makes the shell stop instead of running rm if either is ever empty
       rm -rf --one-file-system -- "${ROOT:?}/${old:?}"
