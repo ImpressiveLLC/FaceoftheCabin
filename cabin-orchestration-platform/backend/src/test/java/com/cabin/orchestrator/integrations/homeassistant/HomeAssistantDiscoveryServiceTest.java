@@ -243,6 +243,43 @@ class HomeAssistantDiscoveryServiceTest {
         }
     }
 
+    private static final String DEW_POINT = "sensor.box_3_dew_point_derived_sht45";
+    private static final String DEW_POINT_ID = "ha-cabin-sensor-box-3-dew-point-derived-sht45";
+
+    private static Map<String, Object> temperatureClassF() {
+        return Map.of("device_class", "temperature", "unit_of_measurement", "°F");
+    }
+
+    @Test
+    void theDerivedDewPointNeverCarriesAnAmbientTemperatureReadingEvenWhenOneWasStored() {
+        reportIndex("cabin", DEW_POINT, "41.0", temperatureClassF());
+        DeviceStatus first = registry.get(DEW_POINT_ID);
+        // A reading stored before this change (the live record), then every kind of poll.
+        Map<String, Object> seeded = new java.util.LinkedHashMap<>(first.attributes());
+        seeded.put("temperature", 5.0);
+        registry.update(new DeviceStatus(DEW_POINT_ID, first.type(), first.name(), "ONLINE",
+            java.time.Instant.now(), seeded, first.location()));
+        int before = eventPublisher.published.size();
+        for (String state : List.of("41.0", "35.5", "unknown", "unavailable", "", "NaN")) {
+            reportIndex("cabin", DEW_POINT, state, temperatureClassF());
+            assertThat(registry.get(DEW_POINT_ID).attributes()).as(state).doesNotContainKey("temperature");
+        }
+        for (CabinEvent event : eventPublisher.published.subList(before, eventPublisher.published.size())) {
+            assertThat(event.payload()).doesNotContainKey("temperature");
+        }
+        assertThat(eventPublisher.published).isNotEmpty();
+    }
+
+    @Test
+    void anAmbientTemperatureEntityAndTheSameIdAtAnotherSiteKeepTheirTemperatureReading() {
+        reportIndex("cabin", "sensor.box_3_sht45_temperature", "68.0", temperatureClassF());
+        reportIndex("home", DEW_POINT, "41.0", temperatureClassF());
+        assertThat(registry.get("ha-cabin-sensor-box-3-sht45-temperature").attributes())
+            .containsKey("temperature");
+        assertThat(registry.get("ha-home-sensor-box-3-dew-point-derived-sht45").attributes())
+            .containsKey("temperature");
+    }
+
     private static final String AURORA_ALERT = "binary_sensor.aurora_visibility_visibility_alert";
     private static final String AURORA_ALERT_ID = "ha-cabin-binary-sensor-aurora-visibility-visibility-alert";
 
