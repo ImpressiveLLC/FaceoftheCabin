@@ -44,7 +44,9 @@ HISTORICAL = ["/api/dashboard/config", "/api/devices/display-config", "/api/devi
 
 
 def blob_sha(path):
-    data = path.read_bytes()
+    data = path.read_bytes().replace(b"
+", b"
+")  # line endings differ by checkout; git stores LF
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
