@@ -18,19 +18,24 @@ Nate asked (6 Dec 2026): when we clone or create a new instance, should generati
 
 A `homeassistant_bootstrap` role, run by Nate or by the clone workflow on the host, never by an agent:
 
+Generation, vault storage, runtime activation and revocation are separate steps. Each must pass before the next starts.
+
 1. Generate an owner password on the host and store it in Ansible Vault (`vault_ha_owner_password`). It is never printed.
 2. New instance only: complete first-boot onboarding through Home Assistant's onboarding API, which is open only until the first user exists.
 3. Open an authenticated session as the owner and request a long-lived token over the websocket command `auth/long_lived_access_token`.
-4. Write the token into `vault_ha_token` non-interactively, then run `site.yml --tags secrets` to template `.env`.
-5. Verify through `HaTokenCabinHealthIndicator` (token accepted, discovery running). Never compare or print the value.
-6. Rotation: the same role logs in with the stored owner password, mints a new token, swaps the vault value, templates, verifies, then revokes the old token. Extend `rotate-secrets.yml` rather than adding a second path.
+4. Store: write the token into `vault_ha_token` non-interactively, keeping the prior vault value recoverable, then run `site.yml --tags secrets`. That role only renders env files; it does not restart anything.
+5. Activate: explicitly recreate or reload only the consumer. The backend reads `HA_TOKEN` through `@Value` at startup (`HomeAssistantAdapter`), so templating alone proves nothing about the running process. No whole-stack restart.
+6. Verify: make a real authenticated Home Assistant request with the replacement token, and observe backend discovery recovering (redacted status and counts only). `HaTokenCabinHealthIndicator` only tests that the token is nonblank and returns UP for any nonblank string, so it is not this proof.
+7. Revoke the old token only after step 6 passes. Until then it stays valid.
+8. Failure at 4 to 6: restore the prior vault and runtime configuration and keep the old token. The new token is revoked, not left live.
+9. Rotation: the same role logs in with the stored owner password and repeats 3 to 8. Extend `rotate-secrets.yml` rather than adding a second path.
 
 An already-onboarded instance skips step 2 and logs in with the vault owner password; if that password is unknown, recovery is a Nate host step.
 
 ## Honest limits
 
 - This is not strictly passwordless: the owner password exists, and lives only in the vault.
-- Steps 2, 3 and the revoke in 6 rest on Home Assistant behavior that has not been tested here. AC2 requires a throwaway instance check first.
+- Steps 2, 3 and the revoke in 6 rest on Home Assistant behavior that has not been tested here. AC2 requires a throwaway instance check first, including a rejected token and a failed verification with rollback.
 - The first vault entry and the first run are Nate's: credentials, host write.
 - ESPHome node keys are a separate lifecycle (W-220) and are not stored in Ansible Vault today.
 
