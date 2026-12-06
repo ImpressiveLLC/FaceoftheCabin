@@ -1,13 +1,28 @@
 # W-162: Home Assistant telemetry publication boundary
 
-Status: proposed design only, not permission to implement or deploy. Owner: Codex; independent review and disposition: Cowork. Requested on [hub #656, 7449155969](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7449155969). Static baseline: `2569f539bc0ebb12d7dde288da09d921db4342de` (2026-12-05). No host read, credential use, device action or runtime experiment.
+Status: proposed design only, not permission to implement or deploy. Owner: Codex; independent review and disposition: Cowork. Requested on [hub #656, 7449155969](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7449155969). Static baseline: `2569f539bc0ebb12d7dde288da09d921db4342de` (2026-12-05). No host read, credential use, device action or runtime experiment by Codex; attributed owner-run read-only evidence is recorded below.
 
 ## Problem and scope
 
-The [static trace](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7446182738) establishes that an HA candidate's changed second poll can publish TELEMETRY, which the Kafka consumer persists and sends to workflow evaluation without a source-lifecycle gate. This conflicts with the recorded [D29 N2](../decisions/D29-ontology-drives-device-adds-and-check-in.md) boundary; D29's recorded/not-ratified qualification remains. Live impact is unproven. Code's requested current-candidate event count is separate evidence, not a prerequisite for writing this design.
+The [static trace](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7446182738) establishes that an HA candidate's changed second poll can publish TELEMETRY, which the Kafka consumer persists and sends to workflow evaluation without a source-lifecycle gate. This conflicts with the recorded [D29 N2](../decisions/D29-ontology-drives-device-adds-and-check-in.md) boundary; D29's recorded/not-ratified qualification remains. Recent telemetry volume from currently candidate sources is now reported below; attribution to this HA path and lifecycle at event time remain unproven.
 
 Proposed repair scope: the HA discovery-to-TELEMETRY publication edge only. Keep polling, raw observations, discovery metadata, stable IDs, candidate visibility and native-parent linking. Do not delete history, enable candidates, change assignments, regenerate the catalog, change match rules, add a registry, or change HA safety automations. This does not claim to gate other adapters or direct event publishers.
 
+## Owner-run evidence, 2026-12-05
+
+[Code's 20:11 CST report](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7449746464) attributes these results to Nate running a single read-only transaction on the host and pasting its output. Codex did not execute or independently reproduce that query. Rows are retained `cabin_event` TELEMETRY, grouped by the source's lifecycle **at query time**, not at event time.
+
+| Current lifecycle | All retained rows | Last 24 hours | Distinct sources, all retained |
+|---|---:|---:|---:|
+| ASSIGNED | 1,042,857 | 14,729 | 108 |
+| CANDIDATE | 655,771 | 5,883 | 64 |
+| None (no device row or no lifecycleState) | 244,244 | 10,482 | 46 |
+| IGNORED | 8,315 | 25 | 10 |
+| Total | 1,951,187 | 31,119 | Not separately reported |
+
+This confirms recent event volume associated with sources that are candidates now; it does not establish that all 5,883 events were emitted while candidate, were unmatched, or came from `HomeAssistantDiscoveryService`. It does not distinguish first/changed polls or explain the `none` cohort. The IGNORED count is another observation to trace, not permission to widen this repair. No row count is a deletion list or a grandfathering criterion. Preserve the proposed fixtures and compatibility gate; do not infer admission from historical event volume.
+
+Separately, [Code's 20:13 CST report](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7449780776) attributes a signed-in, counts-only catalog read to Nate after #694: hash `bf55e5e52bb2`, source `mount`, 28 entries, 262 devices, 262 matched, no disagreements reported. That satisfies Cowork's requested W-161 262/262 follow-up as reported. The snippet omitted the rule-shadow section; it does not close W-170 parity check 7, prove runtime admission, or authorize code/deployment here.
 ## Existing evidence to reuse
 
 Paths below are under `cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/` at the baseline above.
