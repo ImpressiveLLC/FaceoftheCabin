@@ -72,3 +72,17 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
   2. Later, the device lookup service (`cabin-discovery`, started by a person) when its result carries a rated value. Not yet verified: what its result carries for power or current is unchecked, and `docs/MAINTENANCE.md` records that it carries no check-in interval.
   3. If neither supplies a value: no band and no text of any kind. The tile shows nothing in its place: no "unclassified", no "no threshold identified", no placeholder. Nothing is guessed, and no number is typed into UI code.
   A person can still lower the limit per device later; raising it above the nameplate is not offered.
+
+## 8. The chain, use case to deploy (status at 2026-12-06, Nate's request to pull it tight)
+
+| Stage | What it is here | Status | Evidence | Gap or gate |
+|---|---|---|---|---|
+| 1. Use cases | UC-21 (distinguish Normal / Watch / Alert from missing, stale, offline) and UC-22 (accessible attention states) in `docs/governance/use-cases.md` | written | rows 27 and 28 | UC-21 speaks of ranges; add one sentence that a one-sided or household-set limit also counts. Cowork edit |
+| 2. Decomposition | W-177 slices P2 to P6; W-222 (P3b-1 engine, P3b-2 bindings, P4 air quality) | P2 merged (#648), P3 merged (kitchen humidity), P3b planned (#710) | backlog W-177, W-222 | P3b-2 and P4 wait on Q1 to Q4 and the P4 panel vote |
+| 3. UX design | W-109 attention matrix (#264); compact one-line tile format (Q4) | matrix merged; Nate's mockup review still open; compact line not drawn | W-109 row | draw the compact line once at phone, kiosk and desktop width and record Nate's call; until then the POC keeps the existing line shape |
+| 4. Build | P3b-1: one cue per bound profile, one-sided limits, no text when nothing is bound | POC, draft PR, not merge-ready | UI tests 1292 pass, generator tests 14 pass | Q1 provisional (kitchen temperature bound); Q2 to Q4 open |
+| 5. Ontology rework | profiles and bindings in `docs/ontology/attention-profiles.yaml`, generated JSON; per-device rated limit (nameplate) field; PM2.5, VOC, NOx profiles | not started beyond the kitchen binding | generator refuses any binding that is not a native Zigbee id | needs a ruling: bind Home Assistant ids (Box 3, Kidde) or add a source-time path first; rated-limit field design; P4 vote |
+| 6. Validate | unit tests, generator tests, CI on the exact head, Codex review, then a rendered check | partial | tests above | phone, kiosk and signed-in age line NOT_RUN; declared check-in intervals per device (W-181) decide how many tiles can read Normal |
+| 7. Deploy | frontend build through the Deploy to host workflow after merge | not started | | Cowork merges on Codex CLEAN; health gate and auto-rollback; rendered check after deploy |
+
+What still blocks the Box 3 and Kidde tiles from showing a band: the generator rule above (native Zigbee ids only), per-device freshness limits, and Q1 to Q4. None of those is solved by the POC.
