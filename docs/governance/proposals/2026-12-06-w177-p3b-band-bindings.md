@@ -33,7 +33,7 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 | Attic Zigbee sensor (`z2m-0xb0e8e8fffef4e8ae`) | temperature | `freeze-precaution` only | the `ambient-local` profile says occupied indoor air, so a "Cool" label on an attic would mislead; the `indoor-rh` note excludes attic humidity | Q2 |
 | Mechanical room sensor (`z2m-temp_mech_room`) | temperature | `freeze-precaution` only | ambient air near plumbing, not a living space; humidity excluded for the same reason as the attic unless Nate says it is a room | Q2 |
 | Battery on every Zigbee tile | battery | `battery-local` | show the band only when Watch or Alert, never "Battery 100% Normal" on every card | Q3 |
-| Smart plugs and switches with power or current (mechanical room heater `ha-...-heater-mech-room-current`, Starlink power, the dehumidifier and fan switches) | power, current | per-device configured upper limit; no profile yet | one-sided: fine below the configured level, never over the maximum. The framework has no universal range, so the household sets the maximum per device from the nameplate or circuit | Q5 |
+| Smart plugs and switches with power or current (mechanical room heater `ha-...-heater-mech-room-current`, Starlink power, the dehumidifier and fan switches) | power, current | per-device configured upper limit; no profile yet | one-sided: fine below the configured level, never over the maximum. The framework has no universal range, so the household sets the maximum per device from the nameplate or circuit | Q5 (answered) |
 | Box 3 PM2.5, VOC index, NOx | pm2_5, voc_index, nox_index | none yet | slice P4: needs a profile and a vote; PM2.5 stays Unclassified until a valid 24 h aggregate exists, VOC and NOx use the Sensirion relative index, never ppm or AQI | later |
 | Kidde VOC (ppb) and the Kidde indoor air quality score | tvoc, aqi | none | no ratified profile; not proposed | out of scope |
 | Outdoor temperature, fridge and freezer zones, leak, motion, door, aurora | | none | no recommended range for the context | out of scope |
@@ -58,7 +58,7 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 
 - Every banded tile shows the same compact line on desktop and phone width; a tile with no eligible field shows nothing.
 - No band changes an alert, a rule or a workflow. A band is a reading of meaning, not a trigger.
-- Power and current bands are Unclassified until a nameplate value is recorded for that device (Q5).
+- A tile with no known limit shows no band line and no placeholder text; this applies to every measurement, not only power and current (Nate, 2026-12-06).
 - Not run until built: rendered check on a real phone, kiosk width, signed-in report-age line, declared-interval coverage per device, P4 profiles.
 
 ## 7. Questions for Nate
@@ -67,8 +67,8 @@ Device ids are the ones the live API returns for the Box 3, Kidde and Zigbee til
 - Q2: attic and mechanical room: freeze precaution only (recommended), or no band at all?
 - Q3: battery band only when Watch or Alert (recommended), or always?
 - Q4: the compact one-line format in section 4, or a different shape?
-- Q5 (answered, Nate, chat 2026-12-06: "Use nameplate defaults"): the "never over" maximum for a smart plug or switch defaults to the rated limit of the plug and of the load on it, from a nameplate value recorded in the device catalog. Consequences:
-  - The repository holds no verified nameplate for the installed plugs or their loads today (the hardware notes say "verify installed nameplate", and warn against converting an analogy into a 15 or 16 A rating). So a nameplate value is recorded per device first, with where it was read (label, manual, model sheet) and by whom.
-  - Until a device has a recorded nameplate value, its power and current tile stays Unclassified, never Normal and never a guessed limit.
-  - A person can still lower the maximum per device later; raising it above the nameplate is not offered.
-  - Storage: a per-device field in the catalog data, not a number written in the UI code.
+- Q5 (answered, Nate, chat 2026-12-06: "Use nameplate defaults", then refined): the "never over" maximum for a smart plug or switch defaults to the rated limit of the plug and its load. Where the value comes from, in order:
+  1. Metadata derived from the device's initial registration and discovery, stored on its registry row.
+  2. Later, the device lookup service (`cabin-discovery`, started by a person) when its result carries a rated value. Not yet verified: what its result carries for power or current is unchecked, and `docs/MAINTENANCE.md` records that it carries no check-in interval.
+  3. If neither supplies a value: no band and no text of any kind. The tile shows nothing in its place: no "unclassified", no "no threshold identified", no placeholder. Nothing is guessed, and no number is typed into UI code.
+  A person can still lower the limit per device later; raising it above the nameplate is not offered.
