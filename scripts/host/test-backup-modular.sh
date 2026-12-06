@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin"
 sed "s#/storage#$T/storage#g" "$HERE/backup-modular" > "$T/bm"
-printf '#!/bin/bash\ndest="${@: -1}"; mkdir -p "$dest"; exit "${FAKE_RC:-0}"\n' > "$T/bin/rsync"
+printf '#!/bin/bash\ndest="${@: -1}"; mkdir -p "$dest"; [ "${FAKE_EMPTY:-0}" = 1 ] || echo content > "$dest/file.txt"; exit "${FAKE_RC:-0}"\n' > "$T/bin/rsync"
 chmod +x "$T/bm" "$T/bin/rsync"
 
 # seed TYPE DIR...  : fresh tree with the named source dirs present and 16 old snapshots
@@ -20,9 +20,9 @@ seed() {
 run() {
   set +e
   if [ -n "$3" ]; then
-    PATH="$T/bin:$PATH" FAKE_RC="$2" BACKUP_PRUNE="$3" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
+    PATH="$T/bin:$PATH" FAKE_RC="$2" FAKE_EMPTY="${EMPTY:-0}" BACKUP_PRUNE="$3" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
   else
-    PATH="$T/bin:$PATH" FAKE_RC="$2" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
+    PATH="$T/bin:$PATH" FAKE_RC="$2" FAKE_EMPTY="${EMPTY:-0}" bash "$T/bm" "$1" >/dev/null 2>&1; RC=$?
   fi
   set -e
   SNAPS=$(ls "$T/storage/backups/$1" | wc -l)
@@ -42,4 +42,8 @@ seed services;                run services 0 1; [ "$RC" = 2 ] && [ "$SNAPS" -ge 
 seed data $DT;                run data 0 1;     [ "$RC" = 0 ] && [ "$SNAPS" = 14 ] || fail "data clean run with PRUNE=1 prunes to 14"
 seed data data documents;     run data 0 1;     [ "$RC" = 2 ] && [ "$SNAPS" -ge 16 ] || fail "data with required sources missing must fail and keep every old snapshot"
 seed data;                    run data 0 1;     [ "$RC" = 2 ] && [ "$SNAPS" -ge 16 ] || fail "all data sources missing must fail and keep every old snapshot"
-echo "PASS: 11 cases"
+EMPTY=1
+seed services $SV; run services 0 "";  [ "$RC" = 0 ] && [ "$SNAPS" -ge 17 ] || fail "existing but empty services sources must not prune"
+seed data $DT;     run data 0 "";      [ "$RC" = 0 ] && [ "$SNAPS" -ge 17 ] || fail "existing but empty data sources must not prune"
+EMPTY=0
+echo "PASS: 13 cases"

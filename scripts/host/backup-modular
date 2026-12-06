@@ -8,12 +8,12 @@
 # disk-pressure valve (trims the oldest dated folders only at or above 70% disk, never fewer than
 # 3 per folder), so with KEEP of 7 or more per type the two do not overlap in normal operation.
 # BACKUP_PRUNE=0 in the unit environment turns script pruning off. Pruning only ever follows a
-# fully clean run (every copy exited exactly 0, today's snapshot is not empty).
+# fully clean run (every copy exited exactly 0, today's snapshot holds at least one file).
 #
 # Changed 2026-10-10 (W-48). The previous version made a FULL copy into a new dated
 # folder every night and never deleted any, so /storage/backups reached 640 GB of a
 # 916 GB disk (94% full), 577 GB of it 101 copies of /home, each carrying the 13 GB
-# poc1-work directory. This version (1) can prune to the newest KEEP snapshots (off by default, see above) after a
+# poc1-work directory. This version (1) can prune to the newest KEEP snapshots (on by default, see above) after a
 # successful run and (2) leaves regenerable or bulky things out of the home copy.
 #
 # poc1-work is NOT backed up by this script any more: if anything in it is not
@@ -99,8 +99,9 @@ case "$TYPE" in
 esac
 
 # Prune, unless BACKUP_PRUNE=0, and only when every copy above exited exactly 0 (CLEAN=1)
-# and today's snapshot is not empty. Only directories named exactly YYYY-MM-DD directly under $ROOT, oldest first, never today's.
-if [ "$PRUNE" = 0 ] || [ "$CLEAN" != 1 ] || [ -z "$(ls -A "$BASE")" ]; then
+# and today's snapshot holds at least one regular file (empty directories do not count; an
+# empty source tree or mountpoint must never authorise a prune). Only directories named exactly YYYY-MM-DD directly under $ROOT, oldest first, never today's.
+if [ "$PRUNE" = 0 ] || [ "$CLEAN" != 1 ] || [ -z "$(find "$BASE" -type f -print -quit)" ]; then
   exit 0
 fi
 find "$ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended      -regex '.*/[0-9]{4}-[0-9]{2}-[0-9]{2}' -printf '%f
