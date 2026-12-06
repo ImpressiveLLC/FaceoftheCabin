@@ -1,5 +1,12 @@
 # QA / Testing
 
+## W-162 Home Assistant publication gate
+
+Contract, limits and pre-deploy conditions: [implementation note](governance/proposals/2026-12-05-w162-implementation.md).
+Backend coverage: `HomeAssistantPublicationGateTest`, `HomeAssistantDiscoveryServiceTest`, and the bridge-to-history
+fixture in `CabinEventServiceTest` (needs PostgreSQL). Post-deploy: health gate, assigned streams continue, candidate
+changes create no new TELEMETRY. No live accept, disable, command or safety stimulus. Live check NOT_RUN.
+
 ## W-215 system-state manifest
 
 Contract and release checks: [slice 1 implementation](governance/proposals/2026-12-05-w215-slice1-implementation.md).

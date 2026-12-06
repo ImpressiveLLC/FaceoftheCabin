@@ -85,6 +85,8 @@ class HomeAssistantDiscoveryServiceTest {
 
     @Test
     void aPm25SensorBecomesItsOwnTypeAndCarriesTheConcentrationIntoTelemetry() {
+        reportPm("sensor.synthetic_pm2_5", "0.2", "pm25", GREEK_MU_UNIT);
+        assignAndBaseline("cabin");
         for (String unit : List.of(GREEK_MU_UNIT, "\u00b5g/m\u00b3", "ug/m3")) {
             reportPm("sensor.synthetic_pm2_5", "0.4", "pm25", unit);
             DeviceStatus status = registry.get("ha-cabin-sensor-synthetic-pm2-5");
@@ -220,6 +222,13 @@ class HomeAssistantDiscoveryServiceTest {
         assertThat(eventPublisher.published).isEmpty();
         assertThat(registry.get(AURORA_ALERT_ID).attributes())
             .containsEntry("candidate", true).containsEntry("enabled", false);
+    }
+
+    /** W-162: only assigned sources publish. Assigns every Home Assistant candidate, then takes the baseline poll. */
+    private void assignAndBaseline(String location) {
+        registry.candidates().stream().map(DeviceStatus::deviceId).filter(id -> id.startsWith("ha-"))
+            .toList().forEach(id -> registry.saveConfiguration(id, null, true));
+        service.discoverLocation(location);
     }
 
     @BeforeEach
@@ -419,7 +428,8 @@ class HomeAssistantDiscoveryServiceTest {
         when(adapter.discover("cabin")).thenReturn(List.of(
             new HomeAssistantAdapter.DiscoveredEntity(
                 "sensor.kidde_co", "37", Map.of("friendly_name", "Kidde CO", "co_ppm", 0))));
-        service.discoverLocation("cabin"); // baseline
+        service.discoverLocation("cabin"); // seen as a candidate
+        assignAndBaseline("cabin");
         eventPublisher.published.clear();
         when(adapter.discover("cabin")).thenReturn(List.of(
             new HomeAssistantAdapter.DiscoveredEntity(
@@ -771,6 +781,7 @@ class HomeAssistantDiscoveryServiceTest {
         registerCabinNative("0xa4c1381f3884ffff");
         discoverSwitchAndPower("0xa4c1381f3884ffff", "on", "412");
         service.discoverLocation("cabin");
+        assignAndBaseline("cabin");
         eventPublisher.published.clear();
         // The first sight of an entity never publishes, so change both values on the second cycle.
         discoverSwitchAndPower("0xa4c1381f3884ffff", "off", "418");
@@ -791,6 +802,7 @@ class HomeAssistantDiscoveryServiceTest {
         when(adapter.deviceIdsByEntity("cabin")).thenReturn(Map.of());
         when(adapter.discover("cabin")).thenReturn(attic("53.6", "9.1"));
         service.discoverLocation("cabin");
+        assignAndBaseline("cabin");
         eventPublisher.published.clear();
         when(adapter.discover("cabin")).thenReturn(attic("54.2", "9.4"));
 
@@ -809,6 +821,7 @@ class HomeAssistantDiscoveryServiceTest {
         when(adapter.deviceIdsByEntity("cabin")).thenReturn(Map.of());
         when(adapter.discover("cabin")).thenReturn(attic("53.6", "9.1"));
         service.discoverLocation("cabin");
+        assignAndBaseline("cabin");
         eventPublisher.published.clear();
         when(adapter.discover("cabin")).thenReturn(attic("54.2", "9.4"));
 
@@ -833,6 +846,7 @@ class HomeAssistantDiscoveryServiceTest {
                 Map.of("friendly_name", "Kidde CO", "device_class", "carbon_monoxide"))));
         when(adapter.deviceIdsByEntity("cabin")).thenReturn(Map.of());
         service.discoverLocation("cabin");
+        assignAndBaseline("cabin");
         eventPublisher.published.clear();
         when(adapter.discover("cabin")).thenReturn(List.of(
             new HomeAssistantAdapter.DiscoveredEntity("sensor.kidde_co", "9",

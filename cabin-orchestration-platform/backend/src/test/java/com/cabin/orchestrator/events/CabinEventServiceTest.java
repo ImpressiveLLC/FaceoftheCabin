@@ -375,6 +375,12 @@ class CabinEventServiceTest {
         var registry = new DeviceRegistry(List.of());
         var discovery = new HomeAssistantDiscoveryService(adapter, registry, new PresenceSignalRegistry(),
             org.mockito.Mockito.mock(PresenceService.class), publisher);
+        // W-162: only an assigned source publishes. Seen once as a candidate, then assigned before the samples.
+        org.mockito.Mockito.when(adapter.discover(location)).thenReturn(List.of(
+            new HomeAssistantAdapter.DiscoveredEntity(entityId, fixture.get("samples").get(0).get("state").asText(),
+                haAttributes)));
+        discovery.discover();
+        registry.saveConfiguration(deviceId, null, true);
 
         for (var sample : fixture.get("samples")) {
             org.mockito.Mockito.when(adapter.discover(location)).thenReturn(List.of(

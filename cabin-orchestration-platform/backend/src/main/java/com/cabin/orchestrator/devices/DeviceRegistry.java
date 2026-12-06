@@ -603,6 +603,17 @@ public class DeviceRegistry {
             ? DeviceLifecycleState.CANDIDATE : DeviceLifecycleState.ASSIGNED;
     }
 
+    /**
+     * W-162: the lifecycle this registry explicitly holds for a registered device, or empty. For decisions that
+     * must not rest on {@link #lifecycleState}'s ASSIGNED fallback for a missing record.
+     */
+    public Optional<DeviceLifecycleState> recordedLifecycle(String deviceId) {
+        synchronized (lockFor(deviceId)) {
+            if (!descriptors.containsKey(deviceId) || !statuses.containsKey(deviceId)) return Optional.empty();
+            return Optional.ofNullable(lifecycleStates.get(deviceId));
+        }
+    }
+
     public record ConfigurationSaveResult(
         boolean changed, DeviceLifecycleState lifecycleState, DeviceDescriptor descriptor) {}
 
