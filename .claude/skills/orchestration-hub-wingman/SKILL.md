@@ -73,11 +73,13 @@ End of session: board edited, backlog row for every state change, nothing unpush
 
 ## 4. The loop (on READY/ACK events, or the explicitly requested timer cadence)
 
+**Estimate-driven cadence (Nate, 2026-12-06):** follow [Estimate-driven check-ins](../cabin-peer-agent-collaboration/SKILL.md#estimate-driven-check-ins-nate-2026-12-06). This takes precedence over fixed polling intervals below. Resolve unknown estimates immediately; agree start/finish handoffs and early-READY wake delivery. Use the current designated hub (#656 succeeds #244) and current role assignments, not historical defaults.
+
 1. **READ**: `ctx-audit.sh`. REST only (`gh api`); GraphQL can be blocked.
 2. **DECIDE**: per item: due? acked? verdict in? merge-ready? blocked? Apply the silence ladder.
 3. **ACT**: ruling, nudge, handoff, merge, review.
 4. **RECORD**: edit the board in place (`gh api -X PATCH repos/ImpressiveLLC/FaceoftheCabin/issues/comments/6449313109 -F body=@file`, no footer in the body, the platform adds one). Comment with ids, counts, hashes only. Backlog row. Registry if a location or channel changed.
-5. **RE-ARM only when Nate requested scheduled monitoring**: one scheduled task with `send_later`, 15 to 30 min (30 while Codex is out), prompt states what to read and what to do per outcome. Delete duplicates. Change a prompt by arming a fresh one, never with `update_trigger` (it can wait on Nate's approval and the old prompt fires stale).
+5. **RE-ARM only when Nate requested scheduled monitoring**: one scheduled task using the available scheduler, aligned to the earliest agreed attention deadline. Update it through the supported tool and verify success; remove duplicates. Its prompt names the item, expected handoff, owner, next action for READY/missed/revised outcomes and stopping condition. A recurring fallback is not permission to ignore a changed milestone or renew the authorized window.
 
 Silence ladder: +20 min no ack: wait. +40: named nudge comment on #244. +60 on the critical path with no alternate owner: one phone push to Nate. Silence is `unknown`, never `clear`. There is no direct channel to Code or Codex; GitHub comment or Nate.
 

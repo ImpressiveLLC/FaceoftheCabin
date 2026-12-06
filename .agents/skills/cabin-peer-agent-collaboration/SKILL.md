@@ -40,6 +40,18 @@ The assigned branch author performs any merge-from-main repair in an isolated ch
 
 Record branch ownership changes on #244 before touching the branch; inspect the remote head again before pushing. Silence is unknown, not agreement. Preserve isolated checkouts, no force-push, independent review, and all existing merge gates.
 
+## Estimate-driven check-ins (Nate, 2026-12-06)
+
+Use the currently designated collaboration hub; #656 succeeds #244 until Nate names its successor. Historical issue numbers below do not override that routing. Confirm the current PMO, author, reviewer and merge owner from the hub rather than assuming fixed agent roles.
+
+- **Start:** a short pip names the bounded deliverable, owner, active effort, elapsed READY/check-in time, dependencies and acceptance evidence. PMO accepts or negotiates the estimate. If timing or ownership is unknown, ask immediately and agree a reply deadline; do not silently wait for an invented work deadline. Distinguish a proposed estimate from an acknowledged commitment.
+- **While working:** do not demand routine updates inside an agreed work interval. Before a likely miss, post the blocker, remaining effort and revised check-in. Finishing early triggers READY immediately and a reforecast of dependent work; do not preserve idle time from the old estimate without a reason.
+- **Wake contract:** when Nate authorizes scheduled monitoring, maintain one watcher/heartbeat for the earliest agreed READY, review, reply or other attention deadline. Verify that scheduling succeeded and re-arm when the next step changes. GitHub READY alone does not wake an idle chat. Agree an available direct callback route or an interim checkpoint before work starts; if neither exists, state the limitation and agree a fallback interval. Do not claim continuous monitoring from a timer or change another agent's timer by assertion. On a missed reply, investigate availability/blockers and use the established escalation path rather than silently rolling the deadline forward.
+- **Finish:** post READY with full frozen SHA (or versioned planning packet and source SHA), evidence and remaining gates. The independent reviewer ACKs that version and gives a verdict ETA. The author acknowledges HOLD findings or preserves the CLEAN head. The named merge owner checks the applicable gates and permission, posts MERGED, and hands deployment verification to a named owner when applicable. Close the documentation/board record with actual outcome, remaining work and next owner; distinguish prepared, reviewed, merged and live-verified.
+- **Measure:** retain original/revised/actual times, head changes, explicit blocker intervals and scheduler dispatch time separately. Missing effort or blocker evidence is NOT_MEASURED; do not infer active effort from comment spacing. Record late reviewer ACKs as reviewer delays, not author blockers.
+
+Keep these messages short. This changes communication, not branch ownership, independent-review requirements, activation/deployment authority or the authorized monitoring window. Do not duplicate this protocol in a new mode or skill; companion skills point here.
+
 ## 0. Before you touch any branch
 
 - `git fetch origin` and read the branch's remote head again. Another session may have pushed to the same branch since you last looked; an Autofix event names the head commit GitHub saw, so compare it with `git rev-parse origin/<branch>`. If your copy is older, start from the new one. If there is no conflict any more, change nothing and say so.
