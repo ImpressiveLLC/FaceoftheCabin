@@ -40,6 +40,8 @@ Follow the peer-collaboration skill's full-SHA READY/ACK protocol. Re-read the r
 
 READY, ACK and CLEAN grant no execution authority. Independent review must come from a session other than the author; an author self-check is not an independent CLEAN. The assigned author owns merge-from-main repairs and renews READY after validation. The named merge owner, not whoever posts first, runs the pinned merge and any deployment watch under Nate's applicable authorization. If ownership is missing or changes, resolve and record it on #244 before acting; hold an ownerless merge.
 
+For estimate-driven start/finish messages, reviewer deadlines, early-READY callbacks and documentation/deployment handoffs, use [the peer-collaboration check-in contract](../cabin-peer-agent-collaboration/SKILL.md#estimate-driven-check-ins-nate-2026-12-06). Current hub and assigned owners supersede historical issue numbers and role defaults; merge gates remain unchanged.
+
 ## 0. The one rule
 
 > Merge only what is yours, only when it is next in the agreed order, only
