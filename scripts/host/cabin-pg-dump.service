@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly consistent dump of the platform database (W-223)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cabin-pg-dump
+# A failure leaves the unit failed in `systemctl --failed` and in the journal; nothing retries silently.

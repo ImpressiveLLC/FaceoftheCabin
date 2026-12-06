@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# cabin-pg-dump -- nightly consistent dump of the platform database (W-223 slice 1).
+#
+#   cabin-pg-dump             write one dump, verify it, then prune old dumps. Fails loudly (non-zero) on any problem.
+#   cabin-pg-dump --keep N    keep the newest N dumps (default 14, minimum 3).
+#
+# What it does: pg_dump in custom format, run inside the database container, streamed to a ".partial" file on the host.
+# The file is renamed to its final name only after (1) pg_dump exited 0, (2) the file is not empty, (3) pg_restore
+# --list can read it and it holds table data, and (4) its sha256 is written next to it. Only then are older dumps
+# pruned, so a failed run never costs a good dump. A failed run removes its own partial file.
+#
+# Secrets: none are read, passed or printed. The dump runs through the container's local database socket, the same way
+# the other host scripts reach the database. A dump holds the database contents (it is private data): the directory and
+# files are mode 0700 and 0600.
+# Environment: CABIN_POSTGRES_CONTAINER (cabin-postgres), CABIN_DB (cabin), CABIN_DB_USER (cabin),
+#   CABIN_PGDUMP_DIR (/storage/backups/database), CABIN_PGDUMP_KEEP (14).
+# Not installed by the repo. Install and the first live run need Nate's go (W-223).
+set -euo pipefail
+umask 077
+
+CONTAINER=${CABIN_POSTGRES_CONTAINER:-cabin-postgres}
+DB=${CABIN_DB:-cabin}
+DB_USER=${CABIN_DB_USER:-cabin}
+DIR=${CABIN_PGDUMP_DIR:-/storage/backups/database}
+KEEP=${CABIN_PGDUMP_KEEP:-14}
+
+die() { echo "cabin-pg-dump: ERROR: $*" >&2; exit 2; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --keep) [ $# -ge 2 ] || die "--keep needs a whole number"; KEEP=$2; shift ;;
+    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    *) die "unknown argument '$1'" ;;
+  esac
+  shift
+done
+[[ $KEEP =~ ^[0-9]{1,4}$ ]] || die "--keep needs a whole number"
+KEEP=$((10#$KEEP))
+[ "$KEEP" -ge 3 ] || die "--keep $KEEP is below the minimum of 3 dumps"
+[[ $DB =~ ^[A-Za-z0-9_]+$ ]] || die "CABIN_DB holds a character outside letters, digits and underscore"
+
+mkdir -p "$DIR"
+chmod 700 "$DIR"
+# One run at a time: a second start while the first is still dumping must not race it.
+exec 9>"$DIR/.lock"
+if ! flock -n 9; then die "another dump is already running"; fi
+
+STAMP=$(date +%Y-%m-%dT%H%M%S)
+FINAL="$DIR/cabin-$STAMP.dump"
+PARTIAL="$FINAL.partial"
+[ ! -e "$FINAL" ] || die "$FINAL already exists"
+cleanup() { rm -f "$PARTIAL"; }
+trap cleanup EXIT
+
+docker exec -i "$CONTAINER" pg_dump -Fc -U "$DB_USER" -d "$DB" > "$PARTIAL" \
+  || die "pg_dump failed; no dump was kept and no older dump was pruned"
+[ -s "$PARTIAL" ] || die "pg_dump wrote an empty file; no dump was kept"
+
+LIST=$(docker exec -i "$CONTAINER" pg_restore --list < "$PARTIAL") \
+  || die "pg_restore cannot read the new dump; no dump was kept"
+grep -q ' TABLE DATA ' <<<"$LIST" || die "the new dump holds no table data; no dump was kept"
+
+mv "$PARTIAL" "$FINAL"
+( cd "$DIR" && sha256sum "$(basename "$FINAL")" > "$(basename "$FINAL").sha256" )
+trap - EXIT
+BYTES=$(wc -c < "$FINAL")
+echo "cabin-pg-dump: wrote $(basename "$FINAL"), $BYTES bytes, $(grep -c ' TABLE DATA ' <<<"$LIST") table-data entries"
+
+# Prune only after a verified dump. Names are fixed-width timestamps, so a name sort is oldest first.
+mapfile -t DUMPS < <(find "$DIR" -maxdepth 1 -type f -name 'cabin-????-??-??T??????.dump' | sort)
+EXTRA=$(( ${#DUMPS[@]} - KEEP ))
+if [ "$EXTRA" -gt 0 ]; then
+  for old in "${DUMPS[@]:0:$EXTRA}"; do
+    rm -f -- "$old" "$old.sha256"
+  done
+  echo "cabin-pg-dump: pruned $EXTRA older dump(s), kept $KEEP"
+fi

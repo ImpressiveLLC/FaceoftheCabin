@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly platform database dump at 03:15 (W-223)
+
+[Timer]
+# After the 02:00 backup-modular runs have finished.
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# cabin-pg-restore-check -- prove a dump restores, by loading it into a scratch database (W-223 slice 2).
+#
+#   cabin-pg-restore-check                 check the newest dump in the dump directory
+#   cabin-pg-restore-check --dump FILE     check this dump
+#   cabin-pg-restore-check --max-drift-pct N   allowed difference between restored and live row counts (default 10)
+#
+# Steps: verify the sha256 sidecar, create the scratch database "cabin_restorecheck" (refused if it already exists, never
+# the live database), enable timescaledb and call timescaledb_pre_restore(), pg_restore into it, call
+# timescaledb_post_restore(), count rows per user table in both databases, drop the scratch database (always, on any exit).
+#
+# Verdict per table: MISSING or EMPTY (live has rows, restored has none) fails. A count that differs from live by more than
+# the allowed percentage fails, because the dump is taken nightly and the live database keeps growing, an exact match is
+# not expected. Counts and table names only are printed; no row content.
+# The live database is read only (SELECT count). Creating and dropping the scratch database is a host write: do not run
+# this on the host without Nate's go (W-223). Exit 0 only when every table passes.
+# Environment: CABIN_POSTGRES_CONTAINER, CABIN_DB, CABIN_DB_USER, CABIN_PGDUMP_DIR as in cabin-pg-dump.
+set -euo pipefail
+
+CONTAINER=${CABIN_POSTGRES_CONTAINER:-cabin-postgres}
+DB=${CABIN_DB:-cabin}
+DB_USER=${CABIN_DB_USER:-cabin}
+DIR=${CABIN_PGDUMP_DIR:-/storage/backups/database}
+SCRATCH=cabin_restorecheck
+DRIFT=10
+DUMP=""
+
+die() { echo "cabin-pg-restore-check: ERROR: $*" >&2; exit 2; }
+
+while [ $# -gt 0 ]; do
+  case $1 in
+    --dump) [ $# -ge 2 ] || die "--dump needs a file"; DUMP=$2; shift ;;
+    --max-drift-pct) [ $# -ge 2 ] || die "--max-drift-pct needs a whole number"; DRIFT=$2; shift ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    *) die "unknown argument '$1'" ;;
+  esac
+  shift
+done
+[[ $DRIFT =~ ^[0-9]{1,3}$ ]] || die "--max-drift-pct needs a whole number"
+DRIFT=$((10#$DRIFT))
+[ "$SCRATCH" != "$DB" ] || die "the scratch database must not be the live database"
+
+if [ -z "$DUMP" ]; then
+  DUMP=$(find "$DIR" -maxdepth 1 -type f -name 'cabin-????-??-??T??????.dump' | sort | tail -n 1)
+  [ -n "$DUMP" ] || die "no dump found in $DIR"
+fi
+[ -r "$DUMP" ] || die "cannot read $DUMP"
+if [ -r "$DUMP.sha256" ]; then
+  ( cd "$(dirname "$DUMP")" && sha256sum --check --status "$(basename "$DUMP").sha256" ) || die "sha256 of $(basename "$DUMP") does not match its sidecar"
+else
+  die "no sha256 sidecar for $(basename "$DUMP"); it was not written by cabin-pg-dump"
+fi
+
+# </dev/null: psql takes the SQL from -c, and must not swallow the table list the counting loop is reading from stdin.
+psql_in() { docker exec -i "$CONTAINER" psql -v ON_ERROR_STOP=1 -X -A -t -F '|' -U "$DB_USER" -d "$1" -c "$2" </dev/null; }
+# pg_class, not pg_stat_user_tables: the stats view omits hypertable parents, which is where the telemetry lives.
+TABLES_SQL="SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg\_toast%' AND n.nspname NOT LIKE '\_timescaledb%' AND n.nspname NOT LIKE 'timescaledb%' ORDER BY 1"
+counts() { # database -> "table|count" lines
+  local d=$1 t
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    printf '%s|%s\n' "$t" "$(psql_in "$d" "SELECT count(*) FROM $(printf '%s' "$t" | sed 's/\([^.]*\)\.\(.*\)/"\1"."\2"/')")"
+  done < <(psql_in "$1" "$TABLES_SQL")
+}
+
+EXISTS=$(psql_in postgres "SELECT 1 FROM pg_database WHERE datname = '$SCRATCH'")
+[ -z "$EXISTS" ] || die "scratch database $SCRATCH already exists; drop it by hand after checking nobody uses it"
+drop_scratch() { docker exec -i "$CONTAINER" psql -X -q -U "$DB_USER" -d postgres -c "DROP DATABASE IF EXISTS $SCRATCH" >/dev/null 2>&1 || echo "cabin-pg-restore-check: WARNING: could not drop $SCRATCH" >&2; }
+trap drop_scratch EXIT
+
+psql_in postgres "CREATE DATABASE $SCRATCH" >/dev/null
+psql_in "$SCRATCH" "CREATE EXTENSION IF NOT EXISTS timescaledb" >/dev/null
+psql_in "$SCRATCH" "SELECT timescaledb_pre_restore()" >/dev/null
+
+# pg_restore reports an error for objects the extension already created; those are expected. Any other error fails.
+ERRS=$(docker exec -i "$CONTAINER" pg_restore -U "$DB_USER" -d "$SCRATCH" --no-owner < "$DUMP" 2>&1 >/dev/null || true)
+BAD=$(grep -i 'error' <<<"$ERRS" | grep -viE 'already exists|extension "timescaledb"' || true)
+[ -z "$BAD" ] || die "pg_restore reported $(grep -c . <<<"$BAD") unexpected error line(s); first: $(head -n 1 <<<"$BAD" | cut -c1-200)"
+psql_in "$SCRATCH" "SELECT timescaledb_post_restore()" >/dev/null
+
+LIVE=$(counts "$DB")
+REST=$(counts "$SCRATCH")
+[ -n "$LIVE" ] || die "the live database has no user tables to compare"
+
+FAILS=0
+while IFS='|' read -r tbl live; do
+  rest=$(awk -F'|' -v t="$tbl" '$1 == t { print $2 }' <<<"$REST")
+  if [ -z "$rest" ]; then echo "FAIL $tbl MISSING (live $live)"; FAILS=$((FAILS + 1)); continue; fi
+  if [ "$live" -gt 0 ] && [ "$rest" -eq 0 ]; then echo "FAIL $tbl EMPTY (live $live, restored 0)"; FAILS=$((FAILS + 1)); continue; fi
+  diff=$(( live > rest ? live - rest : rest - live ))
+  if [ "$live" -gt 0 ] && [ $(( diff * 100 )) -gt $(( live * DRIFT )) ]; then
+    echo "FAIL $tbl DRIFT (live $live, restored $rest, over $DRIFT%)"; FAILS=$((FAILS + 1))
+  else
+    echo "ok   $tbl live $live restored $rest"
+  fi
+done <<<"$LIVE"
+TOTAL=$(grep -c . <<<"$LIVE")
+if [ "$FAILS" -eq 0 ]; then echo "cabin-pg-restore-check: PASS, $TOTAL tables"; else echo "cabin-pg-restore-check: FAIL, $FAILS of $TOTAL tables"; exit 1; fi
