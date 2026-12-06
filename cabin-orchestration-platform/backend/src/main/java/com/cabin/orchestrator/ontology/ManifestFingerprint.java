@@ -10,7 +10,7 @@ import java.util.*;
 
 /** Internal projection hashing only. Input rows never leave the service. Arrays must be explicitly ordered by callers. */
 final class ManifestFingerprint {
-    static final String VERSION = "w215-v1";
+    static final String VERSION = "w215-v2";
     static final ObjectMapper JSON = new ObjectMapper()
         .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
         .enable(com.fasterxml.jackson.core.JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN);
@@ -41,6 +41,9 @@ final class ManifestFingerprint {
             value.forEach(item -> out.add(normalize(item)));
             return out;
         }
+        // Current numeric inputs come from PostgreSQL projections; the memory overlay has no numbers.
+        // A future non-jsonb source must bound precision and scale before plain serialization: a short exponent
+        // can expand substantially, so an input-character limit alone is not a canonical-output size bound.
         if (value.isNumber()) return JSON.getNodeFactory().numberNode(value.decimalValue().stripTrailingZeros());
         return value;
     }
