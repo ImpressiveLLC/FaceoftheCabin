@@ -732,15 +732,26 @@ class WorkflowRuleServiceTest {
 
     @Test
     void freezeRiskDetectedUsesAHysteresisBandNotASingleThreshold() {
+        // `temperature` is Celsius; the bands are 32 F (0 C) to detect and 36 F (about 2.22 C) to clear.
         ruleStore.save(notifyOnlyWorkflow("wf-freeze", "trigger_freeze_risk_detected", "AUTO_ON_CLEAR"));
-        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 31.0)));
+        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", -0.5)));
         assertTrue(executionStore.findActive("wf-freeze").isPresent());
 
-        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 33.0)));
+        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 1.0)));
         assertTrue(executionStore.findActive("wf-freeze").isPresent(),
-            "33°F is above the 32°F detect threshold but below the 36°F clear threshold -- must not flap clear here");
+            "1 C is 33.8 F: above the 32 F detect threshold but below the 36 F clear threshold -- must not flap clear here");
 
-        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 36.0)));
+        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 2.5)));
+        assertTrue(executionStore.findActive("wf-freeze").isEmpty());
+    }
+
+    @Test
+    void aWarmCelsiusReadingBelowThirtyTwoIsNotFreezeRisk() {
+        // W-219: the raw Celsius number was compared with 32.0, so a 20 C room looked frozen.
+        ruleStore.save(notifyOnlyWorkflow("wf-freeze", "trigger_freeze_risk_detected", "AUTO_ON_CLEAR"));
+        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 20.0)));
+        assertTrue(executionStore.findActive("wf-freeze").isEmpty());
+        service.evaluate(telemetry("z2m-temp_outside_lowest", Map.of("temperature", 31.0)));
         assertTrue(executionStore.findActive("wf-freeze").isEmpty());
     }
 

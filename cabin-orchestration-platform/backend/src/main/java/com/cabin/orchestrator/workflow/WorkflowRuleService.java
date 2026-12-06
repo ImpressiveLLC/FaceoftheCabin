@@ -204,6 +204,14 @@ public class WorkflowRuleService {
     private static final double FREEZE_RISK_THRESHOLD_F = 32.0;
     private static final double FREEZE_RISK_CLEAR_THRESHOLD_F = 36.0;
 
+    // W-219: the payload field `temperature` is Celsius by platform convention (native
+    // Zigbee2MQTT payloads, and Home Assistant readings converted in discovery). The two
+    // freeze-risk bands above are Fahrenheit, so convert before comparing; comparing the
+    // raw Celsius number to 32.0 and 36.0 fired "freeze risk" for any reading under 32 C.
+    private static double celsiusToFahrenheit(double celsius) {
+        return celsius * 9.0 / 5.0 + 32.0;
+    }
+
     // Mold risk, mirroring freeze-risk's own shape exactly (E2-style numeric
     // threshold, not a FIELD_TRIGGERS equality match) -- 60% is the user's
     // own explicitly-cited EPA mold-risk threshold, not the older, looser
@@ -274,7 +282,8 @@ public class WorkflowRuleService {
         }
         // E2 -- see FREEZE_RISK_THRESHOLD_F's own comment for the hysteresis reasoning.
         if ("TELEMETRY".equals(event.eventType())
-                && event.payload().get("temperature") instanceof Number n && n.doubleValue() < FREEZE_RISK_THRESHOLD_F) {
+                && event.payload().get("temperature") instanceof Number n
+                && celsiusToFahrenheit(n.doubleValue()) < FREEZE_RISK_THRESHOLD_F) {
             ids.add("trigger_freeze_risk_detected");
         }
         // Mold risk -- see MOLD_RISK_HUMIDITY_THRESHOLD's own comment.
@@ -314,7 +323,8 @@ public class WorkflowRuleService {
             ids.add("trigger_blink_motion_detected");
         }
         if ("TELEMETRY".equals(event.eventType())
-                && event.payload().get("temperature") instanceof Number n && n.doubleValue() >= FREEZE_RISK_CLEAR_THRESHOLD_F) {
+                && event.payload().get("temperature") instanceof Number n
+                && celsiusToFahrenheit(n.doubleValue()) >= FREEZE_RISK_CLEAR_THRESHOLD_F) {
             ids.add("trigger_freeze_risk_detected");
         }
         if ("TELEMETRY".equals(event.eventType())
@@ -670,8 +680,10 @@ public class WorkflowRuleService {
             return event.sourceDeviceId() + " camera motion cleared";
         }
         if ("TELEMETRY".equals(event.eventType()) && event.payload().get("temperature") instanceof Number n) {
-            if (n.doubleValue() < FREEZE_RISK_THRESHOLD_F) return "Freeze risk: temperature dropped to " + n + "°F";
-            if (n.doubleValue() >= FREEZE_RISK_CLEAR_THRESHOLD_F) return "Freeze risk cleared: temperature back up to " + n + "°F";
+            double fahrenheit = celsiusToFahrenheit(n.doubleValue());
+            String shown = String.format(java.util.Locale.ROOT, "%.1f", fahrenheit);
+            if (fahrenheit < FREEZE_RISK_THRESHOLD_F) return "Freeze risk: temperature dropped to " + shown + "°F";
+            if (fahrenheit >= FREEZE_RISK_CLEAR_THRESHOLD_F) return "Freeze risk cleared: temperature back up to " + shown + "°F";
         }
         if ("TELEMETRY".equals(event.eventType()) && event.payload().get("humidity") instanceof Number h) {
             if (h.doubleValue() >= MOLD_RISK_HUMIDITY_THRESHOLD) return "Mold risk: humidity at " + h + "%";
