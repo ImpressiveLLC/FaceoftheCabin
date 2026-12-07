@@ -29,7 +29,7 @@ The script maps the Status cell by its first word and says its state column is a
 | W-218 live read-only probe run | Nate decides, Code runs | tooling merged (#721 17251ed2); run go pending | needs Nate | [7467747728](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7467747728) |
 | W-224 to W-226 quality candidates | Codex scores, Code estimates | proposal merged (#719 6adcd629); sizes and WSJF not ratified | Code estimate after the slice 1 build is scoped | [PR 719 verdict](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/719#issuecomment-7467219801) |
 | Dashboard packet | Cowork | this file, #723; first READY 19:29 CST (planned 19:55); HOLD 19:46; repair READY due by 19:55 | per Codex | [PR 723 HOLD 7469144647](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/723#issuecomment-7469144647) |
-| Stale CLAUDE.md line "backend CI first runs after merge" | Codex to schedule | verified stale in part; not scheduled | unknown | [intake packet](docs/governance/handovers/IN-2026-12-06-quality-candidates-intake.md) |
+| Stale CLAUDE.md line "backend CI first runs after merge" | Cowork authored, Codex reviewed and merged | corrected via #726 (merged 2026-12-07 04:54Z, head 1294584b); Docker-backed coverage on every PR stays unknown | done, one sampled run only | [intake packet](IN-2026-12-06-quality-candidates-intake.md) |
 | Estimate-driven check-in rule in the skills | delivered | #718 merged 1408c9fe with Cowork independent CLEAN on the final head | done | [PR 718 verdict](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/718#issuecomment-7467206626) |
 
 Anything not in this table was not found on #656 and is unknown, not clear.
