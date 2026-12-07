@@ -215,7 +215,9 @@ public class EntityResolver {
     }
 
     static boolean isValve(Entry e) {
-        return VALVE.matcher(e.entityId()).find() || VALVE.matcher(String.valueOf(e.name())).find()
+        // W-224: the device class counts too, so a valve named without the word is still guarded. Never narrow the name match.
+        return "WATER_VALVE".equals(e.deviceClass()) || VALVE.matcher(e.entityId()).find()
+            || VALVE.matcher(String.valueOf(e.name())).find()
             || e.aliases().stream().anyMatch(a -> VALVE.matcher(a).find());
     }
 
