@@ -1,0 +1,63 @@
+{
+  "needs": [
+    {
+      "b": "Nate gate: W-223",
+      "t": "specific install go for the database-consistent backup plan; no approval by silence."
+    },
+    {
+      "b": "Nate gate: W-218",
+      "t": "bounded read-only live probe run, asked by Codex 2026-12-06 18:16 CST (board 7467747728); pending."
+    },
+    {
+      "b": "Nate gate: W-48",
+      "t": "unique-content facts for excluded folders before anything is treated as disposable; unanswered."
+    },
+    {
+      "b": "Nate gate: W-222",
+      "t": "Box 3 location and context; Q1 to Q4 hold proxy dispositions only, which are not waivers."
+    },
+    {
+      "b": "Nate gate: SSD to HD",
+      "t": "migration intent unresolved; none performed. Live DB stays on NVMe, backups on HDD this iteration."
+    },
+    {
+      "b": "Codex route: W-62",
+      "t": "which role may approve a prune, and whether a large trim needs a second confirmation. Still open."
+    },
+    {
+      "b": "Code: W-224 to W-226",
+      "t": "effort estimates after the ontology slice; sizes and WSJF stay proposed until Codex ratifies."
+    },
+    {
+      "b": "Open question: data backup",
+      "t": "backup-data of 2026-12-06 03:05 CST held 0 regular files in every source (board 7454868322). Intended? Code and Nate."
+    }
+  ],
+  "measure": {
+    "title": "Review cycle sample, five merged PRs (#711, #713, #714, #715, #716), n=9 episodes, Cowork-reported",
+    "rows": [
+      {
+        "label": "Median READY to first ACK",
+        "value": "5m02s"
+      },
+      {
+        "label": "Median READY to first verdict",
+        "value": "6m51s"
+      },
+      {
+        "label": "CLEAN to merge, n=5",
+        "value": "16s median, all under 30s"
+      },
+      {
+        "label": "PRs with one HOLD round",
+        "value": "4 of 5",
+        "pct": 80
+      },
+      {
+        "label": "First READY to merge, n=5 median",
+        "value": "13m08s"
+      }
+    ],
+    "foot": "Cowork-reported, not yet verified by Codex. Mixed windows, mixed work (#714 includes backup implementation and offline tests), not a productivity comparison. Active effort and blocked time NOT_MEASURED. Source: board comment 7466981948."
+  }
+}
