@@ -120,6 +120,28 @@ describe("determinism and purity", () => {
   });
 });
 
+describe("duplicate rows and unproven K2 (Codex HOLD 7469303754)", () => {
+  const good = row();
+  const bad = row({ reportedUnit: "fraction" });
+  it("duplicate rows for one key are ambiguous in every order, with no winner or profile", () => {
+    for (const rows of [[good, bad], [bad, good], [good, { ...good }], [good, row({ confirmationSource: "OTHER" })]]) {
+      expect(run(rows)[0]).toMatchObject({ status: STATUS.AMBIGUOUS, reason: "duplicate-rows", profileId: null, profileVersion: null });
+    }
+  });
+  it("duplicates do not disturb other keys", () => {
+    const out = run([good, bad, row({ deviceId: "z2m-other" })], [key(), key("z2m-other")]);
+    expect(out[0].status).toBe(STATUS.AMBIGUOUS);
+    expect(out[1].reason).toBe("no-binding");
+  });
+  it("an unproven binding cannot raise K2 and is counted apart", () => {
+    const bundle = bundleWith({ "indoor-rh": humidityProfile({ unprovenBindings: [KITCHEN] }) });
+    const out = resolve({ bundle, snapshot: { rows: [good], registryRevision: "r1" }, keys: [key()] });
+    expect(out[0].status).toBe(STATUS.UNPROVEN);
+    expect(kpis(1, out).k2).toEqual({ num: 0, den: 0, diagnosticResolved: 0, unprovenIneligible: 1, excludedRejectedOrAmbiguous: 0 });
+    expect(shadowParity(bandBound, out)).toEqual({ num: 1, den: 1 });
+  });
+});
+
 describe("KPIs over the declared fixture set", () => {
   const keys = [key(), key("z2m-unbound"), key(KITCHEN, "temperature"), key("dup")];
   const rows = [row(), row({ deviceId: "z2m-unbound" }), row({ semanticField: "temperature" })];
@@ -127,7 +149,7 @@ describe("KPIs over the declared fixture set", () => {
     const out = resolve({ snapshot: { rows, registryRevision: "r1" }, keys });
     const { k1, k2 } = kpis(keys.length, out);
     expect(k1).toEqual({ num: 4, den: 4 });
-    expect(k2).toEqual({ num: 1, den: 1, diagnosticResolved: 0, excludedRejectedOrAmbiguous: 3 });
+    expect(k2).toEqual({ num: 1, den: 1, diagnosticResolved: 0, unprovenIneligible: 0, excludedRejectedOrAmbiguous: 3 });
     out.filter((o) => o.status === STATUS.UNRESOLVED).forEach((o) => {
       expect(o.profileId).toBeNull();
       expect(o.profileVersion).toBeNull();
@@ -135,7 +157,7 @@ describe("KPIs over the declared fixture set", () => {
   });
   it("a diagnostic (no revision) resolution is counted separately and never as a K2 pass", () => {
     const out = resolve({ snapshot: { rows }, keys });
-    expect(kpis(keys.length, out).k2).toEqual({ num: 0, den: 0, diagnosticResolved: 1, excludedRejectedOrAmbiguous: 3 });
+    expect(kpis(keys.length, out).k2).toEqual({ num: 0, den: 0, diagnosticResolved: 1, unprovenIneligible: 0, excludedRejectedOrAmbiguous: 3 });
   });
 });
 

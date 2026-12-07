@@ -38,7 +38,10 @@ export function resolve({ bundle = data, snapshot, keys, mapping = APPROVED_MAPP
     const base = { deviceId: key?.deviceId ?? null, semanticField: key?.semanticField ?? null, sourceBundleSha256: sha, ...rev };
     const reject = (status, reason) => ({ ...base, status, profileId: null, profileVersion: null, reason });
 
-    const row = rows.find((r) => r?.deviceId === key?.deviceId && r?.semanticField === key?.semanticField);
+    // Two reporting rows for one key are never resolved by order: no arbitrary winner, whatever they say.
+    const matches = rows.filter((r) => r?.deviceId === key?.deviceId && r?.semanticField === key?.semanticField);
+    if (matches.length > 1) return reject(STATUS.AMBIGUOUS, "duplicate-rows");
+    const row = matches[0];
     if (!row) return reject(STATUS.UNRESOLVED, "no-binding");
 
     // Only an approved mapping row can bind. A profile with no mapping row is not eligible, whatever its bindings say.
@@ -75,25 +78,28 @@ export function canonical(value) {
   return JSON.stringify(value);
 }
 
+// Binding presence (used by shadow parity) includes unproven; K2 eligibility does not.
 const isResolved = (o) => o.status === STATUS.APPROVED || o.status === STATUS.UNPROVEN;
 
 /**
  * KPIs over a declared fixture set (never the fleet).
  * K1: every requested key has a status, resolved or an explicit rejection.
- * K2: among SUCCESSFUL eligible resolutions that supplied a revision: profile version, source bundle hash and revision all present.
+ * K2: among SUCCESSFUL eligible (resolved-approved only; unproven is ineligible and counted apart) resolutions that supplied a revision: profile version, source bundle hash and revision all present.
  *     Rejected and ambiguous keys are not in the K2 denominator (they carry no profile provenance by design).
  *     Diagnostic outputs (no revision) are counted separately and never claimed as passing K2.
  */
 export function kpis(requestedCount, outputs) {
   const known = new Set(Object.values(STATUS));
   const k1 = { num: outputs.filter((o) => known.has(o.status)).length, den: requestedCount };
-  const resolved = outputs.filter(isResolved);
+  const resolved = outputs.filter((o) => o.status === STATUS.APPROVED);
+  const unproven = outputs.filter((o) => o.status === STATUS.UNPROVEN).length;
   const qualified = resolved.filter((o) => o.evidence === EVIDENCE.QUALIFIED);
   const k2 = {
     num: qualified.filter((o) => o.profileVersion != null && o.sourceBundleSha256 && o.registryRevision !== "unknown").length,
     den: qualified.length,
     diagnosticResolved: resolved.length - qualified.length,
-    excludedRejectedOrAmbiguous: outputs.length - resolved.length,
+    unprovenIneligible: unproven,
+    excludedRejectedOrAmbiguous: outputs.length - resolved.length - unproven,
   };
   return { k1, k2 };
 }
