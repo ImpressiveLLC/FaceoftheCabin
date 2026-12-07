@@ -770,6 +770,13 @@ body {
   display: block;
   margin-bottom: 8px;
 }
+.sensor-history-axis-label {
+  color: var(--text-muted);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.sensor-history-axis-label text { fill: currentColor; }
+.sensor-history-axis-label line { stroke: currentColor; }
 .sensor-history-table-wrap {
   max-height: 220px;
   overflow-y: auto;
