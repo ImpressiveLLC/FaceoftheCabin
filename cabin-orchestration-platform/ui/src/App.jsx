@@ -7017,14 +7017,27 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
   const chartMin = allDisplayValues.length ? allDisplayValues.reduce((a, b) => Math.min(a, b)) : 0;
   const chartMax = allDisplayValues.length ? allDisplayValues.reduce((a, b) => Math.max(a, b)) : 1;
   const range = chartMax - chartMin || 1;
-  const chartW = 560, chartH = 120, pad = 8;
-  const toX = (i) => allDates.length > 1 ? pad + (i / (allDates.length - 1)) * (chartW - pad * 2) : chartW / 2;
-  const toY = (v) => chartH - pad - ((v - chartMin) / range) * (chartH - pad * 2);
+  const chartW = 560, chartH = 120, pad = 10;
+  // A shared scale can name a unit only when all plotted device series agree.
+  const plottedUnits = new Set(selectedIds.filter(id => (seriesByDevice[id] || [])
+    .some(p => p.avg != null)).map(unitFor));
+  const axisUnit = field === "airQualityIndex" && plottedUnits.size === 1
+    ? plottedUnits.values().next().value
+    : unit;
+  const axisValues = chartMin === chartMax ? [chartMin] : [chartMax, chartMin];
+  const axisValue = (v) => formatReading(field, v);
+  const roundedBoundsMatch = chartMin !== chartMax && axisValue(chartMin) === axisValue(chartMax);
+  const axisLabel = (v) => `${roundedBoundsMatch ? v : axisValue(v)}${axisUnit}`;
+  const plotLeft = allDisplayValues.length
+    ? Math.max(...axisValues.map(v => axisLabel(v).length)) * 11 + 14
+    : pad;
+  const toX = (i) => allDates.length > 1 ? plotLeft + (i / (allDates.length - 1)) * (chartW - plotLeft - pad) : (plotLeft + chartW - pad) / 2;
+  const toY = (v) => chartMin === chartMax ? chartH / 2 : chartH - pad - ((v - chartMin) / range) * (chartH - pad * 2);
   // Intraday points sit at their time, so a stretch with no readings shows as a stretch.
   const firstMs = Date.parse(allDates[0]);
   const spanMs = Date.parse(allDates[allDates.length - 1]) - firstMs || 1;
   const xOf = (day) => intraday && allDates.length > 1
-    ? pad + ((Date.parse(day) - firstMs) / spanMs) * (chartW - pad * 2)
+    ? plotLeft + ((Date.parse(day) - firstMs) / spanMs) * (chartW - plotLeft - pad)
     : toX(dateIndex.get(day));
   const devicePaths = selectedIds.map((deviceId, idx) => {
     const pts = (seriesByDevice[deviceId] || []).filter(p => p.avg != null);
@@ -7242,7 +7255,15 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
                   </ul>
                 )}
                 {allDates.length > 1 && (
-                  <svg viewBox={`0 0 ${chartW} ${chartH}`} className="sensor-history-chart">
+                  <svg viewBox={`0 0 ${chartW} ${chartH}`} className="sensor-history-chart" role="img" aria-label="Sensor history chart">
+                    {allDisplayValues.length > 0 && axisValues.map(value => (
+                      <g key={value} className="sensor-history-axis-label">
+                        <text x={plotLeft - 11} y={toY(value)} textAnchor="end" dominantBaseline="central">
+                          {axisLabel(value)}
+                        </text>
+                        <line x1={plotLeft - 7} x2={plotLeft - 4} y1={toY(value)} y2={toY(value)} />
+                      </g>
+                    ))}
                     {devicePaths.filter(p => p.hasPoints).map(p => (
                       <path key={p.deviceId} d={p.d} fill="none" stroke={p.color} strokeWidth="2"
                         strokeDasharray={p.outdoor ? "6 3" : undefined}

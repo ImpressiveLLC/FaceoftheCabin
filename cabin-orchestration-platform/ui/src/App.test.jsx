@@ -7725,6 +7725,23 @@ describe("outdoor readings are marked and never mistaken for the inside", () => 
     expect(dashed.length).toBe(1);
   });
 
+  it("labels the actual plot bounds in the selected temperature unit", async () => {
+    vi.stubGlobal("fetch", chartFetch(series, { location: "cabin", stations: [], points: [] }));
+    render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="F" />);
+    const chart = await screen.findByRole("img", { name: "Sensor history chart" });
+    const labels = [...chart.querySelectorAll("text")];
+    expect(labels.map(label => label.textContent.trim())).toEqual(["35.6°F", "33.8°F"]);
+    expect(Number(labels[0].getAttribute("y"))).toBeLessThan(Number(labels[1].getAttribute("y")));
+  });
+
+  it("shows one reference for a constant series", async () => {
+    const constant = series.map(point => ({ ...point, avg: 1 }));
+    vi.stubGlobal("fetch", chartFetch(constant, { location: "cabin", stations: [], points: [] }));
+    render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="C" />);
+    const chart = await screen.findByRole("img", { name: "Sensor history chart" });
+    expect([...chart.querySelectorAll("text")].map(label => label.textContent.trim())).toEqual(["1.0°C"]);
+  });
+
   it("draws weather-service values as a high, mean and low point per day, never a line", async () => {
     vi.stubGlobal("fetch", chartFetch(series, { location: "cabin", stations: ["UBE"], requestedDays: 30, effectiveDays: 30, clamped: false,
       points: [outdoorDay("2026-10-25T00:00:00Z"), outdoorDay("2026-10-26T00:00:00Z")] }));
