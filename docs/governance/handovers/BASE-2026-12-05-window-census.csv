@@ -1,0 +1,26 @@
+pr,merged_at_utc,head_sha,merge_sha,file_count,work_type_rule,title
+690,2026-12-05T19:59:32Z,a773ca19b509bcead337db9056aeb064711cd8b9,7df0f91e367fab2826a86564ecc4f709d5158fcf,18,docs_plus_other,feat(ontology): W-215 bounded system-state manifest
+691,2026-12-05T20:06:49Z,a35306f86d4163e65a29d26710f8529e4a028c93,7858c20fb4a5126639c55938134d18ddb3a787ed,4,docs_plus_other,fix(auth): require sign-in for the catalog shadow report (W-217)
+693,2026-12-05T21:45:02Z,9b9094dde783b304b27bec93bef08c471928bceb,9d8adf6c0b75bd756a8237a7dd812c4e1b90de31,5,docs_plus_other,fix(demo): denied routes stay denied however the path is spelled (W-218)
+692,2026-12-06T01:24:10Z,2242f13cee24dbb5c45436025db5c4638b32a0e9,792abb4e9c4c2d2e824535622fb83088db835b25,1,docs_only,"docs(ontology): gap note, ontology names and candidate vocabulary change outside the bundle"
+694,2026-12-06T01:24:23Z,c621055f0104a97a68826f7ad182c80ec524336d,1d9a5a35ba6fc0d61d94b5a6a3478e8f5d2ba4cc,8,docs_plus_other,feat(ontology): air-quality cohort rows and CO fallback fixture (W-216)
+695,2026-12-06T01:31:58Z,b3036ec173c319e8e8d1a7680c3e8601f8ac793e,2569f539bc0ebb12d7dde288da09d921db4342de,2,docs_plus_other,fix(manifest): version W-215 fingerprints and clarify limits
+696,2026-12-06T02:21:56Z,72583d527faaafecd85c402cef9fabed2bdc7a4b,fb8768889f32e843b45f74a454c9049a162876c5,1,docs_only,docs(ontology): W-162 HA telemetry publication boundary design
+698,2026-12-06T02:38:53Z,240c9102d3a5880f9e67cc048289aa8d691a1c0b,bca9b7a1b107ae337ec0e05bc7548a0cc2e4ce79,3,docs_only,"docs(rte): recall-before-asking rule, save routing and lane cursors"
+699,2026-12-06T03:00:17Z,6e33ba739e0c3d21314589d2e6c3bb2d54af3643,a08566f88d2fb6de607f76b6481ab2815e5f3cb7,3,docs_only,docs(rte): fold Codex and Code proposals into the recall rule and cursors
+700,2026-12-06T03:30:14Z,d7935beb429a1968cbc23b70486c4bc2066c3363,a148ce3dbb8bc48e34a7a2b58b8d4cf4bac612af,1,docs_only,docs(D29): amend N3 for the 12 box-3 sources until W-165 enrollment lands
+701,2026-12-06T03:55:35Z,e1cfcf32cb8b8a7b72cab7f0fbcf66f1ceebe22a,35ebf9acae038de29f96baddb8a30588e4791db6,12,docs_plus_other,"W-165: Box 3 PM1, PM4 and PM10 as catalog-typed candidates (first slice)"
+702,2026-12-06T04:14:57Z,78cd8e0a29f9bee772ccca29e80b38abd232aa4f,cc87a6e7539edcb8096b46e94427f3efa38260c9,3,docs_plus_other,W-165b: the derived dew point is never stored as ambient temperature
+703,2026-12-06T04:59:45Z,1d7f7b89e5b4fcc61ed91ed88f322ecdbf49a25e,deb70c56fb49936de6cfa25e744e117c913d9a9f,1,docs_only,docs(backlog): W-219 freeze-risk thresholds disagree on units
+697,2026-12-06T06:51:00Z,4574e99628459198b1fd2707a8c4bad9777cd340,1896e5c58fbb12de95960afee3e40acdf9a8adad,8,docs_plus_other,fix(discovery): only assigned Home Assistant sources publish telemetry (W-162)
+704,2026-12-06T06:58:28Z,23922e07330ff8314ec136086cfcc3f4ce65a26c,442e6cc5407d5f024503ea887a29b5ee78c99143,2,docs_only,docs: backlog W-220 ESPHome key lifecycle and W-221 HA token bootstrap
+705,2026-12-06T07:23:02Z,1c0329c343e120260cf0b89783ca2338a2d85367,6ea6804932416d93ecb0d532ab07d45eeb0b452a,3,docs_plus_other,"fix(workflow): freeze-risk bands compare Fahrenheit, not Celsius temperature (W-219)"
+707,2026-12-06T08:05:56Z,f923eee4e556daf99396d359030d645e4b6405fd,4ce83e8df24c7175739b68565b8ad3ccb2ddce01,2,docs_only,docs: confirm W-220 and W-221 scores; close the D29 N3 box-3 amendment
+706,2026-12-06T08:07:39Z,810b1071cb99bf3c3edbbc3afd29f8119b658a59,5558aa62166cca7e51817203a3325a39426af1b3,3,docs_plus_other,fix(host): backup-modular stops before pruning on rsync failure; W-48/W-217/W-218 status
+708,2026-12-06T08:23:06Z,9d5559f6f0919de4498664d1e21cfd2b69bb844a,52802fdb0d918187f61f8eef25a8df92a1643ab6,1,docs_only,docs(backlog): ratify W-220 (5.0) and W-221 (3.0)
+709,2026-12-06T08:43:02Z,8b6175acbbe348c5d679cd900762de5e74fd32de,e1a88419b99ec5369890ff48cde9c143428b7a15,3,docs_plus_other,W-218: demo table classifies platform-info DENY (matches controller)
+710,2026-12-06T09:23:39Z,1756ee54b605238953522590348684d4d0e48652,621cad14fbd4abbe5cc170704f29b1b5efe8721b,2,docs_only,"docs: W-177 P3b plan, which tiles get meaning bands"
+711,2026-12-06T09:32:29Z,b78d067545dbaa172e3ad426340c626404ce0951,35ff19b213c465077d4ac71f80571cc283205779,1,docs_only,"docs(backlog): W-48 and W-218 status, 2026-12-06"
+713,2026-12-06T09:52:24Z,faec7820491304d8660857c13e4b538dd551fe87,4b895a69f5afc335497391d6650f9d1abed967c1,1,docs_only,docs(backlog): W-223 Postgres database backup
+715,2026-12-06T10:13:43Z,e5c4bc004920049578949b750be1573a2f330768,614fb14b6902b79ff80dd6b6105eab7404bdd98a,1,docs_only,docs(backlog): escape pipes in W-48 status so the row parses
+714,2026-12-06T10:14:53Z,0cb9a8c695c39f2e4c173653de7864d23273838c,ac3e3e69205341750a948da11cc020f5ae967036,10,docs_plus_other,"W-223 slices 1-2: nightly database dump, timer unit, restore check"
