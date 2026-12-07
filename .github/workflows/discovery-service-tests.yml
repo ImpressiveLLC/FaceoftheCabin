@@ -1,0 +1,48 @@
+name: Discovery service tests
+
+# W-226. Runs the discovery-service pytest suite on pull requests, on a GitHub-hosted runner. Before this, the suite ran
+# only inside deploy-cabin-discovery.yml, after merge. It uses the same test image (test/Dockerfile) as that job, so the
+# two runs cannot drift. The image build uses the package network; the test container runs with no network at all, so a
+# test that reaches for a live service fails here. No secrets, no host access, nothing deployed. The deploy-time test
+# step stays as it is.
+
+on:
+  pull_request:
+    paths:
+      - "cabin-orchestration-platform/discovery-service/**"
+      - ".github/workflows/discovery-service-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  discovery-service-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the test image
+        working-directory: cabin-orchestration-platform/discovery-service
+        run: docker build -f test/Dockerfile -t cabin-discovery-qa:pr .
+
+      - name: Run pytest with no network
+        run: |
+          set -o pipefail
+          docker run --rm --network none cabin-discovery-qa:pr python -m pytest -v -rs 2>&1 | tee "$RUNNER_TEMP/discovery-tests.txt"
+          # A skipped test is not a passed test: fail rather than report green over one.
+          if tail -n 1 "$RUNNER_TEMP/discovery-tests.txt" | grep -qE "[0-9]+ skipped"; then
+            echo "::error::discovery-service tests were skipped; see the -rs reasons above"
+            exit 1
+          fi
+
+      - name: Write the result to the run summary
+        if: always()
+        run: |
+          {
+            echo "### Discovery service tests (no network)"
+            echo ""
+            echo '```'
+            tail -n 15 "$RUNNER_TEMP/discovery-tests.txt" || echo "no test output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
