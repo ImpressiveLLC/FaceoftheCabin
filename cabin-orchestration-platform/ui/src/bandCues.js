@@ -4,9 +4,8 @@ import { useEffect, useState } from "react";
 import data from "./attentionProfiles.json";
 import { bandFor } from "./bandFor";
 import { readingNumber } from "./readingFormat";
+import { FIELD, PROFILE_ID } from "./attentionMapping";
 
-const PROFILE_ID = "indoor-rh";
-const FIELD = "humidity";
 // Longer than the longest check-in window (26 h), so a reading that has gone stale is still found and named.
 const LOOKBACK = "48h";
 const REFRESH_MS = 60000;
