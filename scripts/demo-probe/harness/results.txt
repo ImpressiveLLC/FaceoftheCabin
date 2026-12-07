@@ -1,0 +1,87 @@
+PINS
+DemoAccessPolicy.java 1b2dec62d34aa9a0cc177351b6c2aaf0ace3aeac
+GoogleAuthInterceptor.java 118bb6e18647fcbd23be309fee2e75e22f3c4980
+spring 6.1.14
+TABLE size=73
+SHADOWED entry#41 /api/frigate-metrics first match is #40 /api/frigate-metrics/**
+SHADOWED entry#43 /api/security first match is #42 /api/security/**
+SHADOWED entry#45 /api/presence first match is #44 /api/presence/**
+SHADOWED entry#50 /api/opportunities first match is #49 /api/opportunities/**
+SHADOWED entry#56 /api/access-tokens first match is #55 /api/access-tokens/**
+SHADOWED entry#66 /api/profiles first match is #65 /api/profiles/**
+SHADOWED entry#68 /api/chores first match is #67 /api/chores/**
+SHADOWED entry#70 /api/notes first match is #69 /api/notes/**
+SHADOWED entry#72 /api/schedule first match is #71 /api/schedule/**
+shadowed literals=9 reachable=64
+ROW | path | firstMatchIdx | pattern | rawClass | normalised | normClass | filterDecision
+H1 | /api/dashboard/config | 10 | /api/dashboard/config | ALLOW | /api/dashboard/config | ALLOW | PASS-to-handler
+H2 | /api/devices/display-config | 17 | /api/devices/display-config | ALLOW | /api/devices/display-config | ALLOW | PASS-to-handler
+H3 | /api/devices/meta/lifecycle | 16 | /api/devices/meta/lifecycle | ALLOW | /api/devices/meta/lifecycle | ALLOW | PASS-to-handler
+H4 | /api/devices/monitoring-preferences | 18 | /api/devices/monitoring-preferences | ALLOW | /api/devices/monitoring-preferences | ALLOW | PASS-to-handler
+H5 | /api/locations | 11 | /api/locations | ALLOW | /api/locations | ALLOW | PASS-to-handler
+H6 | /api/rules/vocabulary/actions | 21 | /api/rules/vocabulary/actions | ALLOW | /api/rules/vocabulary/actions | ALLOW | PASS-to-handler
+H7 | /api/rules/vocabulary/triggers | 20 | /api/rules/vocabulary/triggers | ALLOW | /api/rules/vocabulary/triggers | ALLOW | PASS-to-handler
+H8 | /api/system/health | 12 | /api/system/health | ALLOW | /api/system/health | ALLOW | PASS-to-handler
+H9 | /api/weather/outdoor-history | 19 | /api/weather/outdoor-history | ALLOW | /api/weather/outdoor-history | ALLOW | PASS-to-handler
+H10 | /api/system/platform-info | 64 | /api/system/platform-info | DENY | /api/system/platform-info | DENY | DENY-by-raw
+H11 | /api/alerts/acknowledgments | 30 | /api/alerts/acknowledgments | ALLOW_REDACT | /api/alerts/acknowledgments | ALLOW_REDACT | PASS-to-handler
+H12 | /api/alerts/active | 28 | /api/alerts/active | ALLOW_REDACT | /api/alerts/active | ALLOW_REDACT | PASS-to-handler
+H13 | /api/alerts/rules | 29 | /api/alerts/rules | ALLOW_REDACT | /api/alerts/rules | ALLOW_REDACT | PASS-to-handler
+H14 | /api/devices | 22 | /api/devices | ALLOW_REDACT | /api/devices | ALLOW_REDACT | PASS-to-handler
+H15 | /api/devices/checkin-details | 25 | /api/devices/checkin-details | ALLOW_REDACT | /api/devices/checkin-details | ALLOW_REDACT | PASS-to-handler
+H16 | /api/devices/checkin-status | 24 | /api/devices/checkin-status | ALLOW_REDACT | /api/devices/checkin-status | ALLOW_REDACT | PASS-to-handler
+H17 | /api/devices/reporting-relationships | 23 | /api/devices/reporting-relationships | ALLOW_REDACT | /api/devices/reporting-relationships | ALLOW_REDACT | PASS-to-handler
+H18 | /api/events/reported-fields | 32 | /api/events/reported-fields | ALLOW_REDACT | /api/events/reported-fields | ALLOW_REDACT | PASS-to-handler
+H19 | /api/events/telemetry-history | 31 | /api/events/telemetry-history | ALLOW_REDACT | /api/events/telemetry-history | ALLOW_REDACT | PASS-to-handler
+H20 | /api/rules/executions/recent | 36 | /api/rules/executions/recent | ALLOW_REDACT | /api/rules/executions/recent | ALLOW_REDACT | PASS-to-handler
+H21 | /api/rules/workflows | 33 | /api/rules/workflows | ALLOW_REDACT | /api/rules/workflows | ALLOW_REDACT | PASS-to-handler
+H22 | /api/devices/candidates | 0 | /api/devices/candidates | DENY | /api/devices/candidates | DENY | DENY-by-raw
+H23 | /api/events/status-checks | 8 | /api/events/status-checks | DENY | /api/events/status-checks | DENY | DENY-by-raw
+H24 | /api/opportunities | 49 | /api/opportunities/** | DENY | /api/opportunities | DENY | DENY-by-raw
+H25 | /api/presence | 44 | /api/presence/** | DENY | /api/presence | DENY | DENY-by-raw
+H26 | /api/security | 42 | /api/security/** | DENY | /api/security | DENY | DENY-by-raw
+A1 | /api/ontology/entities | 13 | /api/ontology/entities | ALLOW | /api/ontology/entities | ALLOW | PASS-to-handler
+A2 | /api/context/cabin-context.jsonld | 14 | /api/context/cabin-context.jsonld | ALLOW | /api/context/cabin-context.jsonld | ALLOW | PASS-to-handler
+A3 | /api/devices/meta/types | 15 | /api/devices/meta/types | ALLOW | /api/devices/meta/types | ALLOW | PASS-to-handler
+A4 | /api/devices/devid | 26 | /api/devices/{id} | ALLOW_REDACT | /api/devices/devid | ALLOW_REDACT | PASS-to-handler
+A5 | /api/devices/devid/display-config | 27 | /api/devices/{id}/display-config | ALLOW_REDACT | /api/devices/devid/display-config | ALLOW_REDACT | PASS-to-handler
+A6 | /api/rules/workflows/wid | 34 | /api/rules/workflows/{id} | ALLOW_REDACT | /api/rules/workflows/wid | ALLOW_REDACT | PASS-to-handler
+A7 | /api/rules/workflows/wid/executions | 35 | /api/rules/workflows/{id}/executions | ALLOW_REDACT | /api/rules/workflows/wid/executions | ALLOW_REDACT | PASS-to-handler
+A8 | /api/signal-quality | 37 | /api/signal-quality | ALLOW_REDACT | /api/signal-quality | ALLOW_REDACT | PASS-to-handler
+B1 | /api/devices/previously-exposed | 1 | /api/devices/previously-exposed | DENY | /api/devices/previously-exposed | DENY | DENY-by-raw
+B2 | /api/devices/catalog-shadow | 2 | /api/devices/catalog-shadow | DENY | /api/devices/catalog-shadow | DENY | DENY-by-raw
+B3 | /api/devices/w218-probe-nonexistent/config | 3 | /api/devices/{id}/config | DENY | /api/devices/w218-probe-nonexistent/config | DENY | DENY-by-raw
+B4 | /api/devices/w218-probe-nonexistent/discovery/latest | 4 | /api/devices/{id}/discovery/latest | DENY | /api/devices/w218-probe-nonexistent/discovery/latest | DENY | DENY-by-raw
+B5 | /api/devices/w218-probe-nonexistent/jsonld | 5 | /api/devices/{id}/jsonld | DENY | /api/devices/w218-probe-nonexistent/jsonld | DENY | DENY-by-raw
+B6 | /api/events/live | 6 | /api/events/live | DENY | /api/events/live | DENY | DENY-by-raw
+B7 | /api/events/export | 7 | /api/events/export | DENY | /api/events/export | DENY | DENY-by-raw
+B8 | /api/alerts/history | 9 | /api/alerts/history | DENY | /api/alerts/history | DENY | DENY-by-raw
+B9 | /api/events | 38 | /api/events | DENY | /api/events | DENY | DENY-by-raw
+B10 | /api/camera/w218-probe-nonexistent | 39 | /api/camera/** | DENY | /api/camera/w218-probe-nonexistent | DENY | DENY-by-raw
+B11 | /api/frigate-metrics/w218-probe-nonexistent | 40 | /api/frigate-metrics/** | DENY | /api/frigate-metrics/w218-probe-nonexistent | DENY | DENY-by-raw
+B12 | /api/kb/w218-probe-nonexistent | 46 | /api/kb/** | DENY | /api/kb/w218-probe-nonexistent | DENY | DENY-by-raw
+B13 | /api/helpdesk/w218-probe-nonexistent | 47 | /api/helpdesk/** | DENY | /api/helpdesk/w218-probe-nonexistent | DENY | DENY-by-raw
+B14 | /api/assistant/w218-probe-nonexistent | 48 | /api/assistant/** | DENY | /api/assistant/w218-probe-nonexistent | DENY | DENY-by-raw
+B15 | /api/cross-domain/w218-probe-nonexistent | 51 | /api/cross-domain/** | DENY | /api/cross-domain/w218-probe-nonexistent | DENY | DENY-by-raw
+B16 | /api/platform-import/w218-probe-nonexistent | 52 | /api/platform-import/** | DENY | /api/platform-import/w218-probe-nonexistent | DENY | DENY-by-raw
+B17 | /api/tech-id/w218-probe-nonexistent | 53 | /api/tech-id/** | DENY | /api/tech-id/w218-probe-nonexistent | DENY | DENY-by-raw
+B18 | /api/managed-users/w218-probe-nonexistent | 54 | /api/managed-users/** | DENY | /api/managed-users/w218-probe-nonexistent | DENY | DENY-by-raw
+B19 | /api/access-tokens/w218-probe-nonexistent | 55 | /api/access-tokens/** | DENY | /api/access-tokens/w218-probe-nonexistent | DENY | DENY-by-raw
+B20 | /api/auth/w218-probe-nonexistent | 57 | /api/auth/** | DENY | /api/auth/w218-probe-nonexistent | DENY | DENY-by-raw
+B21 | /api/webhooks/w218-probe-nonexistent | 58 | /api/webhooks/** | DENY | /api/webhooks/w218-probe-nonexistent | DENY | DENY-by-raw
+B22 | /api/roof-spec/w218-probe-nonexistent | 59 | /api/roof-spec/** | DENY | /api/roof-spec/w218-probe-nonexistent | DENY | DENY-by-raw
+B23 | /api/system/storage | 60 | /api/system/storage | DENY | /api/system/storage | DENY | DENY-by-raw
+B24 | /api/system/storage/trim | 61 | /api/system/storage/trim | DENY | /api/system/storage/trim | DENY | DENY-by-raw
+B25 | /api/system/recovery | 62 | /api/system/recovery | DENY | /api/system/recovery | DENY | DENY-by-raw
+B26 | /api/system/state-manifest | 63 | /api/system/state-manifest | DENY | /api/system/state-manifest | DENY | DENY-by-raw
+B27 | /api/system/platform-info | 64 | /api/system/platform-info | DENY | /api/system/platform-info | DENY | DENY-by-raw
+B28 | /api/profiles/w218-probe-nonexistent | 65 | /api/profiles/** | DENY | /api/profiles/w218-probe-nonexistent | DENY | DENY-by-raw
+B29 | /api/chores/w218-probe-nonexistent | 67 | /api/chores/** | DENY | /api/chores/w218-probe-nonexistent | DENY | DENY-by-raw
+B30 | /api/notes/w218-probe-nonexistent | 69 | /api/notes/** | DENY | /api/notes/w218-probe-nonexistent | DENY | DENY-by-raw
+B31 | /api/schedule/w218-probe-nonexistent | 71 | /api/schedule/** | DENY | /api/schedule/w218-probe-nonexistent | DENY | DENY-by-raw
+C1 | /api/devices/candidates;x=1 | 26 | /api/devices/{id} | ALLOW_REDACT | /api/devices/candidates | DENY | DENY-by-normalised-only
+C2 | /api/devices/%63andidates | 26 | /api/devices/{id} | ALLOW_REDACT | /api/devices/candidates | DENY | DENY-by-normalised-only
+C3 | /api/devices/CANDIDATES | 26 | /api/devices/{id} | ALLOW_REDACT | /api/devices/candidates | DENY | DENY-by-normalised-only
+C4 | /api/devices/%2563andidates | 26 | /api/devices/{id} | ALLOW_REDACT | /api/devices/candidates | DENY | DENY-by-normalised-only
+C5 | /api/devices/candidates/ | -1 | (fallthrough) | DENY | /api/devices/candidates | DENY | DENY-by-raw
+C6 | /api/devices/./candidates | -1 | (fallthrough) | DENY | /api/devices/candidates | DENY | DENY-by-raw
