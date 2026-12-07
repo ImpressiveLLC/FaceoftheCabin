@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.HandlerInterceptor;
@@ -45,7 +46,13 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
     @Value("${cabin.admin.emails:}")
     private String adminEmailsRaw;
 
-    private final RestTemplate http = new RestTemplate();
+    // W-225: tokeninfo is called inline on a request thread, so a stalled Google answer must not hold it. The read
+    // timeout bounds each wait for data, not the whole exchange, and DNS lookup is not bounded. A timeout surfaces as a
+    // RestClientException and takes the existing 401 "Token validation failed" path: no retry, nothing cached.
+    static final int TOKENINFO_CONNECT_TIMEOUT_MS = 3_000;
+    static final int TOKENINFO_READ_TIMEOUT_MS = 5_000;
+
+    private final RestTemplate http = new RestTemplate(tokeninfoRequestFactory());
     private final CabinAccessTokenService accessTokens;
     private final ManagedUserService managedUsers;
     private final CabinSessionService cabinSessions;
@@ -55,6 +62,13 @@ public class GoogleAuthInterceptor implements HandlerInterceptor {
         this.accessTokens = accessTokens;
         this.managedUsers = managedUsers;
         this.cabinSessions = cabinSessions;
+    }
+
+    private static SimpleClientHttpRequestFactory tokeninfoRequestFactory() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(TOKENINFO_CONNECT_TIMEOUT_MS);
+        factory.setReadTimeout(TOKENINFO_READ_TIMEOUT_MS);
+        return factory;
     }
 
     @Override
