@@ -7725,13 +7725,17 @@ describe("outdoor readings are marked and never mistaken for the inside", () => 
     expect(dashed.length).toBe(1);
   });
 
+  const scaleText = (chart) => [...chart.closest(".sensor-history-plot").querySelectorAll(".sensor-history-axis-label strong")]
+    .map(label => label.textContent.trim());
+
   it("labels the actual plot bounds in the selected temperature unit", async () => {
     vi.stubGlobal("fetch", chartFetch(series, { location: "cabin", stations: [], points: [] }));
     render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="F" />);
     const chart = await screen.findByRole("img", { name: "Sensor history chart" });
-    const labels = [...chart.querySelectorAll("text")];
-    expect(labels.map(label => label.textContent.trim())).toEqual(["35.6°F", "33.8°F"]);
-    expect(Number(labels[0].getAttribute("y"))).toBeLessThan(Number(labels[1].getAttribute("y")));
+    expect(scaleText(chart)).toEqual(["35.6°F", "33.8°F"]);
+    const plot = chart.closest(".sensor-history-plot");
+    expect([...plot.children].map(el => el.dataset.bound ?? el.tagName.toLowerCase())).toEqual(["top", "svg", "bottom"]);
+    expect(chart.querySelector("text")).toBeNull();
   });
 
   it("keeps close Fahrenheit bounds distinct and compact", async () => {
@@ -7739,7 +7743,7 @@ describe("outdoor readings are marked and never mistaken for the inside", () => 
     vi.stubGlobal("fetch", chartFetch(close, { location: "cabin", stations: [], points: [] }));
     render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="F" />);
     const chart = await screen.findByRole("img", { name: "Sensor history chart" });
-    expect([...chart.querySelectorAll("text")].map(label => label.textContent.trim())).toEqual(["68.22°F", "68.20°F"]);
+    expect(scaleText(chart)).toEqual(["68.22°F", "68.20°F"]);
   });
 
   it("distinguishes humidity bounds narrower than one percent", async () => {
@@ -7750,7 +7754,7 @@ describe("outdoor readings are marked and never mistaken for the inside", () => 
       : response(url));
     render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="F" />);
     const chart = await screen.findByRole("img", { name: "Sensor history chart" });
-    expect([...chart.querySelectorAll("text")].map(label => label.textContent.trim())).toEqual(["42.3%", "42.1%"]);
+    expect(scaleText(chart)).toEqual(["42.3%", "42.1%"]);
   });
 
   it("shows one reference for a constant series", async () => {
@@ -7758,7 +7762,28 @@ describe("outdoor readings are marked and never mistaken for the inside", () => 
     vi.stubGlobal("fetch", chartFetch(constant, { location: "cabin", stations: [], points: [] }));
     render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="C" />);
     const chart = await screen.findByRole("img", { name: "Sensor history chart" });
-    expect([...chart.querySelectorAll("text")].map(label => label.textContent.trim())).toEqual(["1.0°C"]);
+    expect(scaleText(chart)).toEqual(["1.0°C"]);
+  });
+
+  const fieldFetch = (name, points) => {
+    const response = chartFetch(points, { location: "cabin", stations: [], points: [] });
+    return (url) => url.includes("/reported-fields")
+      ? Promise.resolve({ ok: true, json: async () => ({ [inside.deviceId]: [name] }) })
+      : response(url);
+  };
+
+  it.each([["co2", ["2 ppm", "1 ppm"]], ["voc_index", ["2", "1"]]])("labels %s bounds with its own unit or none", async (name, expected) => {
+    vi.stubGlobal("fetch", fieldFetch(name, series));
+    render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="C" />);
+    const chart = await screen.findByRole("img", { name: "Sensor history chart" });
+    expect(scaleText(chart)).toEqual(expected);
+  });
+
+  it("shows no scale values when no day has a value", async () => {
+    vi.stubGlobal("fetch", chartFetch(series.map(p => ({ ...p, avg: null, min: null, max: null })), { location: "cabin", stations: [], points: [] }));
+    render(<SensorHistoryPanel devices={[inside]} apiBase="http://cabin" location="cabin" tempUnit="C" />);
+    const chart = await screen.findByRole("img", { name: "Sensor history chart" });
+    expect(scaleText(chart)).toEqual([]);
   });
 
   it("draws weather-service values as a high, mean and low point per day, never a line", async () => {

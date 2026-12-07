@@ -764,19 +764,22 @@ body {
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
+/* As wide as the plot can draw at its tallest (100px of a 560 by 120 view), so the scale text lines up with it. */
+.sensor-history-plot {
+  max-width: calc(100px * 560 / 120);
+  margin: 0 auto 8px;
+}
 .sensor-history-chart {
   width: 100%;
-  height: 100px;
+  height: auto;
   display: block;
-  margin-bottom: 8px;
 }
 .sensor-history-axis-label {
   color: var(--text-muted);
-  font-size: 18px;
+  font-size: 12px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
-.sensor-history-axis-label text { fill: currentColor; }
-.sensor-history-axis-label line { stroke: currentColor; }
 .sensor-history-table-wrap {
   max-height: 220px;
   overflow-y: auto;

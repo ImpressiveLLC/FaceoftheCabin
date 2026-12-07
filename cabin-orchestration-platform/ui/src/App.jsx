@@ -7037,16 +7037,13 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
     : unit;
   const axisValues = chartMin === chartMax ? [chartMin] : [chartMax, chartMin];
   const axisLabel = (v) => `${axisValue(v)}${axisUnit}`;
-  const plotLeft = allDisplayValues.length
-    ? Math.max(...axisValues.map(v => axisLabel(v).length)) * 11 + 14
-    : pad;
-  const toX = (i) => allDates.length > 1 ? plotLeft + (i / (allDates.length - 1)) * (chartW - plotLeft - pad) : (plotLeft + chartW - pad) / 2;
+  const toX = (i) => allDates.length > 1 ? pad + (i / (allDates.length - 1)) * (chartW - pad * 2) : chartW / 2;
   const toY = (v) => chartMin === chartMax ? chartH / 2 : chartH - pad - ((v - chartMin) / range) * (chartH - pad * 2);
   // Intraday points sit at their time, so a stretch with no readings shows as a stretch.
   const firstMs = Date.parse(allDates[0]);
   const spanMs = Date.parse(allDates[allDates.length - 1]) - firstMs || 1;
   const xOf = (day) => intraday && allDates.length > 1
-    ? plotLeft + ((Date.parse(day) - firstMs) / spanMs) * (chartW - plotLeft - pad)
+    ? pad + ((Date.parse(day) - firstMs) / spanMs) * (chartW - pad * 2)
     : toX(dateIndex.get(day));
   const devicePaths = selectedIds.map((deviceId, idx) => {
     const pts = (seriesByDevice[deviceId] || []).filter(p => p.avg != null);
@@ -7264,15 +7261,15 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
                   </ul>
                 )}
                 {allDates.length > 1 && (
+                  // The scale values are ordinary text, not SVG text, so they stay readable when the plot is narrow.
+                  // They are the observed bounds of this plot, not safety limits or current values.
+                  <div className="sensor-history-plot">
+                    {allDisplayValues.length > 0 && (
+                      <div className="sensor-history-axis-label" data-bound={axisValues.length > 1 ? "top" : "only"}>
+                        <span>{axisValues.length > 1 ? "Scale top" : "Scale"}</span> <strong>{axisLabel(axisValues[0])}</strong>
+                      </div>
+                    )}
                   <svg viewBox={`0 0 ${chartW} ${chartH}`} className="sensor-history-chart" role="img" aria-label="Sensor history chart">
-                    {allDisplayValues.length > 0 && axisValues.map(value => (
-                      <g key={value} className="sensor-history-axis-label">
-                        <text x={plotLeft - 11} y={toY(value)} textAnchor="end" dominantBaseline="central">
-                          {axisLabel(value)}
-                        </text>
-                        <line x1={plotLeft - 7} x2={plotLeft - 4} y1={toY(value)} y2={toY(value)} />
-                      </g>
-                    ))}
                     {devicePaths.filter(p => p.hasPoints).map(p => (
                       <path key={p.deviceId} d={p.d} fill="none" stroke={p.color} strokeWidth="2"
                         strokeDasharray={p.outdoor ? "6 3" : undefined}
@@ -7295,6 +7292,12 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
                       </g>
                     ))}
                   </svg>
+                    {allDisplayValues.length > 0 && axisValues.length > 1 && (
+                      <div className="sensor-history-axis-label" data-bound="bottom">
+                        <span>Scale bottom</span> <strong>{axisLabel(axisValues[1])}</strong>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {(selectedIds.length > 1 || outdoorPoints.length > 0 || devicePaths.some(p => p.outdoor)) && (
                   <div className="sensor-history-legend">
