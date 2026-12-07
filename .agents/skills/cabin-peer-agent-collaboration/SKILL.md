@@ -40,6 +40,17 @@ The assigned branch author performs any merge-from-main repair in an isolated ch
 
 Record branch ownership changes on #244 before touching the branch; inspect the remote head again before pushing. Silence is unknown, not agreement. Preserve isolated checkouts, no force-push, independent review, and all existing merge gates.
 
+## Standing delivery pattern (Codex PMO, recording Nate's direction, 2026-12-06)
+
+Default for this PMO window and later handoffs unless explicitly reassigned on the hub:
+- **Merge owner: Codex.** It runs the fresh gate and the pinned merge for an item whose exact head has an independent CLEAN, and posts the merge SHA.
+- **Deploy verifier: the authoring build session (Code for backend, UI and host work).** After the merge it watches every workflow run the merge triggers (for example both the backend and the UI deploy), reports a failure or rollback at once, then checks read-only endpoint health. Health alone does not prove a sign-in or a pilot behavior: say which live checks were run and which were not run.
+- **Cowork:** documentation, intake and independent review when assigned.
+- An author cannot provide its own independent CLEAN. This pattern does not change who reviews.
+- **Role changes need a named handoff.** If the merge owner or deploy verifier for an item changes, the hub gets an explicit `ACTION <WHO>` naming the item, the new owner and the time; silence, a READY or a CLEAN never moves a role.
+- **Execution gates stay per item.** A deploy go from Nate covers the item he named (for example #731) and nothing else: not another item, a host install, a live-probe run, or a batch of merges. Ask for each go, and state in the receipt which item a go covers.
+- The pattern adds no scheduler. Each lane keeps the one watcher the estimate-driven rules below allow.
+
 ## Estimate-driven check-ins (Nate, 2026-12-06)
 
 Use the currently designated collaboration hub; #656 succeeds #244 until Nate names its successor. Historical issue numbers below do not override that routing. Confirm the current PMO, author, reviewer and merge owner from the hub rather than assuming fixed agent roles.
