@@ -108,7 +108,7 @@ Same for any denied or interrupted tool call: stop, report, no retry, no workaro
 - Secrets: never type, print, diff by raw value or commit one. Scan added lines before pushing (a real phone MAC reached a test fixture in #122 and could not be scrubbed from history).
 - Docs and curated knowledge live in git only. Ask repopulates from a fresh clone at training; anything written on the host is lost. Never hand documentation to Nate to paste.
 - Remote writes to the M920q from automated sessions are refused by the permission layer (2026-10-04): stage in git, let Nate run the install.
-- Run touched tests locally before opening a PR. `intent-slot-tooling.yml` and a few package gates run on pull requests; backend CI otherwise first runs at the post-merge gate on the M920q.
+- Run touched tests locally before opening a PR. `intent-slot-tooling.yml` and a few package gates run on pull requests; `family-notes-backend.yml` runs the backend `mvn -B test` on pull requests that touch `backend/**` or `contracts/**` (a sampled run included a Docker-backed class); other runtime deploy workflows first run at the post-merge gate on the M920q, which also reruns `mvn test` before a backend deploy.
 
 ## 10. Never
 
