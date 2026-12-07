@@ -51,7 +51,7 @@ import {
 import "./styles.css";
 import KioskControls from "./KioskControls.jsx";
 import { RoofSpecPage } from "./RoofSpecPage.jsx";
-import { formatAttribute, formatReading, readingNumber, readingText } from "./readingFormat";
+import { formatAttribute, formatReading, readingNumber, readingText, READING_PRECISION } from "./readingFormat";
 
 // ─── Temperature unit ──────────────────────────────────────────────────────
 function useTempUnit() {
@@ -7016,6 +7016,17 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
   // reduce, not Math.min(...values): spreading tens of thousands of values overflows the call stack.
   const chartMin = allDisplayValues.length ? allDisplayValues.reduce((a, b) => Math.min(a, b)) : 0;
   const chartMax = allDisplayValues.length ? allDisplayValues.reduce((a, b) => Math.max(a, b)) : 1;
+  let axisValue = (v) => formatReading(field, v);
+  if (chartMin !== chartMax && axisValue(chartMin) === axisValue(chartMax)) {
+    // Keep the actual plot domain and use only enough extra digits to distinguish its endpoints.
+    for (let decimals = (READING_PRECISION[field]?.decimals ?? 0) + 1; decimals <= 8; decimals++) {
+      axisValue = value => value.toFixed(decimals);
+      if (axisValue(chartMin) !== axisValue(chartMax)) break;
+    }
+    if (axisValue(chartMin) === axisValue(chartMax)) {
+      axisValue = value => value.toExponential(8);
+    }
+  }
   const range = chartMax - chartMin || 1;
   const chartW = 560, chartH = 120, pad = 10;
   // A shared scale can name a unit only when all plotted device series agree.
@@ -7025,9 +7036,7 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
     ? plottedUnits.values().next().value
     : unit;
   const axisValues = chartMin === chartMax ? [chartMin] : [chartMax, chartMin];
-  const axisValue = (v) => formatReading(field, v);
-  const roundedBoundsMatch = chartMin !== chartMax && axisValue(chartMin) === axisValue(chartMax);
-  const axisLabel = (v) => `${roundedBoundsMatch ? v : axisValue(v)}${axisUnit}`;
+  const axisLabel = (v) => `${axisValue(v)}${axisUnit}`;
   const plotLeft = allDisplayValues.length
     ? Math.max(...axisValues.map(v => axisLabel(v).length)) * 11 + 14
     : pad;
