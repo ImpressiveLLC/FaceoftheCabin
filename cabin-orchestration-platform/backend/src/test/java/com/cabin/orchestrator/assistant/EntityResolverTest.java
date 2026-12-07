@@ -219,6 +219,26 @@ class EntityResolverTest {
     }
 
     @Test
+    void aWaterValveNamedWithoutTheWordIsGuardedByItsClass() {
+        AssistantInventory inv = inventory(device("main_shutoff", "Main Shutoff", "cabin", "Mechanical room", "WATER_VALVE",
+            List.of("COMMAND")));
+
+        assertEquals(Outcome.GUARDED, resolve(target("main shutoff", null, null), ActionRequest.state("open"), inv).outcome());
+        assertEquals(Outcome.GUARDED, resolve(target("main shutoff", null, null), ActionRequest.state("on"), inv).outcome());
+        assertEquals(Outcome.GUARDED, resolve(target("main shutoff", null, null), ActionRequest.state("off"), inv).outcome());
+        assertEquals(Outcome.RESOLVED, resolve(target("main shutoff", null, null), ActionRequest.state("close"), inv).outcome());
+    }
+
+    @Test
+    void anOrdinarySwitchIsNotTreatedAsAValve() {
+        AssistantInventory inv = inventory(device("pump_switch", "Pump Switch", "cabin", "Mechanical room", "SMART_SWITCH",
+            List.of("COMMAND")));
+
+        assertEquals(Outcome.RESOLVED, resolve(target("pump switch", null, null), ActionRequest.state("on"), inv).outcome());
+        assertEquals(Outcome.RESOLVED, resolve(target("pump switch", null, null), ActionRequest.state("off"), inv).outcome());
+    }
+
+    @Test
     void aGuardRefusesEvenWhenTheDeviceIsOffline() {
         AssistantInventory inv = inventory(withState(MAIN_VALVE, "OFFLINE", true, NOW.minusSeconds(5)));
 
