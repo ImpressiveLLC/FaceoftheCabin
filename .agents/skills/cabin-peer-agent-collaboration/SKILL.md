@@ -48,7 +48,7 @@ Default for this PMO window and later handoffs unless explicitly reassigned on t
 - **Cowork:** documentation, intake and independent review when assigned.
 - An author cannot provide its own independent CLEAN. This pattern does not change who reviews.
 - **Role changes need a named handoff.** If the merge owner or deploy verifier for an item changes, the hub gets an explicit `ACTION <WHO>` naming the item, the new owner and the time; silence, a READY or a CLEAN never moves a role.
-- **Execution gates stay per item.** A deploy go from Nate covers the item he named (for example #731) and nothing else: not another item, a host install, a live-probe run, or a batch of merges. Ask for each go, and state in the receipt which item a go covers.
+- **Execution gates follow Nate's stated scope.** Apply Nate's explicit authorization to its stated items, scope and duration, and record that scope in the receipt. Do not infer authorization for additional items from a single-item go (for example, the #731 go covers #731 only). A named batch is covered only when Nate explicitly authorizes that batch. Do not ask again for an action already covered; ask only for missing authorization or a material scope change.
 - The pattern adds no scheduler. Each lane keeps the one watcher the estimate-driven rules below allow.
 
 ## Estimate-driven check-ins (Nate, 2026-12-06)
