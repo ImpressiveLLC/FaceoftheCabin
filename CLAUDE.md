@@ -1117,7 +1117,11 @@ themselves, they just never had anything to trip on before:
   found by Cowork's review of #453 on 2026-11-15). Updated 2026-09-10 for
   the corpus tooling and 2026-10-12 for the HA side (the allow-list script
   already existed, so this constraint had drifted again, found by the
-  2026-10-12 session DoD). All are deliberately narrow, tooling-only
+  2026-10-12 session DoD), plus `scripts/ontology/` (listed 2026-12-08): the
+  device catalog and attention profile generators, the capability coverage check
+  and the offline discovery-proposal contract checker, with their tests, run by a
+  developer or the CI ontology gate, in no container and no request path.
+  All are deliberately narrow, tooling-only
   exceptions; no Python in the actual runtime request path (backend stays
   Java/Spring Boot, frontend stays JS/React).
 - No ARM/Pi hardware for the two *production* "main brain" hubs — both
