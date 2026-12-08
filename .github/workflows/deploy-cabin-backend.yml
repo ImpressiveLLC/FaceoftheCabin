@@ -35,6 +35,7 @@ on:
       - "cabin-orchestration-platform/backend/**"
       - "cabin-orchestration-platform/infra/docker-compose.yml"
       - "cabin-orchestration-platform/infra/docker-compose.m920q.yml"
+      - "scripts/pin-build-source.sh"
       - ".github/workflows/deploy-cabin-backend.yml"
   workflow_dispatch: {}
 
@@ -76,7 +77,9 @@ jobs:
           fi
 
           git fetch origin main
-          git reset --hard origin/main
+          # The pin script is read from the requested commit, so the first run after a change uses the new one.
+          git show "$GITHUB_SHA:scripts/pin-build-source.sh" > "$RUNNER_TEMP/pin-build-source.sh"
+          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source"             cabin-orchestration-platform/backend \n            cabin-orchestration-platform/infra/docker-compose.yml \n            cabin-orchestration-platform/infra/docker-compose.m920q.yml
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
@@ -134,9 +137,9 @@ jobs:
             echo "Base docker-compose.yml changed -- no per-service scoping attempted there (cabin-backend isn't even defined in it; shared top-level networks/volumes could still matter)."
             exit 0
           fi
-          if echo "$CHANGED" | grep -q '^\.github/workflows/deploy-cabin-backend\.yml$'; then
+          if echo "$CHANGED" | grep -qE '^(\.github/workflows/deploy-cabin-backend\.yml|scripts/pin-build-source\.sh)$'; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
-            echo "This workflow file itself changed."
+            echo "This workflow or its pin script changed."
             exit 0
           fi
 
@@ -201,7 +204,7 @@ jobs:
       - name: Run tests (mvn test) -- deploy stops here on failure
         if: steps.guard.outputs.relevant == 'true'
         run: |
-          cd "$DEPLOY_PATH/cabin-orchestration-platform/backend"
+          cd "$BUILD_SOURCE/cabin-orchestration-platform/backend"
           # Portable Temurin 21 installed 2026-08-06 specifically for this
           # workflow -- the host's system Java (openjdk-25-jre-headless)
           # lacks --release 21 cross-compilation data and has no javac at
@@ -277,7 +280,15 @@ jobs:
           cd "$DEPLOY_PATH/cabin-orchestration-platform/infra"
           COMPOSE="docker compose -f docker-compose.yml -f docker-compose.m920q.yml"
 
-          SHA=$(git -C "$DEPLOY_PATH" rev-parse --short HEAD)
+          # Tag and source are the requested commit. Compose still runs from the deploy checkout (same project name,
+          # env files and mounts); only the build context points at the private copy.
+          SHA="${BUILD_SHA:?}"
+          OVERRIDE="$RUNNER_TEMP/pinned-build.yml"
+          printf 'services:
+  cabin-backend:
+    build:
+      context: "%s"
+'             "${BUILD_SOURCE:?}/cabin-orchestration-platform/backend" > "$OVERRIDE"
           echo "Deploying cabin-backend:$SHA"
 
           # One-time bridge for the very first run of this workflow: earlier
@@ -302,7 +313,7 @@ jobs:
           PREVIOUS_TAG="${PREVIOUS_IMAGE##*:}"
           echo "Previous image: ${PREVIOUS_IMAGE:-<none, first deploy>}"
 
-          IMAGE_TAG="$SHA" $COMPOSE build cabin-backend
+          IMAGE_TAG="$SHA" $COMPOSE -f "$OVERRIDE" build cabin-backend
           IMAGE_TAG="$SHA" $COMPOSE up -d cabin-backend
 
           # Sprint 5 WSJF #1 (r7 handover): HaTokenCabinHealthIndicator/

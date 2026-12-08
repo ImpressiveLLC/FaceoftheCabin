@@ -134,6 +134,18 @@ fail-closed preflight now (checks for a dirty tree or a checkout that
 isn't `deploy-main` and refuses to proceed instead of guessing) as
 defense-in-depth on top of that.
 
+**The backend and UI deploys build the commit they were started for (W-227).**
+`scripts/pin-build-source.sh` exports that commit into the job's own temporary
+directory; their tests and image builds read only that copy, and the image tag is
+that commit. The deploy checkout still supplies compose files, env files and the
+`docs/` mount, and these two workflows only move it forward. A run that finds the
+checkout already ahead, with different build inputs, fails as **superseded**:
+start the workflow again from `main` with **Run workflow** (Re-run keeps the old
+commit). This includes a change to either compose file, even one for another
+service. The discovery, production-stack and secret-rotation workflows still reset
+to `origin/main` and build from the checkout. There is one self-hosted runner, so
+jobs do not overlap; add a second only together with a lock around the checkout.
+
 **Host-only files stay owned by the interactive clone.** Three gitignored
 files exist only on the host — `cabin-orchestration-platform/.env`,
 `infra/.env`, `infra/production-stack/.env` — and Ansible's `secrets`

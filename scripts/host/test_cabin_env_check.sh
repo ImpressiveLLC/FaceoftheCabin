@@ -116,6 +116,7 @@ sys.stdout.buffer.write(("\n".join(l[indent:] for l in body.split("\n")) + "\n")
 EOF
 "$PY" "$W/extract.py" "$WORKFLOW" >"$W/step.sh" || { echo "FAIL: could not extract the deploy step"; exit 1; }
 mkdir -p "$W/repo/$I"
+export RUNNER_TEMP="$W" BUILD_SHA=newsha1 BUILD_SOURCE="$W/src"
 deploy() { rm -f "$W/running_tag"; DEPLOY_PATH="$W/repo" bash -e "$W/step.sh" >"$W/out" 2>&1; echo $?; }
 
 echo newsha1 >"$W/healthy_tags"; : >"$W/backend_log"

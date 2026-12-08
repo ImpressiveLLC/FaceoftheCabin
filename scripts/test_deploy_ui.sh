@@ -112,4 +112,13 @@ check "a Docker failure stops before anything is built" '[ $RC -ne 0 ] && ! log 
 check "family-hub.html contains its health marker" 'grep -q "id=\"chores-card\"" "$HERE/../family-hub/family-hub.html"'
 check "ui/index.html contains its health marker" 'grep -q "id=\"root\"" "$HERE/../cabin-orchestration-platform/ui/index.html"'
 
+
+# BUILD_SOURCE: only the build reads the pinned copy; up and rollback use the compose files as they are.
+setup; mkdir -p "$T/src/family-hub" "$T/src/cabin-orchestration-platform/ui"; BUILD_SOURCE="$T/src" run
+check "a pinned source deploys" '[ $RC -eq 0 ]'
+check "the build gets the context override" 'log | grep -qE "compose -f docker-compose.yml -f docker-compose.m920q.yml -f [^ ]+ build family-hub cabin-ui"'
+check "up does not get the override" 'log | grep -qE "compose -f docker-compose.yml -f docker-compose.m920q.yml up -d"'
+setup; BUILD_SOURCE="$T/nowhere" run
+check "a missing pinned source stops before any build" '[ $RC -ne 0 ] && ! log | grep -q " build "'
+
 [ $FAILS -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; cat "$T/out"; exit 1; }
