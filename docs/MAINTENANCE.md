@@ -152,6 +152,10 @@ changes the live `docs/` mount, is not caught: the discovery, production-stack a
 secret-rotation workflows still reset to `origin/main` and build from the checkout.
 Do not add a second runner without a lock that all five workflows take.
 
+**Did an ontology publication arrive? (W-228)** Open the latest **Verify ontology
+release** run: one outcome per consumer. Meanings, and what a red result needs, are
+in `docs/governance/proposals/2026-12-08-w228-release-identity-contract.md`.
+
 **Host-only files stay owned by the interactive clone.** Three gitignored
 files exist only on the host — `cabin-orchestration-platform/.env`,
 `infra/.env`, `infra/production-stack/.env` — and Ansible's `secrets`

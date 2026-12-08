@@ -87,6 +87,8 @@ jobs:
             docs \
             scripts/host/cabin-env-check
         env:
+          # R1b: both generated ontology files must match their sources, or the checkout is not moved.
+          PIN_VALIDATE: scripts/ontology/check-parity.sh
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
       # Found 2026-08-07: docker-compose.m920q.yml holds cabin-backend's

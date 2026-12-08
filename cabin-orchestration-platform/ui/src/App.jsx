@@ -4,6 +4,7 @@ import { cameraDisplayName, cameraEventLabel } from "./cameraEventPresentation";
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
+import "./releaseIdentity";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
 import { moveId, orderByIds, useTileDrag } from "./monitoringDrag";
