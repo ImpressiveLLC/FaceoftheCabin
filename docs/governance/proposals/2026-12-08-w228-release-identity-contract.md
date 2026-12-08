@@ -34,7 +34,7 @@ Deploy runs are searched page by page until a run older than the publication com
 | Outcome | Meaning |
 |---|---|
 | COMPLETE | a run of this publication finished its deploy step, the running image is from such a run, and the service shows these bytes (the backend's mounted file included) |
-| PENDING | a run is in progress |
+| PENDING | a run is in progress and none has finished; or the running image is from a run of these bytes that has not finished its deploy step, with the loaded and mounted bytes already right. Never recorded as verified; the verify run that follows that deploy decides |
 | INVALID-PUBLICATION | the artifact does not match a regeneration |
 | INCOMPLETE-MISSING / -FAILED / -SKIPPED-OR-CANCELLED | no run finished its deploy step |
 | MISMATCH | different bytes, an image from another commit, or the rollback image |
@@ -53,6 +53,6 @@ After either deploy completes, on a push of a publication path, hourly, and by h
 - The `docs/` mount stays mutable: a later reset plus a restart can load a different catalog. The verifier compares the file mounted in the running backend, before and after reading the log, with the publication: different bytes are `MISMATCH`, a change during the observation is `UNAVAILABLE`. This is reported, not prevented.
 - The UI proof is the hash compiled into the served bundle, not a hash of the bundle.
 - The identity line is read from the container log, in the first 10 minutes after the start, because the catalog is read once while the backend starts. A rotated log, or a start slower than that, reports UNAVAILABLE until the next restart.
-- Host reads are capped: 4 MiB for a command's output, 64 KiB for the UI index, 8 MiB for its entry script. Over a cap is UNAVAILABLE, and nothing read is published.
+- Host reads are capped: 4 MiB for a command's output, 8 MiB for any UI response in transit (the index is also rejected over 64 KiB after it is read). Over a cap is UNAVAILABLE, and nothing read is published.
 - Nothing rolls back automatically. Recovery is a revert of the publication commit through the same pipeline.
 - The existing system state capture (W-215) describes completeness of that capture, not of a release.
