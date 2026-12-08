@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cabin.unicornpingpong.com/schema/discovery-proposal.schema.json",
+  "title": "DiscoveryProposal",
+  "description": "W-222, use cases B and C (offline contract). What a reviewer would be approving, bound to the exact device, lookup run, match, ontology generation and device configuration it was made against. No runtime code reads this schema yet.",
+  "type": "object",
+  "required": ["envelopeVersion", "deviceId", "runId", "matchIndex", "mode", "hashes", "configurationPrecondition", "selectedFields", "claims"],
+  "additionalProperties": false,
+  "properties": {
+    "envelopeVersion": {"const": "v1"},
+    "deviceId": {"type": "string", "minLength": 1},
+    "runId": {"type": "string", "minLength": 1},
+    "matchIndex": {"type": "integer", "minimum": 0},
+    "mode": {"type": "string", "enum": ["new", "replace"]},
+    "hashes": {
+      "type": "object",
+      "required": ["catalogHash", "ontologyProvenanceHash", "attentionProfileSourceSha256"],
+      "additionalProperties": false,
+      "properties": {
+        "catalogHash": {"$ref": "#/definitions/sha256", "description": "The device catalog's catalog_hash (DeviceCatalogService.catalogHash()): the canonical generated catalog before the field is added."},
+        "ontologyProvenanceHash": {"$ref": "#/definitions/sha256", "description": "The catalog's generated_from.ontology_sha256 (DeviceCatalogService.ontologyProvenanceHash()): docs/ontology.yaml, LF line ends."},
+        "attentionProfileSourceSha256": {"$ref": "#/definitions/sha256", "description": "docs/ontology/attention-profiles.yaml, LF line ends. The UI resolver reports the same value as sourceBundleSha256. It identifies the source, not the generated JSON."}
+      }
+    },
+    "configurationPrecondition": {
+      "type": "object",
+      "required": ["version", "sha256"],
+      "additionalProperties": false,
+      "properties": {"version": {"const": "v1"}, "sha256": {"$ref": "#/definitions/sha256"}},
+      "description": "Digest of the configuration the proposal was made against. Not a registry revision and not a historical snapshot. SHA-256 of UTF-8 JSON with sorted keys and no spaces: version, lifecycle, name, type, capabilities (sorted), location, enabled, overriddenFields (sorted). overriddenFields has no stored backend source today."
+    },
+    "selectedFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "type": {"type": "string"},
+        "capabilities": {"type": "array", "items": {"type": "string"}},
+        "location": {"type": "string"},
+        "enabled": {"type": "boolean"}
+      },
+      "description": "Device configuration fields only. Mode new takes name and enabled; mode replace takes name, type, capabilities and location."
+    },
+    "claims": {"type": "array", "items": {"type": "object"}, "description": "Each is checked on its own against interpretation-claim.schema.json."}
+  },
+  "definitions": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}
