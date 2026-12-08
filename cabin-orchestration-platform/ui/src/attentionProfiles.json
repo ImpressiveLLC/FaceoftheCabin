@@ -288,5 +288,13 @@
       "bindings": []
     }
   },
+  "measurements": {
+    "humidity_percent": {
+      "measurementType": "humidity",
+      "semanticField": "humidity",
+      "unit": "%"
+    }
+  },
+  "measurementsSha256": "2814db31f0bbadcd261809de1cf841753a6b48052386e07154c322332064763f",
   "sourceSha256": "e6d774a41ea6ef669ca8bc32d3b0ad88348422d679475465096da0ca4ebfaef5"
 }

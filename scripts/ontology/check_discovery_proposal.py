@@ -24,6 +24,18 @@ SUGGESTION = {"name": "suggestedName", "type": "suggestedType", "capabilities": 
 INSTANTANEOUS_INDEXES = {"voc_index", "nox_index"}
 
 
+# Which element is approved for claim review is a reviewed change here. What that element is reported as comes
+# from the ontology, through the generated measurements index (W-229).
+APPROVED_ELEMENT = "humidity_percent"
+
+
+def approved_pair(bundle):
+    """The supported pair from the generated bundle, or None when the index does not state it."""
+    row = (bundle.get("measurements") or {}).get(APPROVED_ELEMENT)
+    return None if row is None else {
+        "measurementType": row["measurementType"], "element": APPROVED_ELEMENT, "unit": row["unit"]}
+
+
 def _load(name):
     return json.loads((SCHEMAS / name).read_text(encoding="utf-8"))
 
@@ -109,7 +121,7 @@ def check_claim(claim, device, match, pair):
     if device.get("setting") is None or (models and device.get("model") is None):
         return "unproven", "applicability-unknown"
 
-    if (claim["measurementType"], claim["element"]) != (pair["measurementType"], pair["element"]):
+    if pair is None or (claim["measurementType"], claim["element"]) != (pair["measurementType"], pair["element"]):
         return "unproven", "unsupported-pair"
     if unit != pair["unit"]:
         return "rejected", "wrong-unit"

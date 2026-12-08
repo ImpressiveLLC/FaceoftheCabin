@@ -1645,6 +1645,10 @@ elements:
     migration_status: complete
     data_class: raw
     data_type: xsd:decimal
+    reported_as:
+      measurement_type: humidity
+      semantic_field: humidity
+      unit: "%"
     constraint:
       range:
         min: 0

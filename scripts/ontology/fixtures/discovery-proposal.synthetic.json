@@ -1,6 +1,5 @@
 {
   "note": "Synthetic. No real device, lookup result or published limit. Limits are placeholders and are not thresholds.",
-  "approvedPair": {"measurementType": "humidity", "element": "humidity_percent", "unit": "%"},
   "device": {
     "deviceId": "z2m-temp_kitchen", "model": "SYNTH-RH-1", "setting": "indoor",
     "lifecycle": "ASSIGNED", "name": "Kitchen Temp & Humidity", "type": "TEMPERATURE_SENSOR",

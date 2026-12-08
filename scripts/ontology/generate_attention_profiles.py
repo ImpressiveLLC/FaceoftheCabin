@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs" / "ontology" / "attention-profiles.yaml"
 ONTOLOGY = ROOT / "docs" / "ontology.yaml"
 OUTPUT = ROOT / "cabin-orchestration-platform" / "ui" / "src" / "attentionProfiles.json"
+REPORTING_SCHEMA = ROOT / "docs" / "ontology" / "schema" / "device-reporting-relationship.schema.json"
 
 STATES = {"normal", "watch", "alert"}
 NUMBER = r"-?\d+(?:\.\d+)?(?:/\d+)?"
@@ -86,6 +87,38 @@ def check_tiling(profile_id, domain, bands):
             raise ProfileError(f"{profile_id}: gap or overlap between {left['label']!r} and {right['label']!r}")
 
 
+def build_measurements(elements, profiles):
+    """The ontology rows that say how a quantity is reported (W-229). Only rows that say so appear."""
+    known = json.loads(REPORTING_SCHEMA.read_text(encoding="utf-8"))["properties"]["measurement_type"]["enum"]
+    index, claimed = {}, set()
+    for element_id, element in sorted(elements.items()):
+        if "reported_as" not in element:
+            continue
+        stated = element["reported_as"]
+        keys = ("measurement_type", "semantic_field", "unit")
+        if not isinstance(stated, dict) or set(stated) != set(keys) or not all(
+                isinstance(stated[k], str) and stated[k] for k in keys):
+            raise ProfileError(f"{element_id}: reported_as needs exactly {', '.join(keys)}")
+        if stated["measurement_type"] not in known:
+            raise ProfileError(f"{element_id}: unknown measurement type {stated['measurement_type']!r}")
+        for key in ("measurement_type", "semantic_field"):
+            if (key, stated[key]) in claimed:
+                raise ProfileError(f"{element_id}: {key} {stated[key]!r} is already claimed by another element")
+            claimed.add((key, stated[key]))
+        for pid, profile in profiles.items():
+            if profile["element"] == element_id and profile["unit"] != stated["unit"]:
+                raise ProfileError(f"{element_id}: unit {stated['unit']!r} disagrees with profile {pid}")
+        index[element_id] = {"measurementType": stated["measurement_type"],
+                             "semanticField": stated["semantic_field"], "unit": stated["unit"]}
+    return index
+
+
+def index_sha256(index):
+    """Hash of the index alone, so an unrelated ontology edit does not change it."""
+    canonical = json.dumps(index, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def build(source, ontology):
     elements = {e["id"]: e for e in ontology["elements"]}
     profiles = {}
@@ -143,10 +176,13 @@ def build(source, ontology):
             "domain": domain, "selected": raw["selected"], "sources": raw["sources"], "note": raw["note"],
             "bands": bands, "bindings": bindings,
         }
+    measurements = build_measurements(elements, profiles)
     return {
         "generatedBy": "scripts/ontology/generate_attention_profiles.py",
         "source": "docs/ontology/attention-profiles.yaml",
         "profiles": profiles,
+        "measurements": measurements,
+        "measurementsSha256": index_sha256(measurements),
     }
 
 
