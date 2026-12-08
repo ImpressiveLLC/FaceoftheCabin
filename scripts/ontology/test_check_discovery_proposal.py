@@ -17,10 +17,14 @@ FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "discovery-proposal.s
 HASHES = {"catalogHash": "a" * 64, "ontologyProvenanceHash": "b" * 64, "attentionProfileSourceSha256": "c" * 64}
 
 
+BUNDLE = json.loads((ROOT / "cabin-orchestration-platform/ui/src/attentionProfiles.json").read_text("utf-8"))
+PAIR = check.approved_pair(BUNDLE)
+
+
 class Case:
     def __init__(self):
         self.data = copy.deepcopy(FIXTURE)
-        self.device, self.run, self.pair = self.data["device"], self.data["run"], self.data["approvedPair"]
+        self.device, self.run, self.pair = self.data["device"], self.data["run"], dict(PAIR)
         self.hashes = dict(HASHES)
         self.envelope = {
             "envelopeVersion": "v1", "deviceId": self.device["deviceId"], "runId": self.run["runId"],
@@ -50,8 +54,20 @@ def claims_of(*claims):
 
 
 class ApprovedPair(unittest.TestCase):
+    def test_the_pair_comes_from_the_index_and_only_for_the_approved_element(self):
+        self.assertEqual(PAIR, {"measurementType": "humidity", "element": "humidity_percent", "unit": "%"})
+        other = {"measurements": {"temperature_celsius": {"measurementType": "temperature", "unit": "C"}}}
+        self.assertIsNone(check.approved_pair(other))
+        self.assertIsNone(check.approved_pair({}))
+
+    def test_without_an_indexed_pair_nothing_is_reviewable(self):
+        case = Case()
+        case.pair = None
+        self.assertEqual([(r["status"], r["reason"]) for r in case.result()["claims"]],
+                         [("unproven", "unsupported-pair")])
+
     def test_the_one_declared_pair_is_the_existing_mapping_and_profile(self):
-        pair = FIXTURE["approvedPair"]
+        pair = PAIR
         profile = yaml.safe_load((ROOT / "docs/ontology/attention-profiles.yaml").read_text("utf-8"))
         profile = next(p for p in profile["profiles"] if p["id"] == "indoor-rh")
         self.assertEqual((pair["element"], pair["unit"]), (profile["element"], profile["unit"]))
@@ -63,7 +79,7 @@ class ApprovedPair(unittest.TestCase):
     def test_measurement_types_come_from_the_reporting_relationship_schema(self):
         vocabulary = json.loads((check.SCHEMAS / "device-reporting-relationship.schema.json").read_text("utf-8"))
         names = set(vocabulary["properties"]["measurement_type"]["enum"])
-        self.assertLessEqual({FIXTURE["approvedPair"]["measurementType"]} | check.INSTANTANEOUS_INDEXES, names)
+        self.assertLessEqual({PAIR["measurementType"]} | check.INSTANTANEOUS_INDEXES, names)
         case = Case()
         self.assertEqual(claims_of(case.claim("guidance", measurementType="dew_point")), [("rejected", "malformed")])
 

@@ -45,6 +45,38 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.element("humidity_percent")["normal_range"]["mold_risk"] = ">= 65"
         self.assert_refused("does not match the ontology range")
 
+    def test_the_index_holds_the_one_reported_element(self):
+        data = ga.build(self.source, self.ontology)
+        self.assertEqual(data["measurements"], {
+            "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"}})
+        self.assertEqual(data["measurementsSha256"], ga.index_sha256(data["measurements"]))
+
+    def test_the_index_hash_ignores_prose_and_follows_the_relationship(self):
+        before = ga.build(self.source, self.ontology)["measurementsSha256"]
+        self.element("humidity_percent")["notes"] = "reworded"
+        self.assertEqual(ga.build(self.source, self.ontology)["measurementsSha256"], before)
+        self.element("humidity_percent")["reported_as"]["semantic_field"] = "relativeHumidity"
+        self.assertNotEqual(ga.build(self.source, self.ontology)["measurementsSha256"], before)
+
+    def test_an_unknown_measurement_type_is_refused(self):
+        self.element("humidity_percent")["reported_as"]["measurement_type"] = "dew_point"
+        self.assert_refused("unknown measurement type")
+
+    def test_an_incomplete_relationship_is_refused(self):
+        del self.element("humidity_percent")["reported_as"]["unit"]
+        self.assert_refused("needs exactly")
+
+    def test_a_unit_that_disagrees_with_a_profile_is_refused(self):
+        self.element("humidity_percent")["reported_as"]["unit"] = "g/m3"
+        self.assert_refused("disagrees with profile indoor-rh")
+
+    def test_two_elements_cannot_claim_the_same_report(self):
+        row = self.element("humidity_percent")["reported_as"]
+        self.element("contact_state")["reported_as"] = dict(row)
+        self.assert_refused("already claimed")
+        self.element("contact_state")["reported_as"] = {**row, "measurement_type": "contact"}
+        self.assert_refused("semantic_field 'humidity' is already claimed")
+
     def test_a_gap_is_refused(self):
         self.profile("co2-ventilation")["bands"][1]["range"] = "(1000, 1500]"
         self.assert_refused("gap or overlap")
