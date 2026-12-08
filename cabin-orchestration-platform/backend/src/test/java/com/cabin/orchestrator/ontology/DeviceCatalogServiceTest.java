@@ -36,6 +36,33 @@ class DeviceCatalogServiceTest {
 
     private static final ClassLoader NO_RESOURCES = new ClassLoader(null) {};
 
+    private static String sha256(byte[] bytes) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    }
+
+    @Test
+    void loadedIdentityIsTheHashOfTheParsedBytesNotAFieldInThem(@TempDir Path dir) throws Exception {
+        Path mount = dir.resolve("catalog.json");
+        Files.writeString(mount, "{\"catalog_hash\":\"claimed\",\"entries\":[]}");
+        String expected = sha256(Files.readAllBytes(mount));
+        var loaded = new DeviceCatalogService(mount.toString(), NO_RESOURCES);
+        Files.writeString(mount, "{\"catalog_hash\":\"claimed\",\"entries\":[] }");
+        assertEquals(expected, loaded.loadedBytesSha256().orElseThrow());
+        assertNotEquals(expected, new DeviceCatalogService(mount.toString(), NO_RESOURCES).loadedBytesSha256().orElseThrow());
+    }
+
+    @Test
+    void loadedIdentityFollowsTheFallbackAndIsAbsentWithoutACatalog(@TempDir Path dir) throws Exception {
+        Path mount = dir.resolve("catalog.json");
+        Files.writeString(mount, "not json");
+        var fallback = new DeviceCatalogService(mount.toString(), DeviceCatalogServiceTest.class.getClassLoader());
+        try (InputStream in = DeviceCatalogServiceTest.class.getClassLoader()
+                .getResourceAsStream(DeviceCatalogService.CLASSPATH_COPY)) {
+            assertEquals(sha256(in.readAllBytes()), fallback.loadedBytesSha256().orElseThrow());
+        }
+        assertTrue(new DeviceCatalogService(mount.toString(), NO_RESOURCES).loadedBytesSha256().isEmpty());
+    }
+
     private static String imageCopyHash() throws Exception {
         try (InputStream in = DeviceCatalogServiceTest.class.getClassLoader()
                 .getResourceAsStream(DeviceCatalogService.CLASSPATH_COPY)) {

@@ -66,6 +66,13 @@ jobs:
           # fallback if that's ever unset.
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
+      - name: Publication parity -- the committed attention profiles equal a regeneration
+        # R1b: profiles that do not match their source never reach the build, so the running UI is untouched.
+        run: |
+          cd "$BUILD_SOURCE"
+          docker build -q -f scripts/ontology/Dockerfile.parity -t ontology-parity:check .
+          docker run --rm --network none ontology-parity:check scripts/ontology/generate_attention_profiles.py --check
+
       - name: Validate Family Hub desktop and mobile journeys
         run: |
           cd "$BUILD_SOURCE/family-hub"

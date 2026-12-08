@@ -16,6 +16,9 @@ on:
       - 'cabin-orchestration-platform/backend/src/main/resources/ontology/**'
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/ontology/**'
       - '.github/workflows/ontology-catalog-gate.yml'
+      - '.github/workflows/verify-release.yml'
+      - '.github/workflows/deploy-cabin-backend.yml'
+      - '.github/workflows/deploy-family-hub.yml'
   push:
     branches: [main]
     paths:
