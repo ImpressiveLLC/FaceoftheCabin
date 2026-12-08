@@ -94,25 +94,44 @@ check "a failed fetch stops before anything moves" "! pin $C1 && [ \$(head_of) =
 fresh; C1=$(commit svc/app.txt v1); mkdir -p "$W/deploy/svc/node_modules"; echo x >"$W/deploy/svc/node_modules/m"
 check "an ignored file under an input is named and left out" "pin $C1 && grep -q '::warning::ignored file not in the build source: svc/node_modules/' $W/out && [ ! -e $OUT/svc/node_modules ]"
 
-echo "workflows: the Pull latest step as written"
-cat >"$W/extract.py" <<'EOF'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read().replace("\r\n", "\n")
-m = re.search(r"- name: Pull latest\n\s*run: \|\n(.*?)\n        env:", text, re.S)
-assert m, "could not find the Pull latest step"
-body = m.group(1)
-indent = min(len(l) - len(l.lstrip()) for l in body.split("\n") if l.strip())
-sys.stdout.buffer.write(("\n".join(l[indent:] for l in body.split("\n")) + "\n").encode("utf-8"))
-# Nothing after this step may move the checkout or build from it.
-rest = text[m.end():]
+echo "workflows: parsed as YAML, steps run as written"
+"$PY" -c 'import yaml' 2>/dev/null || { echo "FAIL: needs PyYAML"; exit 1; }
+cat >"$W/wf.py" <<'EOF'
+# wf.py <workflow> <out dir>: parse the whole document; write each run step to <out>/<index>.sh and list its name.
+import re, sys, yaml
+doc = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+steps = doc["jobs"]["deploy"]["steps"]
+for i, step in enumerate(steps):
+    if "run" in step:
+        open(f"{sys.argv[2]}/{i}.sh", "wb").write(re.sub(r"\$\{\{.*?\}\}", "x", step["run"]).encode("utf-8"))
+        print(i, step["name"], sep="\t")
+# Nothing after the pin may move the checkout or build from it.
+names = [s.get("name") for s in steps]
+rest = "\n".join(s.get("run", "") for s in steps[names.index("Pull latest") + 1:])
 assert "git reset" not in rest and "git fetch" not in rest
 assert not re.search(r'cd "\$DEPLOY_PATH/(family-hub|cabin-orchestration-platform/backend)"', rest)
 assert not re.search(r"rev-parse --short HEAD", rest)
 assert "$BUILD_SOURCE" in rest
 EOF
+I=cabin-orchestration-platform/infra
+BACKEND_INPUTS="cabin-orchestration-platform/backend $I/docker-compose.yml $I/docker-compose.m920q.yml $I/init-db docs scripts/host/cabin-env-check"
+UI_INPUTS="family-hub cabin-orchestration-platform/ui cabin-orchestration-platform/contracts $I/docker-compose.yml $I/docker-compose.m920q.yml scripts/deploy-ui.sh"
+stepfile() { local i; i=$(grep -P "\t$1\$" "$W/steps/list" | cut -f1) && [ -n "$i" ] && echo "$W/steps/$i.sh"; }
 for wf in deploy-cabin-backend deploy-family-hub; do
-  "$PY" "$W/extract.py" "$HERE/../.github/workflows/$wf.yml" >"$W/step.sh" 2>"$W/out"
-  check "$wf builds only from the pinned source" "[ -s $W/step.sh ]"
+  rm -rf "$W/steps"; mkdir -p "$W/steps"
+  "$PY" "$W/wf.py" "$HERE/../.github/workflows/$wf.yml" "$W/steps" >"$W/steps/list" 2>"$W/out"; RC=$?
+  sed -i 's/\r$//' "$W/steps/list"
+  check "$wf: the whole document parses and builds only from the pinned source" "[ $RC -eq 0 ]"
+  check "$wf: every run step is valid shell" "[ -s $W/steps/list ] && for f in $W/steps/*.sh; do bash -n \$f || exit 1; done"
+  cp "$(stepfile 'Pull latest')" "$W/step.sh" 2>/dev/null || : >"$W/step.sh"
+
+  # Exact arguments: a stand-in pin script at the requested commit records what the step passes.
+  case $wf in deploy-cabin-backend) want=$BACKEND_INPUTS ;; *) want=$UI_INPUTS ;; esac
+  fresh; C1=$(commit scripts/pin-build-source.sh 'printf "%s\n" "$@" >"$ARGS"')
+  ARGS="$W/args" DEPLOY_PATH="$W/deploy" GITHUB_SHA="$C1" RUNNER_TEMP="$W/temp" bash -e "$W/step.sh" >"$W/out" 2>&1
+  printf '%s\n' "$W/deploy" "$C1" "$W/temp/pinned-source" $want >"$W/want"
+  check "$wf: passes exactly the intended arguments" "diff $W/want $W/args"
+  rm -f "$W/args"
   step() { : >"$W/env"; DEPLOY_PATH="$W/deploy" GITHUB_SHA="$1" RUNNER_TEMP="$W/temp" GITHUB_ENV="$W/env" bash -e "$W/step.sh" >"$W/out" 2>&1; }
   fresh; C1=$(commit cabin-orchestration-platform/backend/a v1); C2=$(commit cabin-orchestration-platform/backend/a v2)
   check "$wf: pins the commit it was started for" "step $C1 && [ \$(head_of) = $C1 ] && [ \$(cat $W/temp/pinned-source/cabin-orchestration-platform/backend/a) = v1 ]"
@@ -123,6 +142,19 @@ for wf in deploy-cabin-backend deploy-family-hub; do
   fresh; C1=$(commit svc/app.txt v1); git -C "$W/deploy" checkout -q -b other
   check "$wf: a wrong branch is still refused" "! step $C1 && [ \$(head_of) = $C0 ]"
 done
+
+# The backend build step writes the compose override itself: run it and parse what it wrote.
+rm -rf "$W/steps" "$W/stub"; mkdir -p "$W/steps" "$W/stub"
+"$PY" "$W/wf.py" "$HERE/../.github/workflows/deploy-cabin-backend.yml" "$W/steps" >"$W/steps/list" 2>"$W/out"
+sed -i 's/\r$//' "$W/steps/list" 2>/dev/null
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/docker.log"\ncase "$*" in *inspect*) echo cabin-backend:old ;; esac\n' "$W" >"$W/stub/docker"
+printf '#!/usr/bin/env bash\necho '\''{"status":"UP"}'\''\n' >"$W/stub/curl"
+chmod +x "$W/stub/docker" "$W/stub/curl"
+rm -rf "$W/temp"; mkdir -p "$W/temp" "$W/co/$I"; : >"$W/temp/pin-check.sh"; : >"$W/docker.log"
+build=$(stepfile 'Build, deploy, health-check, roll back on failure')
+PATH="$W/stub:$PATH" DEPLOY_PATH="$W/co" RUNNER_TEMP="$W/temp" BUILD_SHA=abc1234 BUILD_SOURCE=/src bash -e "${build:-/nonexistent}" >"$W/out" 2>&1
+check "backend: the override parses and moves only the build context" "\"$PY\" -c 'import sys,yaml; assert yaml.safe_load(open(sys.argv[1])) == {\"services\":{\"cabin-backend\":{\"build\":{\"context\":\"/src/cabin-orchestration-platform/backend\"}}}}' $W/temp/pinned-build.yml"
+check "backend: build uses the override, up does not" "grep -qE 'compose .*-f [^ ]*pinned-build.yml build cabin-backend' $W/docker.log && grep -E ' up ' $W/docker.log | grep -qv pinned-build"
 
 echo
 echo "passed $PASS, failed $FAIL"

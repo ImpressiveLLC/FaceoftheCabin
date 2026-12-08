@@ -79,7 +79,10 @@ jobs:
           git fetch origin main
           # The pin script is read from the requested commit, so the first run after a change uses the new one.
           git show "$GITHUB_SHA:scripts/pin-build-source.sh" > "$RUNNER_TEMP/pin-build-source.sh"
-          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source"             cabin-orchestration-platform/backend \n            cabin-orchestration-platform/infra/docker-compose.yml \n            cabin-orchestration-platform/infra/docker-compose.m920q.yml \
+          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source" \
+            cabin-orchestration-platform/backend \
+            cabin-orchestration-platform/infra/docker-compose.yml \
+            cabin-orchestration-platform/infra/docker-compose.m920q.yml \
             cabin-orchestration-platform/infra/init-db \
             docs \
             scripts/host/cabin-env-check
@@ -287,11 +290,8 @@ jobs:
           # env files and mounts); only the build context points at the private copy.
           SHA="${BUILD_SHA:?}"
           OVERRIDE="$RUNNER_TEMP/pinned-build.yml"
-          printf 'services:
-  cabin-backend:
-    build:
-      context: "%s"
-'             "${BUILD_SOURCE:?}/cabin-orchestration-platform/backend" > "$OVERRIDE"
+          printf 'services:\n  cabin-backend:\n    build:\n      context: "%s"\n' \
+            "${BUILD_SOURCE:?}/cabin-orchestration-platform/backend" > "$OVERRIDE"
           echo "Deploying cabin-backend:$SHA"
 
           # One-time bridge for the very first run of this workflow: earlier

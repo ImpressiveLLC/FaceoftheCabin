@@ -108,14 +108,8 @@ if [ -n "${BUILD_SOURCE:-}" ]; then
   done
   override=$(mktemp)
   trap 'rm -f -- "$override"' EXIT
-  printf 'services:
-  family-hub:
-    build:
-      context: "%s"
-  cabin-ui:
-    build:
-      context: "%s"
-'     "$BUILD_SOURCE/family-hub" "$BUILD_SOURCE/cabin-orchestration-platform/ui" > "$override"
+  printf 'services:\n  family-hub:\n    build:\n      context: "%s"\n  cabin-ui:\n    build:\n      context: "%s"\n' \
+    "$BUILD_SOURCE/family-hub" "$BUILD_SOURCE/cabin-orchestration-platform/ui" > "$override"
   BUILD_OVERRIDE=(-f "$override")
 fi
 

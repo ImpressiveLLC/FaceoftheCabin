@@ -18,6 +18,10 @@ jobs:
     runs-on: ubuntu-latest   # GitHub-hosted: no production access, no secrets
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
       - name: Pin build source tests
         run: bash scripts/test_pin_build_source.sh
       - name: UI deploy script tests

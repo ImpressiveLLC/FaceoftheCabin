@@ -50,7 +50,13 @@ jobs:
           git fetch origin main
           # The pin script is read from the requested commit, so the first run after a change uses the new one.
           git show "$GITHUB_SHA:scripts/pin-build-source.sh" > "$RUNNER_TEMP/pin-build-source.sh"
-          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source"             family-hub \n            cabin-orchestration-platform/ui \n            cabin-orchestration-platform/contracts \n            cabin-orchestration-platform/infra/docker-compose.yml \n            cabin-orchestration-platform/infra/docker-compose.m920q.yml \n            scripts/deploy-ui.sh
+          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source" \
+            family-hub \
+            cabin-orchestration-platform/ui \
+            cabin-orchestration-platform/contracts \
+            cabin-orchestration-platform/infra/docker-compose.yml \
+            cabin-orchestration-platform/infra/docker-compose.m920q.yml \
+            scripts/deploy-ui.sh
         env:
           # /opt needs root just to create a directory in — confirmed
           # against the real M920q while setting this up. The repo lives
