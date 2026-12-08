@@ -3,6 +3,9 @@
 # that were running if the new ones fail (W-14). Used by .github/workflows/deploy-family-hub.yml.
 #
 # Usage: deploy-ui.sh <compose directory> <image tag, normally the git short SHA>
+# BUILD_SOURCE, if set, is a copy of the repository to build from (scripts/pin-build-source.sh). Compose still runs
+# in the compose directory; only the two build contexts change.
+# PIN_CHECK, if set, is a script run after the build and before `up`; if it fails, nothing is replaced.
 # A failed build stops before anything is replaced. A failed `up` or health check redeploys the previous images
 # through docker compose, and the script still exits non-zero.
 set -euo pipefail
@@ -98,7 +101,20 @@ for s in "${SERVICES[@]}"; do
   fi
 done
 
-UI_IMAGE_TAG="$TAG" compose build "${SERVICES[@]}"
+BUILD_OVERRIDE=()
+if [ -n "${BUILD_SOURCE:-}" ]; then
+  for d in family-hub cabin-orchestration-platform/ui; do
+    [ -d "$BUILD_SOURCE/$d" ] || { echo "::error::build source is missing $BUILD_SOURCE/$d"; exit 1; }
+  done
+  override=$(mktemp)
+  trap 'rm -f -- "$override"' EXIT
+  printf 'services:\n  family-hub:\n    build:\n      context: "%s"\n  cabin-ui:\n    build:\n      context: "%s"\n' \
+    "$BUILD_SOURCE/family-hub" "$BUILD_SOURCE/cabin-orchestration-platform/ui" > "$override"
+  BUILD_OVERRIDE=(-f "$override")
+fi
+
+UI_IMAGE_TAG="$TAG" compose ${BUILD_OVERRIDE[@]+"${BUILD_OVERRIDE[@]}"} build "${SERVICES[@]}"
+[ -z "${PIN_CHECK:-}" ] || bash "$PIN_CHECK"
 
 if UI_IMAGE_TAG="$TAG" compose up -d --no-deps --no-build "${SERVICES[@]}" && wait_healthy "${SERVICES[@]}"; then
   for s in "${SERVICES[@]}"; do docker tag "$s:$TAG" "$s:latest"; done

@@ -15,6 +15,7 @@ on:
       - "family-hub/**"
       - "cabin-orchestration-platform/**"
       - "scripts/deploy-ui.sh"
+      - "scripts/pin-build-source.sh"
       - ".github/workflows/deploy-family-hub.yml"
   workflow_dispatch: {} # manual "run now" button in the Actions tab
 
@@ -47,7 +48,15 @@ jobs:
           fi
 
           git fetch origin main
-          git reset --hard origin/main
+          # The pin script is read from the requested commit, so the first run after a change uses the new one.
+          git show "$GITHUB_SHA:scripts/pin-build-source.sh" > "$RUNNER_TEMP/pin-build-source.sh"
+          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source" \
+            family-hub \
+            cabin-orchestration-platform/ui \
+            cabin-orchestration-platform/contracts \
+            cabin-orchestration-platform/infra/docker-compose.yml \
+            cabin-orchestration-platform/infra/docker-compose.m920q.yml \
+            scripts/deploy-ui.sh
         env:
           # /opt needs root just to create a directory in — confirmed
           # against the real M920q while setting this up. The repo lives
@@ -59,8 +68,8 @@ jobs:
 
       - name: Validate Family Hub desktop and mobile journeys
         run: |
-          cd "$DEPLOY_PATH/family-hub"
-          QA_TAG="family-hub-qa:$(git -C "$DEPLOY_PATH" rev-parse --short HEAD)"
+          cd "$BUILD_SOURCE/family-hub"
+          QA_TAG="family-hub-qa:$BUILD_SHA"
           docker build -f test/Dockerfile -t "$QA_TAG" .
 
           # Found 2026-08-08: this already gated the deploy (a non-zero
@@ -115,8 +124,8 @@ jobs:
       # not full-page journeys the way Family Hub's suite is.
       - name: Validate cabin-ui (unit tests)
         run: |
-          cd "$DEPLOY_PATH"
-          QA_TAG="cabin-ui-qa:$(git rev-parse --short HEAD)"
+          cd "$BUILD_SOURCE"
+          QA_TAG="cabin-ui-qa:$BUILD_SHA"
           # Build context is the repo root, not ui/ -- see
           # cabin-orchestration-platform/ui/test/Dockerfile's comment: the
           # theme-catalog drift check needs family-hub.html reachable too.
@@ -174,8 +183,7 @@ jobs:
       # cabin-backend/postgres/kafka/grafana are deliberately NOT included; they have their own rollout.
       - name: Rebuild, restart and health-check family-hub + cabin-ui
         run: |
-          cd "$DEPLOY_PATH"
-          bash scripts/deploy-ui.sh "$DEPLOY_PATH/cabin-orchestration-platform/infra" "$(git rev-parse --short HEAD)"
+          PIN_CHECK="$RUNNER_TEMP/pin-check.sh" bash "$BUILD_SOURCE/scripts/deploy-ui.sh" "$DEPLOY_PATH/cabin-orchestration-platform/infra" "$BUILD_SHA"
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 

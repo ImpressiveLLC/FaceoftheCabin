@@ -36,7 +36,8 @@ case "$1" in
     esac ;;
   compose)
     case "$*" in
-      *" build "*) [ -f "$STUB/build-fails" ] && exit 1; exit 0 ;;
+      *" build "*) prev=; for a in "$@"; do [ "$prev" = -f ] && case $a in docker-compose*) ;; *) cp "$a" "$STUB/override" ;; esac; prev=$a; done
+        [ -f "$STUB/build-fails" ] && exit 1; exit 0 ;;
       *" up "*)
         [ "${UI_IMAGE_TAG:-}" != previous ] && [ -f "$STUB/up-fails" ] && exit 1
         echo "${UI_IMAGE_TAG:-}" > "$STUB/running-tag"; exit 0 ;;
@@ -111,5 +112,18 @@ check "a Docker failure stops before anything is built" '[ $RC -ne 0 ] && ! log 
 # The markers must still be in the pages the images are built from.
 check "family-hub.html contains its health marker" 'grep -q "id=\"chores-card\"" "$HERE/../family-hub/family-hub.html"'
 check "ui/index.html contains its health marker" 'grep -q "id=\"root\"" "$HERE/../cabin-orchestration-platform/ui/index.html"'
+
+
+# BUILD_SOURCE: only the build reads the pinned copy; up and rollback use the compose files as they are.
+setup; mkdir -p "$T/src/family-hub" "$T/src/cabin-orchestration-platform/ui"; BUILD_SOURCE="$T/src" run
+check "a pinned source deploys" '[ $RC -eq 0 ]'
+check "the build gets the context override" 'log | grep -qE "compose -f docker-compose.yml -f docker-compose.m920q.yml -f [^ ]+ build family-hub cabin-ui"'
+check "up does not get the override" 'log | grep -qE "compose -f docker-compose.yml -f docker-compose.m920q.yml up -d"'
+printf 'services:\n  family-hub:\n    build:\n      context: "%s"\n  cabin-ui:\n    build:\n      context: "%s"\n' "$T/src/family-hub" "$T/src/cabin-orchestration-platform/ui" > "$T/want"
+check "the override holds exactly the two contexts" 'diff "$T/want" "$T/state/override"'
+setup; BUILD_SOURCE="$T/nowhere" run
+check "a missing pinned source stops before any build" '[ $RC -ne 0 ] && ! log | grep -q " build "'
+setup; echo 'exit 1' >"$T/pin-check.sh"; PIN_CHECK="$T/pin-check.sh" run
+check "a failed pin check stops after the build, before anything is replaced" '[ $RC -ne 0 ] && log | grep -q " build " && ! log | grep -q " up "'
 
 [ $FAILS -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; cat "$T/out"; exit 1; }

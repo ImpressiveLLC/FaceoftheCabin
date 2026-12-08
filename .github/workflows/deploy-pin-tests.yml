@@ -1,0 +1,28 @@
+name: Deploy pin and UI deploy script tests
+
+# Offline: real git on throwaway repositories, stand-in docker and curl. Deploys nothing.
+on:
+  pull_request:
+    paths:
+      - 'scripts/pin-build-source.sh'
+      - 'scripts/test_pin_build_source.sh'
+      - 'scripts/deploy-ui.sh'
+      - 'scripts/test_deploy_ui.sh'
+      - '.github/workflows/deploy-cabin-backend.yml'
+      - '.github/workflows/deploy-family-hub.yml'
+      - '.github/workflows/deploy-pin-tests.yml'
+permissions:
+  contents: read
+jobs:
+  scripts:
+    runs-on: ubuntu-latest   # GitHub-hosted: no production access, no secrets
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - name: Pin build source tests
+        run: bash scripts/test_pin_build_source.sh
+      - name: UI deploy script tests
+        run: bash scripts/test_deploy_ui.sh
