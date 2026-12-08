@@ -83,6 +83,12 @@ def run_state(runs, qualifies):
     return "missing", []
 
 
+def running_heads(runs, qualifies):
+    """Commits of qualifying runs that are still going and have no result for their deploy step yet."""
+    return [r["head_sha"] for r in runs
+            if r["status"] != "completed" and r["deploy_step"] is None and qualifies(r["head_sha"])]
+
+
 def outcome(plan, evidence):
     """One consumer's outcome. plan: {parity, sha256, state, deployed}. evidence: what the host read, or None."""
     if not plan["parity"]:
@@ -109,6 +115,9 @@ def outcome(plan, evidence):
             return "MISMATCH", "the service runs the rollback image"
         return "UNAVAILABLE", "the image tag does not name a commit"
     if not any(head.startswith(tag) for head in plan["deployed"]):
+        # An earlier run of the same bytes made the state "deployed" while a newer deploy was replacing the image.
+        if any(head.startswith(tag) for head in plan.get("running", [])):
+            return "PENDING", "the running image is from a deploy that has not finished its deploy step"
         return "MISMATCH", "the running image is not from a deploy of this publication"
     return "COMPLETE", "deployed, and the running service loaded these bytes"
 
@@ -153,8 +162,8 @@ def open_publications(repo, github, name, artifact, ref):
 
 def publication_item(repo, github, name, consumer, commit, sha256, parity_ok):
     artifact = consumer["artifact"]
-    item = {"commit": commit, "sha256": sha256, "parity": parity_ok, "deployed": [], "receipt": False,
-            "dispatched": None, "verified": False}
+    item = {"commit": commit, "sha256": sha256, "parity": parity_ok, "deployed": [], "running": [],
+            "receipt": False, "dispatched": None, "verified": False}
 
     def qualifies(head):
         return repo.is_ancestor(commit, head) and repo.sha256_at(head, artifact) == sha256
@@ -163,6 +172,7 @@ def publication_item(repo, github, name, consumer, commit, sha256, parity_ok):
         runs = github.runs(consumer["workflow"], consumer["deploy_step"],
                            repo.commit_time(commit) - CLOCK_MARGIN, qualifies)
         item["state"], item["deployed"] = run_state(runs, qualifies)
+        item["running"] = running_heads(runs, qualifies)
         if item["state"] == "missing":
             item["receipt"] = github.has_ref(receipt_ref(name, commit, sha256))
         item["verified"] = github.has_ref(verified_ref(name, commit, sha256))
