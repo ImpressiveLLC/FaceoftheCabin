@@ -1,0 +1,9 @@
+# Source-to-generated parity check, run by the backend and UI deploys before anything is built (R1b).
+# A container, so the deploy host needs no Python packages. Build context: the repository root of the pinned source.
+#   docker build -f scripts/ontology/Dockerfile.parity -t ontology-parity .
+#   docker run --rm --network none ontology-parity scripts/ontology/generate_catalog.py --check
+FROM python:3.12-slim
+RUN pip install --no-cache-dir pyyaml==6.0.2 jsonschema==4.23.0
+WORKDIR /src
+COPY . .
+ENTRYPOINT ["python", "-B"]

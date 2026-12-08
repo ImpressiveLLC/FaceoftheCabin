@@ -54,6 +54,7 @@ public class DeviceCatalogService {
 
     private final String source;
     private final String catalogHash;
+    private final String loadedBytesSha256;
     private final String ontologyProvenanceHash;
     private final Map<String, JsonNode> entries;
     private final Set<String> logged = ConcurrentHashMap.newKeySet();
@@ -82,22 +83,34 @@ public class DeviceCatalogService {
         ObjectMapper mapper = new ObjectMapper();
         JsonNode catalog = null;
         String from = "unavailable";
+        byte[] read = null;
+        byte[] loadedBytes = null;
         Path mount = mountPath == null || mountPath.isBlank() ? null : Path.of(mountPath);
         if (mount != null && Files.isReadable(mount)) {
-            try (InputStream in = Files.newInputStream(mount)) {
-                catalog = usable(mapper.readTree(in), "mount " + mount);
+            try {
+                read = Files.readAllBytes(mount);
+                catalog = usable(mapper.readTree(read), "mount " + mount);
             } catch (IOException | RuntimeException e) {
                 log.warn("Device catalog at {} is unreadable ({}); trying the image copy", mount, e.toString());
             }
-            if (catalog != null) from = "mount";
+            if (catalog != null) {
+                from = "mount";
+                loadedBytes = read;
+            }
         }
         if (catalog == null) {
             try (InputStream in = classLoader.getResourceAsStream(CLASSPATH_COPY)) {
-                if (in != null) catalog = usable(mapper.readTree(in), "image copy " + CLASSPATH_COPY);
+                if (in != null) {
+                    read = in.readAllBytes();
+                    catalog = usable(mapper.readTree(read), "image copy " + CLASSPATH_COPY);
+                }
             } catch (IOException | RuntimeException e) {
                 log.warn("Device catalog image copy is unreadable ({})", e.toString());
             }
-            if (catalog != null) from = "image";
+            if (catalog != null) {
+                from = "image";
+                loadedBytes = read;
+            }
         }
         Map<String, JsonNode> byId = new LinkedHashMap<>();
         String hash = null;
@@ -106,6 +119,7 @@ public class DeviceCatalogService {
             hash = catalog.path("catalog_hash").asText();
         }
         this.source = from;
+        this.loadedBytesSha256 = loadedBytes == null ? null : sha256(loadedBytes);
         this.catalogHash = hash;
         String provenance = catalog == null ? "" : catalog.path("generated_from").path("ontology_sha256").asText("");
         this.ontologyProvenanceHash = provenance.matches("[0-9a-f]{64}") ? provenance : null;
@@ -124,6 +138,18 @@ public class DeviceCatalogService {
         this.evaluatorProblem = problem;
         log.info("Device catalog shadow read: source={}, entries={}, hash={}", source, entries.size(),
             hash == null ? "none" : hash.substring(0, Math.min(12, hash.length())));
+        // Release identity (R1b): the hash of the bytes this process parsed, not a field read from them. One line per
+        // start; scripts/ontology/verify_release.py reads it, so change both together.
+        log.info("Catalog loaded identity: source={} bytes_sha256={}", source,
+            loadedBytesSha256 == null ? "none" : loadedBytesSha256);
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -141,6 +167,7 @@ public class DeviceCatalogService {
 
     /** {@code mount}, {@code image} or {@code unavailable}. */
     public String source() { return source; }
+    public Optional<String> loadedBytesSha256() { return Optional.ofNullable(loadedBytesSha256); }
 
     public Optional<String> catalogHash() { return Optional.ofNullable(catalogHash); }
     public Optional<String> ontologyProvenanceHash() { return Optional.ofNullable(ontologyProvenanceHash); }

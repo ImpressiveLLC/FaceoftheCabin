@@ -30,24 +30,32 @@ git -C "$REPO" fetch --quiet origin main
 git -C "$REPO" merge-base --is-ancestor "$REQUESTED" origin/main || die "$REQUESTED is not a commit on origin/main"
 
 HEAD_BEFORE=$(git -C "$REPO" rev-parse HEAD)
+MOVE=
 if git -C "$REPO" merge-base --is-ancestor "$HEAD_BEFORE" "$REQUESTED"; then
-  git -C "$REPO" reset --quiet --hard "$REQUESTED"
+  MOVE=1
 elif git -C "$REPO" merge-base --is-ancestor "$REQUESTED" "$HEAD_BEFORE"; then
   git -C "$REPO" diff --quiet "$REQUESTED" "$HEAD_BEFORE" -- "$@" ||
     die "superseded: the deploy checkout is at $HEAD_BEFORE, whose inputs for this run differ from $REQUESTED. Run this workflow again from main (Run workflow), not Re-run."
 else
   die "the deploy checkout ($HEAD_BEFORE) and $REQUESTED have diverged"
 fi
+
+rm -rf -- "$OUT"
+mkdir -p "$OUT"
+git -C "$REPO" archive "$REQUESTED" | tar -x -C "$OUT"
+
+# PIN_VALIDATE, a script path inside the export, judges the commit before anything the live services read is
+# moved: the checkout's docs/ is mounted into the running backend.
+if [ -n "${PIN_VALIDATE:-}" ]; then
+  bash "$OUT/$PIN_VALIDATE" "$OUT" || die "$REQUESTED failed validation ($PIN_VALIDATE); the deploy checkout was not moved"
+fi
+[ -z "$MOVE" ] || git -C "$REPO" reset --quiet --hard "$REQUESTED"
 CHECKOUT=$(git -C "$REPO" rev-parse HEAD)
 
 # Files git ignores are in the checkout but not in the export. Name any under the build inputs, so a build that
 # used to pick one up does not change silently. Names only.
 git -C "$REPO" ls-files --others --ignored --exclude-standard --directory -- "$@" |
   while IFS= read -r f; do echo "::warning::ignored file not in the build source: $f"; done
-
-rm -rf -- "$OUT"
-mkdir -p "$OUT"
-git -C "$REPO" archive "$REQUESTED" | tar -x -C "$OUT"
 
 PIN_CHECK="$(dirname "$OUT")/pin-check.sh"
 {
