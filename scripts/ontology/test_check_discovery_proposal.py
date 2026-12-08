@@ -113,6 +113,41 @@ class Claims(unittest.TestCase):
         del unknown_setting.device["setting"]
         self.assertEqual(unknown_setting.result()["claims"][0]["reason"], "applicability-unknown")
 
+    def test_a_relative_index_claim_needs_an_index_measurement(self):
+        case = Case()
+        disguised = case.claim("guidance", kind="relative_index", unit=None)
+        self.assertEqual(claims_of(disguised), [("rejected", "kind-measurement-mismatch")])
+        for name in ("voc_index", "nox_index"):
+            index = case.claim("relativeIndex", measurementType=name, element=name)
+            self.assertEqual(claims_of(index), [("unproven", "unsupported-pair")])
+        as_policy = case.claim("guidance", kind="alert_policy", measurementType="voc_index", element="voc_index",
+                               unit="ppm")
+        self.assertEqual(claims_of(as_policy), [("rejected", "relative-index-with-physical-unit")])
+
+    def test_limits_must_be_finite_and_in_order(self):
+        case = Case()
+        for reason, limits in (("reversed-limits", {"min": 80, "max": 20}),
+                               ("non-finite-limit", {"min": float("nan"), "max": 20}),
+                               ("non-finite-limit", {"max": float("inf")})):
+            self.assertEqual(claims_of(case.claim("guidance", limits=limits)), [("rejected", reason)])
+        for limits in ({"min": 30}, {"max": 50}, {"min": 30, "max": None}, {"min": 40, "max": 40}):
+            self.assertEqual(claims_of(case.claim("guidance", limits=limits)), [("reviewable", None)])
+
+    def test_dates_must_exist_on_the_calendar(self):
+        case = Case()
+        source = case.data["claims"]["guidance"]["source"]
+        bad = [("fetchedAt", "2026-99-99T99:99:99Z"), ("fetchedAt", "2026-02-29T00:00:00Z"),
+               ("fetchedAt", "2026-12-08T24:00:00Z"), ("fetchedAt", "2026-12-08T00:00:60Z"),
+               ("publishedAt", "2026-13-01"), ("publishedAt", "2026-04-31")]
+        for field, value in bad:
+            with self.subTest(value):
+                claim = case.claim("guidance", source={**source, field: value})
+                self.assertEqual(claims_of(claim), [("rejected", "impossible-date")])
+        for field, value in (("fetchedAt", "2028-02-29T23:59:59.123Z"), ("publishedAt", "2028-02-29"),
+                             ("publishedAt", "unknown")):
+            claim = case.claim("guidance", source={**source, field: value})
+            self.assertEqual(claims_of(claim), [("reviewable", None)])
+
     def test_conflicting_claims_are_both_unproven(self):
         case = Case()
         other = case.claim("guidance", limits={"min": 35, "max": 55})
@@ -197,7 +232,7 @@ class GoldenVectors(unittest.TestCase):
                       '"location":"cabin","name":"Küche","overriddenFields":[],"type":"TEMPERATURE_SENSOR",'
                       '"version":"v1"}')
         self.assertEqual(check.precondition_digest(device), hashlib.sha256(serialized.encode("utf-8")).hexdigest())
-        self.assertEqual(check.precondition_digest(device), 
+        self.assertEqual(check.precondition_digest(device),
                          "349b6b48001cdcbddb7a226bb389f3088559bd0e189fdad63b5f47ad5a35e46f")
 
     def test_attention_source_hash_ignores_line_ends(self):

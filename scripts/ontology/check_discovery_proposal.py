@@ -4,6 +4,8 @@ Pure: no file is written, nothing is looked up, and no runtime code calls this. 
 step and a claim review would have to refuse. It does not show that the backend refuses any of it today.
 """
 import json
+import math
+from datetime import datetime
 from pathlib import Path
 
 from jsonschema import Draft7Validator
@@ -35,6 +37,10 @@ def _validator(name):
 
 
 CLAIM_SCHEMA = _validator("interpretation-claim.schema.json")
+# The index measurements are the ones the reporting-relationship vocabulary names as such.
+INDEX_MEASUREMENTS = {
+    name for name in _load("device-reporting-relationship.schema.json")["properties"]["measurement_type"]["enum"]
+    if name.endswith("_index")}
 PROPOSAL_SCHEMA = _validator("discovery-proposal.schema.json")
 
 
@@ -48,6 +54,17 @@ def precondition_digest(device):
     return canonical_hash({"version": "v1", **value})
 
 
+def _real_dates(source):
+    """The schema checks the shape of a date; this checks that the day and time exist."""
+    try:
+        datetime.strptime(source["fetchedAt"][:19], "%Y-%m-%dT%H:%M:%S")
+        if source["publishedAt"] != "unknown":
+            datetime.strptime(source["publishedAt"], "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
 def check_claim(claim, device, match, pair):
     """(status, reason). status is reviewable, unproven or rejected; none of them means applied."""
     source = claim.get("source")
@@ -57,6 +74,13 @@ def check_claim(claim, device, match, pair):
         return "rejected", "unknown-kind"
     if not CLAIM_SCHEMA.is_valid(claim):
         return "rejected", "malformed"
+    if not _real_dates(source):
+        return "rejected", "impossible-date"
+    low, high = (claim.get("limits") or {}).get("min"), (claim.get("limits") or {}).get("max")
+    if any(v is not None and not math.isfinite(v) for v in (low, high)):
+        return "rejected", "non-finite-limit"
+    if low is not None and high is not None and low > high:
+        return "rejected", "reversed-limits"
     if source["url"] not in {s.get("url") for s in match.get("sources") or []}:
         return "rejected", "source-not-in-match"
 
@@ -64,9 +88,12 @@ def check_claim(claim, device, match, pair):
     if claim["proposedUse"] == "alert_limit" and kind != "alert_policy":
         reason = "sensor-range-as-alert-limit" if kind == "sensor_operating_range" else "not-an-alert-policy"
         return "rejected", reason
-    if kind == "relative_index" and unit is not None:
+    is_index = claim["measurementType"] in INDEX_MEASUREMENTS
+    if kind == "relative_index" and not is_index:
+        return "rejected", "kind-measurement-mismatch"
+    if is_index and unit is not None:
         return "rejected", "relative-index-with-physical-unit"
-    if kind != "relative_index" and not unit:
+    if not is_index and not unit:
         return "rejected", "missing-unit"
     instantaneous = kind == "relative_index" and claim["measurementType"] in INSTANTANEOUS_INDEXES
     if window and window["kind"] == "not_applicable" and not instantaneous:
@@ -84,7 +111,7 @@ def check_claim(claim, device, match, pair):
 
     if (claim["measurementType"], claim["element"]) != (pair["measurementType"], pair["element"]):
         return "unproven", "unsupported-pair"
-    if kind != "relative_index" and unit != pair["unit"]:
+    if unit != pair["unit"]:
         return "rejected", "wrong-unit"
     return "reviewable", None
 
