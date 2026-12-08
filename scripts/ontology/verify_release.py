@@ -2,12 +2,13 @@
 """Verify that an ontology publication reached the services that load it (R1b, W-228).
 
 Contract: docs/governance/proposals/2026-12-08-w228-release-identity-contract.md. Run by
-.github/workflows/verify-release.yml in four steps, standard library only:
+.github/workflows/verify-release.yml, standard library only:
 
-  verify_release.py plan    --out plan.json       GitHub-hosted, read only: publication, parity, deploy runs
+  verify_release.py plan    --out plan.json       GitHub-hosted, read only: publications, parity, deploy runs
   verify_release.py dispatch                      GitHub-hosted, write: start a deploy that never ran, once
   verify_release.py observe --out evidence.json   deploy host, read only: what each running service loaded
   verify_release.py verdict --plan plan.json --evidence evidence.json
+  verify_release.py record  --verified "$LIST"    GitHub-hosted, write: the checkpoint for verified publications
 
 A publication is one consumer's generated artifact, identified by the SHA-256 of its bytes at a commit of main.
 Nothing here prints log lines, environment or response bodies: only hashes, tags, states and fixed reasons.
@@ -20,7 +21,11 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
+import threading
 import time
+from datetime import datetime, timedelta
 import urllib.request
 
 CONSUMERS = {
@@ -43,6 +48,14 @@ UI_URL = "http://localhost:4080"
 MOUNTED_CATALOG = "/app/docs/ontology/device-catalog.json"
 SETTLE_SECONDS = 15 * 60  # a push-triggered run may not be listed yet; no dispatch before this
 OK_OUTCOMES = ("COMPLETE", "PENDING", "SUPERSEDED")
+# History starts here: main before this verifier. Older publications are out of scope, except the current one.
+BASELINE = "169ba9c956f0a174deb54fcb629a00173046306a"
+MAX_OPEN = 10                    # unverified publications per consumer that one run evaluates
+RUNS_PER_PAGE, MAX_PAGES = 50, 6
+CLOCK_MARGIN = 3600              # between a commit time and the creation time of a run that contains it
+STARTUP_SECONDS = 10 * 60        # the catalog is read once, while the backend starts
+COMMAND_LIMIT = 4 * 1024 * 1024
+INDEX_LIMIT, SCRIPT_LIMIT = 64 * 1024, 8 * 1024 * 1024
 
 BACKEND_LINE = re.compile(r"Catalog loaded identity: source=(mount|image|unavailable) bytes_sha256=([0-9a-f]{64}|none)\b")
 UI_MARKER = re.compile(r"profile-bytes-sha256:([0-9a-f]{64})")
@@ -116,30 +129,68 @@ def receipt_ref(name, commit, sha256):
 
 # ---------------------------------------------------------------- plan (GitHub side)
 
-def build_plan(repo, github, parity, now, ref="origin/main", dispatch=False):
-    """Per consumer: the publication on ref, its parity and its deploy state. With dispatch, at most one attempt ever.
+def verified_ref(name, commit, sha256):
+    """The checkpoint: this publication was once seen COMPLETE."""
+    return f"release-receipts/verified-{name}/{commit}-{sha256}"
 
-    Everything is recomputed from main on every call, so an event that GitHub drops loses no work."""
+
+def open_publications(repo, github, name, artifact, ref):
+    """(commits newest first, truncated). The current publication, then every older one back to the last that was
+    recorded as verified, or to the baseline. A publication leaves this list only through a newer verified one."""
+    history = repo.publication_commits(ref, artifact)
+    found = history[:1]
+    for position, commit in enumerate(history):
+        if position and repo.is_ancestor(commit, BASELINE):
+            break
+        if github.has_ref(verified_ref(name, commit, repo.sha256_at(commit, artifact))):
+            break
+        if position:
+            if len(found) == MAX_OPEN:
+                return found, True
+            found.append(commit)
+    return found, False
+
+
+def publication_item(repo, github, name, consumer, commit, sha256, parity_ok):
+    artifact = consumer["artifact"]
+    item = {"commit": commit, "sha256": sha256, "parity": parity_ok, "deployed": [], "receipt": False,
+            "dispatched": None, "verified": False}
+
+    def qualifies(head):
+        return repo.is_ancestor(commit, head) and repo.sha256_at(head, artifact) == sha256
+
+    try:
+        runs = github.runs(consumer["workflow"], consumer["deploy_step"],
+                           repo.commit_time(commit) - CLOCK_MARGIN, qualifies)
+        item["state"], item["deployed"] = run_state(runs, qualifies)
+        if item["state"] == "missing":
+            item["receipt"] = github.has_ref(receipt_ref(name, commit, sha256))
+        item["verified"] = github.has_ref(verified_ref(name, commit, sha256))
+    except Unavailable:
+        item["state"] = "api-error"
+    return item
+
+
+def build_plan(repo, github, parity, now, ref="origin/main", dispatch=False):
+    """Per consumer: the publication on ref and, under "older", the unverified ones before it, each with its parity
+    and deploy state. parity(script, commit) judges one commit; None means the checked-out tree. With dispatch, at
+    most one attempt ever, for the current publication only: a dispatch from main cannot deploy older content."""
     result = {}
     for name, consumer in CONSUMERS.items():
         artifact = consumer["artifact"]
-        commit = repo.publication_commit(ref, artifact)
-        sha256 = repo.sha256_at(ref, artifact)
-        item = {"commit": commit, "sha256": sha256, "parity": parity(consumer["parity"]), "deployed": [],
-                "receipt": False, "dispatched": None}
-
-        def qualifies(head, commit=commit, sha256=sha256, artifact=artifact):
-            return repo.is_ancestor(commit, head) and repo.sha256_at(head, artifact) == sha256
-
-        try:
-            runs = github.runs(consumer["workflow"], consumer["deploy_step"])
-            item["state"], item["deployed"] = run_state(runs, qualifies)
+        commit = repo.publication_commits(ref, artifact)[0]
+        item = publication_item(repo, github, name, consumer, commit, repo.sha256_at(ref, artifact),
+                                parity(consumer["parity"], None))
+        if dispatch:
             if item["state"] == "missing":
-                item["receipt"] = github.has_ref(receipt_ref(name, commit, sha256))
-        except Unavailable:
-            item["state"] = "api-error"
-        if dispatch and item["state"] == "missing":
-            item["dispatched"] = try_dispatch(name, consumer, item, repo, github, now, ref)
+                item["dispatched"] = try_dispatch(name, consumer, item, repo, github, now, ref)
+        else:
+            try:
+                commits, item["truncated"] = open_publications(repo, github, name, artifact, ref)
+                item["older"] = [publication_item(repo, github, name, consumer, c, repo.sha256_at(c, artifact),
+                                                  parity(consumer["parity"], c)) for c in commits[1:]]
+            except Unavailable:
+                item["older"], item["truncated"] = [], True
         result[name] = item
     return result
 
@@ -173,8 +224,14 @@ class Repo:
     def resolve(self, ref):
         return self._git("rev-parse", ref).strip()
 
-    def publication_commit(self, ref, path):
-        return self._git("log", "-1", "--first-parent", "--format=%H", ref, "--", path).strip()
+    def publication_commits(self, ref, path):
+        return self._git("log", "--first-parent", "--format=%H", ref, "--", path).split()
+
+    def export(self, ref, target):
+        archive = os.path.join(target, "source.tar")
+        self._git("-c", "core.autocrlf=false", "archive", "--format=tar", f"--output={archive}", ref)
+        with tarfile.open(archive) as bundle:
+            bundle.extractall(target, filter="data")
 
     def sha256_at(self, ref, path):
         try:
@@ -202,15 +259,26 @@ class GitHub:
             raise Unavailable("a GitHub API call failed")
         return json.loads(done.stdout) if done.stdout.strip() else None
 
-    def runs(self, workflow, deploy_step):
-        listed = self._api(f"actions/workflows/{workflow}/runs?branch=main&per_page=20")["workflow_runs"]
+    def runs(self, workflow, deploy_step, since, qualifies):
+        """Every qualifying run created since `since`. Runs are listed newest first, so the search is complete at
+        the first run older than that, or at the last page. Anything less is Unavailable, never an empty list."""
         result = []
-        for run in listed:
-            jobs = self._api(f"actions/runs/{run['id']}/jobs")["jobs"]
-            step = next((s["conclusion"] for j in jobs for s in j.get("steps", []) if s["name"] == deploy_step), None)
-            result.append({"head_sha": run["head_sha"], "status": run["status"],
-                           "conclusion": run["conclusion"], "deploy_step": step})
-        return result
+        for page in range(1, MAX_PAGES + 1):
+            listed = self._api(f"actions/workflows/{workflow}/runs?branch=main&per_page={RUNS_PER_PAGE}&page={page}")
+            listed = listed["workflow_runs"]
+            for run in listed:
+                if epoch(run["created_at"]) < since:
+                    return result
+                if not qualifies(run["head_sha"]):
+                    continue
+                jobs = self._api(f"actions/runs/{run['id']}/jobs")["jobs"]
+                step = next((s["conclusion"] for j in jobs for s in j.get("steps", []) if s["name"] == deploy_step),
+                            None)
+                result.append({"head_sha": run["head_sha"], "status": run["status"],
+                               "conclusion": run["conclusion"], "deploy_step": step})
+            if len(listed) < RUNS_PER_PAGE:
+                return result
+        raise Unavailable("the run history is longer than the search covers")
 
     def has_ref(self, name):
         return any(r["ref"] == f"refs/{name}" for r in self._api(f"git/matching-refs/{name}"))
@@ -225,26 +293,58 @@ class GitHub:
         self._api(f"actions/workflows/{workflow}/dispatches", "-f", "ref=main")
 
 
-def run_parity(script):
-    return subprocess.run([sys.executable, "-B", script, "--check"], capture_output=True).returncode == 0
+def epoch(stamp):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def run_parity(script, ref=None, repo=None):
+    """The regeneration check, on the checked-out tree or on an export of one commit."""
+    if ref is None:
+        return subprocess.run([sys.executable, "-B", script, "--check"], capture_output=True).returncode == 0
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            (repo or Repo()).export(ref, tmp)
+        except (Unavailable, OSError, tarfile.TarError):
+            return False  # not shown to be valid
+        return subprocess.run([sys.executable, "-B", os.path.join(tmp, script), "--check"],
+                              capture_output=True).returncode == 0
 
 
 # ---------------------------------------------------------------- observe (deploy host, read only)
 
-def command(*args):
-    done = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=60)
-    if done.returncode != 0:
+def command(*args, limit=COMMAND_LIMIT, timeout=60):
+    """Output of one host command, never holding more than limit bytes."""
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    expired = threading.Event()
+    timer = threading.Timer(timeout, lambda: (expired.set(), process.kill()))
+    timer.start()
+    try:
+        data = process.stdout.read(limit + 1)
+        if len(data) > limit:
+            process.kill()
+        process.stdout.close()
+        code = process.wait()
+    finally:
+        timer.cancel()
+    if expired.is_set():
+        raise Unavailable("a host command timed out")
+    if len(data) > limit:
+        raise Unavailable(f"{args[1]} output is over the size limit")
+    if code != 0:
         raise Unavailable(f"{args[0]} {args[1]} failed")
-    return done.stdout + done.stderr
+    return data.decode("utf-8", errors="replace")
 
 
-def fetch(url):
+def fetch(url, limit=SCRIPT_LIMIT):
     request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            return response.read().decode("utf-8", errors="replace")
+            data = response.read(limit + 1)
     except OSError:
         raise Unavailable("the UI did not answer") from None
+    if len(data) > limit:
+        raise Unavailable("a UI response is over the size limit")
+    return data.decode("utf-8", errors="replace")
 
 
 def container(name, run):
@@ -252,6 +352,15 @@ def container(name, run):
     if len(parts) != 4 or parts[3] != "true":
         raise Unavailable("the container is not running")
     return {"id": parts[0], "image_tag": parts[1].rpartition(":")[2], "started": parts[2]}
+
+
+def startup_end(started):
+    """RFC 3339 end of the startup window, from docker's StartedAt (which may carry nanoseconds)."""
+    try:
+        moment = datetime.fromisoformat(started[:19]) + timedelta(seconds=STARTUP_SECONDS)
+    except ValueError:
+        raise Unavailable("the container start time could not be read") from None
+    return moment.isoformat() + "Z"
 
 
 def mounted_sha256(run):
@@ -264,7 +373,8 @@ def mounted_sha256(run):
 def backend_identity(run, get):
     before = container("cabin-backend", run)
     mounted = mounted_sha256(run)
-    found = BACKEND_LINE.findall(run("docker", "logs", "--since", before["started"], "cabin-backend"))
+    found = BACKEND_LINE.findall(run("docker", "logs", "--since", before["started"],
+                                     "--until", startup_end(before["started"]), "cabin-backend"))
     if len(found) != 1:
         raise Unavailable("no identity line since this start (rotated?)" if not found else "several identity lines")
     source, sha256 = found[0]
@@ -277,7 +387,10 @@ def backend_identity(run, get):
 
 def ui_identity(run, get):
     before = container("cabin-ui", run)
-    entries = UI_ENTRY.findall(get(UI_URL + "/"))
+    index = get(UI_URL + "/")
+    if len(index) > INDEX_LIMIT:
+        raise Unavailable("a UI response is over the size limit")
+    entries = UI_ENTRY.findall(index)
     if len(entries) != 1:
         raise Unavailable("the served index does not name one entry script")
     found = set(UI_MARKER.findall(get(UI_URL + entries[0])))
@@ -301,8 +414,8 @@ def observe(run=command, get=fetch):
 
 # ---------------------------------------------------------------- verdict
 
-def verdict(plan, evidence, previous=None):
-    """previous: the plan for an older publication commit (the run that triggered this check), or None."""
+def verdict(plan, evidence):
+    """One row per open publication: (consumer, sha256, outcome, why), the current one first."""
     rows = []
     for name in CONSUMERS:
         item, seen = plan.get(name), (evidence or {}).get(name)
@@ -311,10 +424,38 @@ def verdict(plan, evidence, previous=None):
             continue
         current = outcome(item, seen)
         rows.append((name, item["sha256"], *current))
-        old = (previous or {}).get(name)
-        if old and old["sha256"] != item["sha256"]:
+        for old in item.get("older", []):
             rows.append((name, old["sha256"], *superseded(outcome(old, seen), current)))
+        if item.get("truncated") and current[0] != "COMPLETE":
+            rows.append((name, "", "UNAVAILABLE", "older unverified publications could not all be evaluated"))
     return rows
+
+
+def newly_verified(plan, evidence):
+    """[consumer, commit, sha256] for each publication seen COMPLETE that has no checkpoint yet."""
+    found = []
+    for name in CONSUMERS:
+        item, seen = plan.get(name), (evidence or {}).get(name)
+        for entry in [item, *item.get("older", [])] if item else []:
+            if not entry.get("verified") and outcome(entry, seen)[0] == "COMPLETE":
+                found.append([name, entry["commit"], entry["sha256"]])
+    return found
+
+
+def record(found, github, now):
+    """Create the checkpoints. One that already exists is left as it is."""
+    failed = 0
+    for name, commit, sha256 in found:
+        ref = verified_ref(name, commit, sha256)
+        try:
+            if not github.has_ref(ref):
+                github.claim(ref, commit, {"consumer": name, "publication_commit": commit, "sha256": sha256,
+                                           "verified_at": int(now)})
+            print(f"{name}: verified {sha256[:12]} recorded")
+        except Unavailable as e:
+            print(f"{name}: {sha256[:12]} not recorded: {e}")
+            failed = 1
+    return failed
 
 
 def load(path):
@@ -327,20 +468,19 @@ def load(path):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["plan", "dispatch", "observe", "verdict"])
+    parser.add_argument("step", choices=["plan", "dispatch", "observe", "verdict", "record"])
     parser.add_argument("--out")
     parser.add_argument("--plan")
     parser.add_argument("--evidence")
-    parser.add_argument("--previous-ref", default="", help="commit of the run that triggered this check")
+    parser.add_argument("--verified")
     args = parser.parse_args(argv)
 
     if args.step == "observe":
         result = observe()
     elif args.step == "plan":
-        repo, github = Repo(), GitHub(os.environ["GITHUB_REPOSITORY"])
-        result = {"current": build_plan(repo, github, run_parity, time.time())}
-        if args.previous_ref and args.previous_ref != repo.resolve("origin/main"):
-            result["previous"] = build_plan(repo, github, lambda _: True, time.time(), args.previous_ref)
+        result = {"current": build_plan(Repo(), GitHub(os.environ["GITHUB_REPOSITORY"]), run_parity, time.time())}
+    elif args.step == "record":
+        return record(json.loads(args.verified or "[]"), GitHub(os.environ["GITHUB_REPOSITORY"]), time.time())
     elif args.step == "dispatch":
         done = build_plan(Repo(), GitHub(os.environ["GITHUB_REPOSITORY"]), run_parity, time.time(), dispatch=True)
         for name, item in done.items():
@@ -348,7 +488,13 @@ def main(argv):
         return 1 if any(str(i["dispatched"]).startswith("unconfirmed") for i in done.values()) else 0
     else:
         plan = load(args.plan) or {}
-        rows = verdict(plan.get("current", {}), load(args.evidence), plan.get("previous"))
+        evidence = load(args.evidence)
+        rows = verdict(plan.get("current", {}), evidence)
+        found = newly_verified(plan.get("current", {}), evidence)
+        output = os.environ.get("GITHUB_OUTPUT")
+        if output and found:
+            with open(output, "a", encoding="utf-8") as handle:
+                handle.write(f"verified={json.dumps(found, separators=(',', ':'))}\n")
         lines = ["### Ontology release", "", "| Consumer | Publication bytes | Outcome | Why |", "|---|---|---|---|"]
         lines += [f"| {n} | `{(sha or '')[:12]}` | **{o}** | {why} |" for n, sha, o, why in rows]
         text = "\n".join(lines) + "\n"

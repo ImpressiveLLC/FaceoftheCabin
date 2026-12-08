@@ -3,9 +3,10 @@ name: Verify ontology release
 # R1b (W-228). Did the current ontology publication reach the services that load it?
 # Contract: docs/governance/proposals/2026-12-08-w228-release-identity-contract.md
 #   plan     GitHub-hosted, read only: parity, deploy runs, which publication has no run
-#   dispatch GitHub-hosted, the only job that writes: at most one dispatch per publication and consumer
+#   dispatch GitHub-hosted, writes: at most one dispatch per publication and consumer
 #   observe  deploy host, read only: what the running backend and UI loaded
-#   verdict  one outcome per consumer; red unless COMPLETE, PENDING or SUPERSEDED
+#   verdict  one outcome per open publication; red unless COMPLETE, PENDING or SUPERSEDED
+#   record   GitHub-hosted, writes: the checkpoint ref of a publication seen COMPLETE
 # The hourly run also covers a restart after healing, and a publication whose deploy never reported. Its timing is
 # GitHub's and the one runner's, not guaranteed.
 
@@ -50,9 +51,8 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          PREVIOUS_REF: ${{ github.event.workflow_run.head_sha }}
         run: |
-          python scripts/ontology/verify_release.py plan --previous-ref "$PREVIOUS_REF" --out "$RUNNER_TEMP/plan.json"
+          python scripts/ontology/verify_release.py plan --out "$RUNNER_TEMP/plan.json"
           echo "json=$(tr -d '\n' < "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
           if grep -q '"state": "missing"' "$RUNNER_TEMP/plan.json"; then echo "missing=true" >> "$GITHUB_OUTPUT"; fi
 
@@ -102,14 +102,33 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      verified: ${{ steps.verdict.outputs.verified }}
     steps:
       - uses: actions/checkout@v5
         with:
           ref: main
-      - env:
+      - id: verdict
+        env:
           PLAN: ${{ needs.plan.outputs.json }}
           EVIDENCE: ${{ needs.observe.outputs.json }}
         run: |
           printf '%s' "$PLAN" > "$RUNNER_TEMP/plan.json"
           printf '%s' "$EVIDENCE" > "$RUNNER_TEMP/evidence.json"
           python3 -B scripts/ontology/verify_release.py verdict --plan "$RUNNER_TEMP/plan.json" --evidence "$RUNNER_TEMP/evidence.json"
+
+  record:
+    needs: verdict
+    if: ${{ always() && needs.verdict.outputs.verified != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write    # the create-only checkpoint ref of a verified publication
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED: ${{ needs.verdict.outputs.verified }}
+        run: python3 -B scripts/ontology/verify_release.py record --verified "$VERIFIED"
