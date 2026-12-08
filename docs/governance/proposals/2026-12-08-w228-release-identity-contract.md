@@ -34,7 +34,7 @@ Deploy runs are searched page by page until a run older than the publication com
 | Outcome | Meaning |
 |---|---|
 | COMPLETE | a run of this publication finished its deploy step, the running image is from such a run, and the service shows these bytes (the backend's mounted file included) |
-| PENDING | a run is in progress |
+| PENDING | a run is in progress and none has finished; or the running image is from a run of these bytes that has not finished its deploy step, with the loaded and mounted bytes already right. Never recorded as verified; the verify run that follows that deploy decides |
 | INVALID-PUBLICATION | the artifact does not match a regeneration |
 | INCOMPLETE-MISSING / -FAILED / -SKIPPED-OR-CANCELLED | no run finished its deploy step |
 | MISMATCH | different bytes, an image from another commit, or the rollback image |

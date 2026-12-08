@@ -276,6 +276,61 @@ class History(unittest.TestCase):
         self.assertEqual(vr.record(found, FakeGitHub(fail={"claim"}), LATE), 1)
 
 
+class OverlappingDeploys(unittest.TestCase):
+    """An earlier run of the same bytes succeeded; a newer deploy has started its container and is still going."""
+    NEW = "9876fedc" + "0" * 32
+    CHANGED = "5555aaaa" + "0" * 32
+
+    class HexRepo(FakeRepo):
+        """Every head contains the publication; only CHANGED carries other artifact bytes."""
+        def is_ancestor(self, older, newer):
+            return newer != vr.BASELINE
+
+        def sha256_at(self, ref, path):
+            return OTHER if ref == OverlappingDeploys.CHANGED else SHA
+
+    def planned(self, later):
+        github = FakeGitHub([later, run()])
+        return vr.build_plan(self.HexRepo(), github, lambda script, ref: True, LATE)["backend"]
+
+    def going(self, step=None):
+        return run(self.NEW, "in_progress", None, step)
+
+    def test_the_new_image_is_pending_not_complete_and_not_a_mismatch(self):
+        item, evidence = self.planned(self.going()), seen(tag="9876fedc")
+        self.assertEqual((item["state"], item["deployed"], item["running"]), ("deployed", [HEAD], [self.NEW]))
+        self.assertEqual(vr.outcome(item, evidence)[0], "PENDING")
+        self.assertEqual(vr.newly_verified({"backend": item}, {"backend": evidence}), [])
+        after = self.planned(run(self.NEW))
+        self.assertEqual(vr.outcome(after, evidence)[0], "COMPLETE")
+
+    def test_nothing_else_becomes_pending_because_a_run_is_going(self):
+        item = self.planned(self.going())
+        cases = [
+            (seen(tag="deadbeef"), "MISMATCH"),
+            (seen(tag="previous"), "MISMATCH"),
+            (seen(tag="9876fedc", sha256=OTHER), "MISMATCH"),
+            (seen(tag="9876fedc", mounted_sha256=OTHER), "MISMATCH"),
+            (seen(tag="latest"), "UNAVAILABLE"),
+            ({"ok": False, "reason": "several identity lines"}, "UNAVAILABLE"),
+            (None, "UNAVAILABLE"),
+        ]
+        for evidence, expected in cases:
+            self.assertEqual(vr.outcome(item, evidence)[0], expected, evidence)
+        for changed, expected in (({"parity": False}, "INVALID-PUBLICATION"), ({"state": "api-error"}, "UNAVAILABLE")):
+            self.assertEqual(vr.outcome({**item, **changed}, seen(tag="9876fedc"))[0], expected)
+
+    def test_a_failed_cancelled_or_skipped_run_leaves_its_image_a_mismatch(self):
+        for later in (self.going("failure"), self.going("skipped"), self.going("cancelled"),
+                      run(self.NEW, "completed", "failure", "failure"),
+                      run(self.NEW, "completed", "cancelled", None),
+                      run(self.NEW, "completed", "success", "skipped"),
+                      run(self.CHANGED, "in_progress", None, None)):
+            item = self.planned(later)
+            self.assertEqual(item["running"], [], later)
+            self.assertEqual(vr.outcome(item, seen(tag=later["head_sha"][:8]))[0], "MISMATCH", later)
+
+
 class PagedGitHub(vr.GitHub):
     """Pages of runs; every run's deploy step succeeded."""
 
