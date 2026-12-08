@@ -3,7 +3,9 @@ import fnmatch
 import hashlib
 import json
 import pathlib
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -46,6 +48,7 @@ class Outcomes(unittest.TestCase):
             (plan(), seen(tag="deadbeef"), "MISMATCH"),             # image from some other commit
             (plan(), seen(tag="previous"), "MISMATCH"),             # rolled back
             (plan(), seen(tag="latest"), "UNAVAILABLE"),
+            (plan(), seen(mounted_sha256=OTHER), "MISMATCH"),       # mount drifted, process not restarted yet
         ]
         for planned, evidence, expected in cases:
             self.assertEqual(vr.outcome(planned, evidence)[0], expected, (planned, evidence))
@@ -98,7 +101,7 @@ class FakeRepo:
 
 class FakeGitHub:
     def __init__(self, runs=(), fail=()):
-        self._runs, self.fail, self.receipts, self.dispatched = list(runs), set(fail), set(), []
+        self._runs, self.fail, self.receipts, self.dispatched = list(runs), set(fail), {}, []
 
     def _check(self, call):
         if call in self.fail:
@@ -108,13 +111,15 @@ class FakeGitHub:
         self._check("runs")
         return self._runs
 
-    def has_status(self, sha, context):
-        self._check("has_status")
-        return (sha, context) in self.receipts
+    def has_ref(self, name):
+        self._check("has_ref")
+        return name in self.receipts
 
-    def add_status(self, sha, context, description):
-        self._check("add_status")
-        self.receipts.add((sha, context))
+    def claim(self, name, commit, metadata):
+        self._check("claim")
+        if name in self.receipts:
+            raise vr.Unavailable("the receipt already exists")
+        self.receipts[name] = metadata
 
     def dispatch(self, workflow):
         self._check("dispatch")
@@ -125,7 +130,7 @@ LATE = 1000 + vr.SETTLE_SECONDS
 
 
 def make(github, now=LATE, parity=True):
-    return vr.build_plan(FakeRepo(), github, lambda script: parity, now)
+    return vr.build_plan(FakeRepo(), github, lambda script: parity, now, dispatch=True)
 
 
 class Dispatch(unittest.TestCase):
@@ -140,6 +145,21 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(first["ui"]["dispatched"], "newer-tip")
         self.assertIsNone(again["ui"]["dispatched"])
         self.assertEqual(again["ui"]["state"], "missing")
+        self.assertIn("unconfirmed", vr.outcome(again["ui"], seen())[1])
+        record = github.receipts[vr.receipt_ref("ui", "p", SHA)]
+        self.assertEqual((record["sha256"], record["publication_commit"], record["main_at_dispatch"]), (SHA, "p", "newer-tip"))
+
+    def test_losing_the_claim_race_does_not_dispatch(self):
+        github = FakeGitHub()
+        github.has_ref = lambda name: False          # both saw no receipt
+        make(github)
+        make(github)
+        self.assertEqual(github.dispatched, self.BOTH)
+
+    def test_planning_alone_never_writes(self):
+        github = FakeGitHub()
+        vr.build_plan(FakeRepo(), github, lambda script: True, LATE)
+        self.assertEqual((github.dispatched, github.receipts), ([], {}))
 
     def test_no_dispatch_before_the_run_list_can_have_caught_up(self):
         github = FakeGitHub()
@@ -153,7 +173,7 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(github.dispatched, [])
 
     def test_api_failures_never_dispatch_blind(self):
-        for call in ("runs", "has_status", "add_status"):
+        for call in ("runs", "has_ref", "claim"):
             github = FakeGitHub(fail={call})
             result = make(github)
             self.assertEqual(github.dispatched, [], call)
@@ -162,7 +182,7 @@ class Dispatch(unittest.TestCase):
 
     def test_a_failed_dispatch_keeps_its_receipt(self):
         github = FakeGitHub(fail={"dispatch"})
-        self.assertTrue(make(github)["ui"]["dispatched"].startswith("failed"))
+        self.assertTrue(make(github)["ui"]["dispatched"].startswith("unconfirmed"))
         github.fail.clear()
         make(github)
         self.assertEqual(github.dispatched, [])
@@ -198,13 +218,16 @@ class HostEvidence(unittest.TestCase):
     LINE = f"INFO c.c.o.ontology.DeviceCatalogService : Catalog loaded identity: source=mount bytes_sha256={SHA}\n"
     INDEX = '<script src="https://example.invalid/x.js"></script><script type="module" crossorigin src="/assets/index-n.js"></script>'
 
-    def host(self, logs=None, index=None, scripts=None, ids=None):
+    def host(self, logs=None, index=None, scripts=None, ids=None, mounted=None):
         ids = iter(ids or [])
+        mounted = iter(mounted or [])
 
         def command(*args):
             if args[1] == "inspect":
                 name = args[-1]
                 return f"{next(ids, 'id1')} {name}:1234abcd 2026-12-08T10:00:00Z true\n"
+            if args[1] == "exec":
+                return f"{next(mounted, SHA)}  {vr.MOUNTED_CATALOG}\n"
             self.assertEqual(args[2:4], ("--since", "2026-12-08T10:00:00Z"))  # only this start's lines
             return self.LINE if logs is None else logs
 
@@ -232,6 +255,10 @@ class HostEvidence(unittest.TestCase):
     def test_a_container_replaced_while_reading_is_unavailable(self):
         self.assertFalse(self.host(ids=["id1", "id2"])["backend"]["ok"])
 
+    def test_the_mounted_file_is_compared_and_must_hold_still(self):
+        self.assertEqual(self.host(mounted=[OTHER, OTHER])["backend"]["mounted_sha256"], OTHER)
+        self.assertFalse(self.host(mounted=[SHA, OTHER])["backend"]["ok"])
+
     def test_log_content_is_not_published(self):
         result = self.host(logs="password=hunter2\n" + self.LINE)
         self.assertNotIn("hunter2", json.dumps(result))
@@ -253,11 +280,37 @@ class Versioned(unittest.TestCase):
             self.assertIn(consumer["deploy_step"], names)
             paths = doc[True]["push"]["paths"]  # YAML reads the key `on` as true
             self.assertTrue(any(fnmatch.fnmatch(triggers[name], p.replace("**", "*")) for p in paths), (name, paths))
-            gate = [i for i, s in enumerate(steps) if consumer["parity"] in s.get("run", "") and "--check" in s["run"]]
-            self.assertEqual(len(gate), 1, name)
-            builds = [i for i, s in enumerate(steps) if i != gate[0] and names[i] != "Pull latest" and
-                      any(w in s.get("run", "") for w in ("mvn test", "docker build", "build cabin-backend", "deploy-ui.sh"))]
-            self.assertLess(gate[0], min(builds), name)
+            self.assertEqual(steps[names.index("Pull latest")]["env"]["PIN_VALIDATE"], "scripts/ontology/check-parity.sh")
+        check = (ROOT / "scripts/ontology/check-parity.sh").read_text(encoding="utf-8")
+        for consumer in vr.CONSUMERS.values():
+            self.assertIn(pathlib.Path(consumer["parity"]).name, check)
+
+    def test_parity_rejects_changed_content_with_unchanged_source_stamps(self):
+        import generate_attention_profiles as profiles
+        committed = profiles.lf_text(profiles.OUTPUT)
+        data = json.loads(committed)
+        tampered = committed.replace('"version"', '"version_"', 1)
+        self.assertEqual(json.loads(tampered)["sourceSha256"], data["sourceSha256"])
+        self.assertNotEqual(profiles.generate(), tampered)
+        with tempfile.TemporaryDirectory() as tmp:
+            for part in ("scripts/ontology", "docs/ontology.yaml", "docs/ontology",
+                         "cabin-orchestration-platform/backend/src/main", "cabin-orchestration-platform/ui/src/attentionProfiles.json"):
+                source, target = ROOT / part, pathlib.Path(tmp, part)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if source.is_dir():
+                    shutil.copytree(source, target, dirs_exist_ok=True)
+                else:
+                    shutil.copy2(source, target)
+            check = [sys.executable, "-B", str(pathlib.Path(tmp, vr.CONSUMERS["backend"]["parity"])), "--check"]
+            self.assertEqual(subprocess.run(check, capture_output=True).returncode, 0)
+            for copy in ("docs/ontology/device-catalog.json",
+                         "cabin-orchestration-platform/backend/src/main/resources/ontology/device-catalog.json"):
+                path = pathlib.Path(tmp, copy)
+                text = path.read_bytes()
+                changed = text.replace(b'"category"', b'"category_"', 1)
+                self.assertNotEqual(changed, text)
+                path.write_bytes(changed)
+            self.assertNotEqual(subprocess.run(check, capture_output=True).returncode, 0)
 
     def test_the_backend_still_writes_the_line_that_is_read(self):
         source = (ROOT / "cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/ontology/"
@@ -268,8 +321,8 @@ class Versioned(unittest.TestCase):
         doc = self.workflow("verify-release.yml")
         jobs = doc["jobs"]
         self.assertEqual(doc["permissions"], {"contents": "read"})
-        self.assertEqual([n for n, j in jobs.items() if "write" in j.get("permissions", {}).values()], ["plan"])
-        self.assertEqual(jobs["plan"]["concurrency"]["cancel-in-progress"], False)
+        self.assertEqual([n for n, j in jobs.items() if "write" in j.get("permissions", {}).values()], ["dispatch"])
+        self.assertEqual(jobs["dispatch"]["concurrency"]["cancel-in-progress"], False)
         hosted = [n for n, j in jobs.items() if j["runs-on"] != "ubuntu-latest"]
         self.assertEqual(hosted, ["observe"])
         self.assertLessEqual(jobs["observe"]["timeout-minutes"], 5)

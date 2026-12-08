@@ -2,7 +2,8 @@ name: Verify ontology release
 
 # R1b (W-228). Did the current ontology publication reach the services that load it?
 # Contract: docs/governance/proposals/2026-12-08-w228-release-identity-contract.md
-#   plan     GitHub-hosted: parity, deploy runs, and at most one dispatch per publication and consumer
+#   plan     GitHub-hosted, read only: parity, deploy runs, which publication has no run
+#   dispatch GitHub-hosted, the only job that writes: at most one dispatch per publication and consumer
 #   observe  deploy host, read only: what the running backend and UI loaded
 #   verdict  one outcome per consumer; red unless COMPLETE, PENDING or SUPERSEDED
 # The hourly run also covers a restart after healing, and a publication whose deploy never reported. Its timing is
@@ -33,14 +34,10 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      actions: write     # list deploy runs; start a deploy that never ran
-      statuses: write    # the receipt that stops a second dispatch
-    # One decision at a time. A waiting run that GitHub drops for a newer one loses nothing: the newer one decides.
-    concurrency:
-      group: ontology-release-dispatch
-      cancel-in-progress: false
+      actions: read      # list deploy runs
     outputs:
       json: ${{ steps.plan.outputs.json }}
+      missing: ${{ steps.plan.outputs.missing }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -57,6 +54,32 @@ jobs:
         run: |
           python scripts/ontology/verify_release.py plan --previous-ref "$PREVIOUS_REF" --out "$RUNNER_TEMP/plan.json"
           echo "json=$(tr -d '\n' < "$RUNNER_TEMP/plan.json")" >> "$GITHUB_OUTPUT"
+          if grep -q '"state": "missing"' "$RUNNER_TEMP/plan.json"; then echo "missing=true" >> "$GITHUB_OUTPUT"; fi
+
+  dispatch:
+    needs: plan
+    if: needs.plan.outputs.missing == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write     # start a deploy that never ran
+      contents: write    # the create-only receipt ref that stops a second dispatch
+    # One decision at a time. A waiting run that GitHub drops for a newer one loses nothing: the newer one decides.
+    concurrency:
+      group: ontology-release-dispatch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml==6.0.2 jsonschema==4.23.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ontology/verify_release.py dispatch
 
   observe:
     runs-on: [self-hosted, cabin-m920q]
@@ -76,7 +99,7 @@ jobs:
 
   verdict:
     needs: [plan, observe]
-    if: ${{ always() && needs.plan.result != 'cancelled' }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

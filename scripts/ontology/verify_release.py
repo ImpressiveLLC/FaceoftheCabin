@@ -2,9 +2,10 @@
 """Verify that an ontology publication reached the services that load it (R1b, W-228).
 
 Contract: docs/governance/proposals/2026-12-08-w228-release-identity-contract.md. Run by
-.github/workflows/verify-release.yml in three steps, standard library only:
+.github/workflows/verify-release.yml in four steps, standard library only:
 
-  verify_release.py plan    --out plan.json       GitHub-hosted: publication, parity, deploy runs, one dispatch
+  verify_release.py plan    --out plan.json       GitHub-hosted, read only: publication, parity, deploy runs
+  verify_release.py dispatch                      GitHub-hosted, write: start a deploy that never ran, once
   verify_release.py observe --out evidence.json   deploy host, read only: what each running service loaded
   verify_release.py verdict --plan plan.json --evidence evidence.json
 
@@ -39,6 +40,7 @@ CONSUMERS = {
     },
 }
 UI_URL = "http://localhost:4080"
+MOUNTED_CATALOG = "/app/docs/ontology/device-catalog.json"
 SETTLE_SECONDS = 15 * 60  # a push-triggered run may not be listed yet; no dispatch before this
 OK_OUTCOMES = ("COMPLETE", "PENDING", "SUPERSEDED")
 
@@ -79,11 +81,15 @@ def outcome(plan, evidence):
         return "PENDING", "a deploy run is still in progress"
     if state != "deployed":
         names = {"missing": "INCOMPLETE-MISSING", "failed": "INCOMPLETE-FAILED", "skipped": "INCOMPLETE-SKIPPED-OR-CANCELLED"}
+        if state == "missing" and plan.get("receipt"):
+            return names[state], "a dispatch was claimed but no run is listed: unconfirmed, not retried"
         return names[state], "no run of this publication finished its deploy step"
     if not evidence or not evidence.get("ok"):
         return "UNAVAILABLE", (evidence or {}).get("reason", "the host evidence is missing")
     if evidence["sha256"] != plan["sha256"]:
         return "MISMATCH", "the running service loaded different bytes"
+    if evidence.get("mounted_sha256", plan["sha256"]) != plan["sha256"]:
+        return "MISMATCH", "the mounted file differs, so the next restart would load other bytes"
     tag = evidence["image_tag"]
     if not re.fullmatch(r"[0-9a-f]{7,40}", tag):
         if tag == "previous":
@@ -103,20 +109,24 @@ def may_dispatch(plan, age_seconds, has_receipt):
     return plan["parity"] and plan["state"] == "missing" and age_seconds >= SETTLE_SECONDS and not has_receipt
 
 
-def receipt_context(name, sha256):
-    return f"release-dispatch/{name}/{sha256[:12]}"
+def receipt_ref(name, commit, sha256):
+    """One per publication and consumer, with the full identity. A ref can only be created once."""
+    return f"release-receipts/{name}/{commit}-{sha256}"
 
 
 # ---------------------------------------------------------------- plan (GitHub side)
 
-def build_plan(repo, github, parity, now, ref="origin/main", dispatch=True):
-    """Per consumer: the publication on ref, its parity, its deploy state, and at most one dispatch ever."""
+def build_plan(repo, github, parity, now, ref="origin/main", dispatch=False):
+    """Per consumer: the publication on ref, its parity and its deploy state. With dispatch, at most one attempt ever.
+
+    Everything is recomputed from main on every call, so an event that GitHub drops loses no work."""
     result = {}
     for name, consumer in CONSUMERS.items():
         artifact = consumer["artifact"]
         commit = repo.publication_commit(ref, artifact)
         sha256 = repo.sha256_at(ref, artifact)
-        item = {"commit": commit, "sha256": sha256, "parity": parity(consumer["parity"]), "deployed": [], "dispatched": None}
+        item = {"commit": commit, "sha256": sha256, "parity": parity(consumer["parity"]), "deployed": [],
+                "receipt": False, "dispatched": None}
 
         def qualifies(head, commit=commit, sha256=sha256, artifact=artifact):
             return repo.is_ancestor(commit, head) and repo.sha256_at(head, artifact) == sha256
@@ -124,6 +134,8 @@ def build_plan(repo, github, parity, now, ref="origin/main", dispatch=True):
         try:
             runs = github.runs(consumer["workflow"], consumer["deploy_step"])
             item["state"], item["deployed"] = run_state(runs, qualifies)
+            if item["state"] == "missing":
+                item["receipt"] = github.has_ref(receipt_ref(name, commit, sha256))
         except Unavailable:
             item["state"] = "api-error"
         if dispatch and item["state"] == "missing":
@@ -133,17 +145,19 @@ def build_plan(repo, github, parity, now, ref="origin/main", dispatch=True):
 
 
 def try_dispatch(name, consumer, item, repo, github, now, ref):
-    """The receipt is written before the dispatch, so a crash or a slow run list never leads to a second one."""
-    context = receipt_context(name, item["sha256"])
+    """At most one attempt, not exactly one delivery: the receipt is claimed first, so a crash, an unknown reply or a
+    slow run list leaves the publication unconfirmed and never causes a second dispatch."""
+    if not may_dispatch(item, now - repo.commit_time(item["commit"]), item["receipt"]):
+        return None
     try:
-        if not may_dispatch(item, now - repo.commit_time(item["commit"]), github.has_status(item["commit"], context)):
-            return None
         tip = repo.resolve(ref)
-        github.add_status(item["commit"], context, f"dispatched {consumer['workflow']} from main {tip[:12]}")
+        github.claim(receipt_ref(name, item["commit"], item["sha256"]), item["commit"], {
+            "consumer": name, "workflow": consumer["workflow"], "publication_commit": item["commit"],
+            "sha256": item["sha256"], "main_at_dispatch": tip, "claimed_at": int(now)})
         github.dispatch(consumer["workflow"])
         return tip
     except Unavailable as e:
-        return f"failed: {e}"
+        return f"unconfirmed: {e}"
 
 
 class Repo:
@@ -198,11 +212,14 @@ class GitHub:
                            "conclusion": run["conclusion"], "deploy_step": step})
         return result
 
-    def has_status(self, sha, context):
-        return any(s["context"] == context for s in self._api(f"commits/{sha}/statuses?per_page=100"))
+    def has_ref(self, name):
+        return any(r["ref"] == f"refs/{name}" for r in self._api(f"git/matching-refs/{name}"))
 
-    def add_status(self, sha, context, description):
-        self._api(f"statuses/{sha}", "-f", "state=success", "-f", f"context={context}", "-f", f"description={description}")
+    def claim(self, name, commit, metadata):
+        """An annotated tag object holds the record; creating the ref fails if it exists."""
+        tag = self._api("git/tags", "-f", f"tag={name}", "-f", f"message={json.dumps(metadata)}",
+                        "-f", f"object={commit}", "-f", "type=commit")
+        self._api("git/refs", "-f", f"ref=refs/{name}", "-f", f"sha={tag['sha']}")
 
     def dispatch(self, workflow):
         self._api(f"actions/workflows/{workflow}/dispatches", "-f", "ref=main")
@@ -237,15 +254,25 @@ def container(name, run):
     return {"id": parts[0], "image_tag": parts[1].rpartition(":")[2], "started": parts[2]}
 
 
+def mounted_sha256(run):
+    found = re.match(r"([0-9a-f]{64})\s", run("docker", "exec", "cabin-backend", "sha256sum", MOUNTED_CATALOG))
+    if not found:
+        raise Unavailable("the mounted catalog could not be hashed")
+    return found.group(1)
+
+
 def backend_identity(run, get):
     before = container("cabin-backend", run)
+    mounted = mounted_sha256(run)
     found = BACKEND_LINE.findall(run("docker", "logs", "--since", before["started"], "cabin-backend"))
     if len(found) != 1:
         raise Unavailable("no identity line since this start (rotated?)" if not found else "several identity lines")
     source, sha256 = found[0]
     if sha256 == "none":
         raise Unavailable("the backend loaded no catalog")
-    return before, {"sha256": sha256, "source": source}
+    if mounted_sha256(run) != mounted:
+        raise Unavailable("the mounted catalog changed while it was being read")
+    return before, {"sha256": sha256, "source": source, "mounted_sha256": mounted}
 
 
 def ui_identity(run, get):
@@ -300,7 +327,7 @@ def load(path):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=["plan", "observe", "verdict"])
+    parser.add_argument("step", choices=["plan", "dispatch", "observe", "verdict"])
     parser.add_argument("--out")
     parser.add_argument("--plan")
     parser.add_argument("--evidence")
@@ -313,15 +340,17 @@ def main(argv):
         repo, github = Repo(), GitHub(os.environ["GITHUB_REPOSITORY"])
         result = {"current": build_plan(repo, github, run_parity, time.time())}
         if args.previous_ref and args.previous_ref != repo.resolve("origin/main"):
-            result["previous"] = build_plan(repo, github, lambda _: True, time.time(), args.previous_ref, dispatch=False)
+            result["previous"] = build_plan(repo, github, lambda _: True, time.time(), args.previous_ref)
+    elif args.step == "dispatch":
+        done = build_plan(Repo(), GitHub(os.environ["GITHUB_REPOSITORY"]), run_parity, time.time(), dispatch=True)
+        for name, item in done.items():
+            print(f"{name}: {item['state']}, dispatch {(item['dispatched'] or 'none')[:60]}")
+        return 1 if any(str(i["dispatched"]).startswith("unconfirmed") for i in done.values()) else 0
     else:
         plan = load(args.plan) or {}
         rows = verdict(plan.get("current", {}), load(args.evidence), plan.get("previous"))
         lines = ["### Ontology release", "", "| Consumer | Publication bytes | Outcome | Why |", "|---|---|---|---|"]
         lines += [f"| {n} | `{(sha or '')[:12]}` | **{o}** | {why} |" for n, sha, o, why in rows]
-        for name, item in plan.get("current", {}).items():
-            if item.get("dispatched"):
-                lines.append(f"\n{name}: dispatch {item['dispatched'][:60]}")
         text = "\n".join(lines) + "\n"
         print(text)
         summary = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -73,6 +73,12 @@ check "moved, an input differs: fails" "! bash $W/temp/pin-check.sh >$W/out 2>&1
 git -C "$W/deploy" reset -q --hard "$C1"; echo edit >"$W/deploy/svc/app.txt"
 check "an input edited by hand: fails" "! bash $W/temp/pin-check.sh >/dev/null 2>&1"
 
+echo "pin: validation before the checkout moves"
+fresh; commit scripts/ok.sh 'test -f "$1/svc/app.txt"' >/dev/null; C1=$(commit scripts/no.sh 'exit 1')
+check "a failed validation leaves the checkout where it was" "! PIN_VALIDATE=scripts/no.sh pin $C1 && grep -q 'was not moved' $W/out && [ \$(head_of) = $C0 ] && [ ! -s $W/env ]"
+check "a missing validation script fails the same way" "! PIN_VALIDATE=scripts/none.sh pin $C1 && [ \$(head_of) = $C0 ]"
+check "a passed validation moves it" "PIN_VALIDATE=scripts/ok.sh pin $C1 && [ \$(head_of) = $C1 ]"
+
 echo "pin: rerun and another writer"
 fresh; C1=$(commit svc/app.txt v1); pin "$C1"; echo junk >"$OUT/left-over"
 check "a rerun gives the same source, without left-overs" "pin $C1 && [ \$(cat $OUT/svc/app.txt) = v1 ] && [ ! -e $OUT/left-over ]"

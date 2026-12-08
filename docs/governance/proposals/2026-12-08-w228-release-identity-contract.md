@@ -17,15 +17,19 @@ Family Hub is not a consumer.
 
 ## What drives the deployment
 
-The existing path triggers: a source change forces a regenerated artifact (the catalog gate checks parity), and the regenerated file is under the consumer's trigger paths. Each of the two deploys runs the parity check on its pinned source before it tests or builds. A publication that does not match its sources stops there, and the running service is not touched. This also stops any other deploy of that service until the artifact is regenerated.
+The existing path triggers: a source change forces a regenerated artifact (the catalog gate checks parity), and the regenerated file is under the consumer's trigger paths.
 
-If no run exists at all for a publication 15 minutes after its commit, the verifier dispatches that deploy workflow from `main`, once. The receipt is a commit status `release-dispatch/<consumer>/<hash>` on the publication commit, written before the dispatch; the decision job runs one at a time. A dispatched run is judged like any other: its commit must contain the publication commit and carry the same artifact bytes. A failed, cancelled or skipped run is not dispatched again, and neither is a dispatch that failed.
+Both of the two deploys validate the requested commit before the deploy checkout moves. The commit is exported to the job's temporary directory, and `scripts/ontology/check-parity.sh` regenerates both artifacts there, in a container with no network, and compares the full output. A matching source stamp is not enough. A mismatch stops the run: the shared checkout, including the mounted `docs/`, is not moved, and nothing is built or replaced. Because both generators are checked, an invalid artifact for one service also stops the other service's deploy until it is regenerated. The first run on the host pulls the Python base image and two packages; if that fails, the deploy fails.
+
+If no run exists at all for a publication 15 minutes after its commit, the verifier dispatches that deploy workflow from `main`. This is at most one attempt, not guaranteed delivery. Before dispatching, the job creates the git ref `refs/release-receipts/<consumer>/<publication commit>-<sha256>`, which points at an annotated tag object holding the consumer, workflow, publication commit, hash, `main` at dispatch and the claim time. GitHub refuses to create a ref that exists, so two runs cannot both claim. If a claim exists and no run is listed, the state is reported as unconfirmed and is not retried. Only the `dispatch` job has write permission, and it runs one at a time. A dispatched run is judged like any other: its commit must contain the publication commit and carry the same artifact bytes. A failed, cancelled or skipped run is not dispatched again.
+
+Every verify run recomputes both publications from `main`, so a run that GitHub drops or coalesces loses no work. An API or token failure is `UNAVAILABLE`, never an empty run list.
 
 ## Outcomes
 
 | Outcome | Meaning |
 |---|---|
-| COMPLETE | a run of this publication finished its deploy step, the running image is from such a run, and the service shows these bytes |
+| COMPLETE | a run of this publication finished its deploy step, the running image is from such a run, and the service shows these bytes (the backend's mounted file included) |
 | PENDING | a run is in progress |
 | INVALID-PUBLICATION | the artifact does not match a regeneration |
 | INCOMPLETE-MISSING / -FAILED / -SKIPPED-OR-CANCELLED | no run finished its deploy step |
@@ -41,7 +45,8 @@ After either deploy completes, on a push of a publication path, hourly, and by h
 
 ## Limits
 
-- The `docs/` mount stays mutable: a later reset plus a restart can load a different catalog. This is reported, not prevented.
+- **The validation covers two of the five workflows that move the deploy checkout.** `deploy-cabin-discovery`, `deploy-production-stack` and `rotate-secrets` can still move the mounted `docs/` to an invalid publication. The verifier reports it (`INVALID-PUBLICATION` or `MISMATCH`) but does not prevent it. The smallest correction is for those three to run the same validation before they move the checkout, or for the backend to stop mounting the shared `docs/`. Neither is part of this change.
+- The `docs/` mount stays mutable: a later reset plus a restart can load a different catalog. The verifier compares the file mounted in the running backend, before and after reading the log, with the publication: different bytes are `MISMATCH`, a change during the observation is `UNAVAILABLE`. This is reported, not prevented.
 - The UI proof is the hash compiled into the served bundle, not a hash of the bundle.
 - The identity line is read from the container log. A rotated log reports UNAVAILABLE until the next restart.
 - Nothing rolls back automatically. Recovery is a revert of the publication commit through the same pipeline.

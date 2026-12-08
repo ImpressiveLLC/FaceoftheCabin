@@ -87,6 +87,8 @@ jobs:
             docs \
             scripts/host/cabin-env-check
         env:
+          # R1b: both generated ontology files must match their sources, or the checkout is not moved.
+          PIN_VALIDATE: scripts/ontology/check-parity.sh
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
       # Found 2026-08-07: docker-compose.m920q.yml holds cabin-backend's
@@ -206,14 +208,6 @@ jobs:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
           CABIN_ENV_DEPLOY: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
           CABIN_ENV_OWNER: ${{ vars.CABIN_ENV_OWNER_PATH || '/home/nate/FaceoftheCabin' }}
-
-      - name: Publication parity -- the committed catalog equals a regeneration
-        # R1b: a catalog that does not match its sources never reaches the build, so the running service is untouched.
-        if: steps.guard.outputs.relevant == 'true'
-        run: |
-          cd "$BUILD_SOURCE"
-          docker build -q -f scripts/ontology/Dockerfile.parity -t ontology-parity:check .
-          docker run --rm --network none ontology-parity:check scripts/ontology/generate_catalog.py --check
 
       - name: Run tests (mvn test) -- deploy stops here on failure
         if: steps.guard.outputs.relevant == 'true'
