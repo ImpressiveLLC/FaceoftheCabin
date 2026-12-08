@@ -54,6 +54,25 @@ check "different inputs: stops as superseded" "! pin $C1 && grep -q superseded $
 check "and leaves the checkout, the export and the job env untouched" "[ \$(head_of) = $C2 ] && [ ! -e $OUT ] && [ ! -s $W/env ]"
 check "a second input path counts too" "! pin $C1 docs svc"
 
+echo "pin: advancing main with configuration and docs changes"
+for changed in cabin-orchestration-platform/infra/docker-compose.m920q.yml docs/ontology.yaml cabin-orchestration-platform/infra/init-db/01.sql; do
+  fresh; C1=$(commit svc/app.txt v1); C2=$(commit "$changed" new)
+  P="svc cabin-orchestration-platform/infra/docker-compose.m920q.yml docs cabin-orchestration-platform/infra/init-db"
+  check "$changed only on the tip: the requested commit's configuration is used" "pin $C1 $P && [ \$(head_of) = $C1 ] && [ ! -e $W/deploy/$changed ]"
+  git -C "$W/deploy" reset -q --hard "$C2"
+  check "$changed already in the checkout: superseded" "! pin $C1 $P && grep -q superseded $W/out && [ \$(head_of) = $C2 ]"
+done
+
+echo "pin: the check before up"
+fresh; C1=$(commit svc/app.txt v1); C2=$(commit docs/note.txt n); C3=$(commit svc/app.txt v3); pin "$C1" svc
+check "nothing moved: the check passes" "bash $W/temp/pin-check.sh"
+git -C "$W/deploy" reset -q --hard "$C2"
+check "moved, inputs identical: passes" "bash $W/temp/pin-check.sh"
+git -C "$W/deploy" reset -q --hard "$C3"
+check "moved, an input differs: fails" "! bash $W/temp/pin-check.sh >$W/out 2>&1 && grep -q 'changed during this run' $W/out"
+git -C "$W/deploy" reset -q --hard "$C1"; echo edit >"$W/deploy/svc/app.txt"
+check "an input edited by hand: fails" "! bash $W/temp/pin-check.sh >/dev/null 2>&1"
+
 echo "pin: rerun and another writer"
 fresh; C1=$(commit svc/app.txt v1); pin "$C1"; echo junk >"$OUT/left-over"
 check "a rerun gives the same source, without left-overs" "pin $C1 && [ \$(cat $OUT/svc/app.txt) = v1 ] && [ ! -e $OUT/left-over ]"

@@ -5,6 +5,7 @@
 # Usage: deploy-ui.sh <compose directory> <image tag, normally the git short SHA>
 # BUILD_SOURCE, if set, is a copy of the repository to build from (scripts/pin-build-source.sh). Compose still runs
 # in the compose directory; only the two build contexts change.
+# PIN_CHECK, if set, is a script run after the build and before `up`; if it fails, nothing is replaced.
 # A failed build stops before anything is replaced. A failed `up` or health check redeploys the previous images
 # through docker compose, and the script still exits non-zero.
 set -euo pipefail
@@ -119,6 +120,7 @@ if [ -n "${BUILD_SOURCE:-}" ]; then
 fi
 
 UI_IMAGE_TAG="$TAG" compose ${BUILD_OVERRIDE[@]+"${BUILD_OVERRIDE[@]}"} build "${SERVICES[@]}"
+[ -z "${PIN_CHECK:-}" ] || bash "$PIN_CHECK"
 
 if UI_IMAGE_TAG="$TAG" compose up -d --no-deps --no-build "${SERVICES[@]}" && wait_healthy "${SERVICES[@]}"; then
   for s in "${SERVICES[@]}"; do docker tag "$s:$TAG" "$s:latest"; done

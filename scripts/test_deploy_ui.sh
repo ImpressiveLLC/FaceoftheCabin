@@ -120,5 +120,7 @@ check "the build gets the context override" 'log | grep -qE "compose -f docker-c
 check "up does not get the override" 'log | grep -qE "compose -f docker-compose.yml -f docker-compose.m920q.yml up -d"'
 setup; BUILD_SOURCE="$T/nowhere" run
 check "a missing pinned source stops before any build" '[ $RC -ne 0 ] && ! log | grep -q " build "'
+setup; echo 'exit 1' >"$T/pin-check.sh"; PIN_CHECK="$T/pin-check.sh" run
+check "a failed pin check stops after the build, before anything is replaced" '[ $RC -ne 0 ] && log | grep -q " build " && ! log | grep -q " up "'
 
 [ $FAILS -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; cat "$T/out"; exit 1; }

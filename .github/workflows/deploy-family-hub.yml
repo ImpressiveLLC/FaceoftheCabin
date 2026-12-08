@@ -177,7 +177,7 @@ jobs:
       # cabin-backend/postgres/kafka/grafana are deliberately NOT included; they have their own rollout.
       - name: Rebuild, restart and health-check family-hub + cabin-ui
         run: |
-          bash "$BUILD_SOURCE/scripts/deploy-ui.sh" "$DEPLOY_PATH/cabin-orchestration-platform/infra" "$BUILD_SHA"
+          PIN_CHECK="$RUNNER_TEMP/pin-check.sh" bash "$BUILD_SOURCE/scripts/deploy-ui.sh" "$DEPLOY_PATH/cabin-orchestration-platform/infra" "$BUILD_SHA"
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 

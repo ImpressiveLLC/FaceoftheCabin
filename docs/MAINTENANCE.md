@@ -137,14 +137,20 @@ defense-in-depth on top of that.
 **The backend and UI deploys build the commit they were started for (W-227).**
 `scripts/pin-build-source.sh` exports that commit into the job's own temporary
 directory; their tests and image builds read only that copy, and the image tag is
-that commit. The deploy checkout still supplies compose files, env files and the
-`docs/` mount, and these two workflows only move it forward. A run that finds the
-checkout already ahead, with different build inputs, fails as **superseded**:
+that commit. This is **not an isolated deployment**: the deploy checkout still
+supplies compose files, env files and mounted directories (`docs/`, `init-db`),
+and these two workflows only move it forward. A run that finds the checkout
+already ahead, with a difference in anything it reads, fails as **superseded**:
 start the workflow again from `main` with **Run workflow** (Re-run keeps the old
 commit). This includes a change to either compose file, even one for another
-service. The discovery, production-stack and secret-rotation workflows still reset
-to `origin/main` and build from the checkout. There is one self-hosted runner, so
-jobs do not overlap; add a second only together with a lock around the checkout.
+service, and for the backend any change under `docs/`.
+
+**Serialization assumption, not enforced.** There is one self-hosted runner, so
+jobs do not overlap. Just before `up`, each of the two runs checks that its inputs
+in the checkout still match its commit. A write during `up`, or a later reset that
+changes the live `docs/` mount, is not caught: the discovery, production-stack and
+secret-rotation workflows still reset to `origin/main` and build from the checkout.
+Do not add a second runner without a lock that all five workflows take.
 
 **Host-only files stay owned by the interactive clone.** Three gitignored
 files exist only on the host — `cabin-orchestration-platform/.env`,

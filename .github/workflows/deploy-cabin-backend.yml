@@ -79,7 +79,10 @@ jobs:
           git fetch origin main
           # The pin script is read from the requested commit, so the first run after a change uses the new one.
           git show "$GITHUB_SHA:scripts/pin-build-source.sh" > "$RUNNER_TEMP/pin-build-source.sh"
-          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source"             cabin-orchestration-platform/backend \n            cabin-orchestration-platform/infra/docker-compose.yml \n            cabin-orchestration-platform/infra/docker-compose.m920q.yml
+          bash "$RUNNER_TEMP/pin-build-source.sh" "$DEPLOY_PATH" "$GITHUB_SHA" "$RUNNER_TEMP/pinned-source"             cabin-orchestration-platform/backend \n            cabin-orchestration-platform/infra/docker-compose.yml \n            cabin-orchestration-platform/infra/docker-compose.m920q.yml \
+            cabin-orchestration-platform/infra/init-db \
+            docs \
+            scripts/host/cabin-env-check
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
 
@@ -314,6 +317,7 @@ jobs:
           echo "Previous image: ${PREVIOUS_IMAGE:-<none, first deploy>}"
 
           IMAGE_TAG="$SHA" $COMPOSE -f "$OVERRIDE" build cabin-backend
+          bash "$RUNNER_TEMP/pin-check.sh"
           IMAGE_TAG="$SHA" $COMPOSE up -d cabin-backend
 
           # Sprint 5 WSJF #1 (r7 handover): HaTokenCabinHealthIndicator/

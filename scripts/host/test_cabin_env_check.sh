@@ -117,10 +117,14 @@ EOF
 "$PY" "$W/extract.py" "$WORKFLOW" >"$W/step.sh" || { echo "FAIL: could not extract the deploy step"; exit 1; }
 mkdir -p "$W/repo/$I"
 export RUNNER_TEMP="$W" BUILD_SHA=newsha1 BUILD_SOURCE="$W/src"
+: >"$W/pin-check.sh"
 deploy() { rm -f "$W/running_tag"; DEPLOY_PATH="$W/repo" bash -e "$W/step.sh" >"$W/out" 2>&1; echo $?; }
 
 echo newsha1 >"$W/healthy_tags"; : >"$W/backend_log"
 check "a healthy new image deploys" "[ \$(deploy) = 0 ] && grep -q 'DEPLOY SUCCEEDED' $W/out"
+echo 'exit 1' >"$W/pin-check.sh"; : >"$W/argv.log"
+check "a failed pin check stops before compose up" "[ \$(deploy) = 1 ] && ! grep -q ' up ' $W/argv.log"
+: >"$W/pin-check.sh"
 echo previous1 >"$W/healthy_tags"
 check "unhealthy new image, healthy rollback: fails and says the previous image is healthy" "[ \$(deploy) = 1 ] && grep -q 'previous image is healthy' $W/out && ! grep -q 'ROLLBACK DID NOT RECOVER' $W/out"
 : >"$W/healthy_tags"; echo 'FATAL: password authentication failed for user "cabin"' >"$W/backend_log"

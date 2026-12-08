@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 # Give one deploy run a private copy of exactly the commit it was started for (R1a).
 #
-# Usage: pin-build-source.sh <deploy checkout> <full commit SHA> <export dir named pinned-source> <build input path>...
+# Usage: pin-build-source.sh <deploy checkout> <full commit SHA> <export dir named pinned-source> <input path>...
+# The input paths are everything the run reads: build sources, and what compose and the containers read from the
+# checkout (compose files, mounted directories, checkout scripts the workflow runs).
 #
 # Five workflows reset the same deploy checkout, so tests and image builds must not read it. This exports the
 # requested commit with `git archive` into the job's own temporary directory; nothing else writes there.
 #
-# The deploy checkout itself is still where compose files, env files and the docs mount are read from. It only
-# moves forward, to the requested commit. If it is already ahead of that commit, the run continues only when the
-# listed build inputs are identical in both; otherwise it stops as superseded, so a late run never puts older
-# code next to newer configuration. The caller has already refused a dirty or off-branch checkout.
+# This is not an isolated deployment. Compose files, env files and mounted directories are still read from the
+# shared checkout. It only moves forward, to the requested commit. If it is already ahead of that commit, the run
+# continues only when the listed inputs are identical in both; otherwise it stops as superseded, so a late run
+# never puts older code next to newer configuration. The caller has already refused a dirty or off-branch checkout.
+#
+# Serialization assumption: one self-hosted runner, so no other job writes the checkout during a run. It is not
+# enforced here. pin-check.sh, written next to the export, is run just before `up` and fails if a tracked input in
+# the checkout no longer matches the requested commit. A write during `up` or later is not caught.
 set -euo pipefail
 
 die() { echo "::error::$*" >&2; exit 1; }
@@ -28,7 +34,7 @@ if git -C "$REPO" merge-base --is-ancestor "$HEAD_BEFORE" "$REQUESTED"; then
   git -C "$REPO" reset --quiet --hard "$REQUESTED"
 elif git -C "$REPO" merge-base --is-ancestor "$REQUESTED" "$HEAD_BEFORE"; then
   git -C "$REPO" diff --quiet "$REQUESTED" "$HEAD_BEFORE" -- "$@" ||
-    die "superseded: the deploy checkout is at $HEAD_BEFORE, whose build inputs differ from $REQUESTED. Run this workflow again from main (Run workflow), not Re-run."
+    die "superseded: the deploy checkout is at $HEAD_BEFORE, whose inputs for this run differ from $REQUESTED. Run this workflow again from main (Run workflow), not Re-run."
 else
   die "the deploy checkout ($HEAD_BEFORE) and $REQUESTED have diverged"
 fi
@@ -42,6 +48,15 @@ git -C "$REPO" ls-files --others --ignored --exclude-standard --directory -- "$@
 rm -rf -- "$OUT"
 mkdir -p "$OUT"
 git -C "$REPO" archive "$REQUESTED" | tar -x -C "$OUT"
+
+PIN_CHECK="$(dirname "$OUT")/pin-check.sh"
+{
+  echo 'set -eu'
+  printf 'git -C %q diff --quiet %q --' "$REPO" "$REQUESTED"; printf ' %q' "$@"; echo ' || {'
+  echo '  echo "::error::the deploy checkout changed during this run: its inputs no longer match the requested commit. Nothing was replaced."'
+  echo '  exit 1'
+  echo '}'
+} >"$PIN_CHECK"
 
 SHORT=$(git -C "$REPO" rev-parse --short "$REQUESTED")
 echo "requested commit: $REQUESTED"
