@@ -764,9 +764,9 @@ body {
   flex-wrap: wrap;
   margin-bottom: 8px;
 }
-/* As wide as the plot can draw at its tallest (100px of a 560 by 120 view), so the scale text lines up with it. */
+/* The plot uses its containing panel width; labels remain unscaled HTML. */
 .sensor-history-plot {
-  max-width: calc(100px * 560 / 120);
+  width: 100%;
   margin: 0 auto 8px;
 }
 .sensor-history-chart {
@@ -3228,7 +3228,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
 /* ─── Mobile Monitoring layout (2026-11-05) ────────────────────────────────
    Found on a phone: the Signal theme's 200px minimum column left one KPI tile per row (the content area is about 260px once the nav rail and
    padding are taken out), and the See/Change/Add/Remove row could not wrap, so it ran past the right edge. Rule of 3 for the grid:
-     up to 600px   2 columns (three would leave each tile about 80px, too narrow for a 22px reading)
+     up to 600px   content-fit columns after the mobile rail releases the full viewport width
      601 to 900px  3 columns
      over 900px    the auto-fill grids above (3 or more as width allows)
    The theme-qualified selectors are needed because the Signal grid and tile rules are more specific than the plain ones. */
@@ -3238,7 +3238,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
 }
 @media (max-width: 600px) {
   .panel-content { padding: 14px 12px; }
-  .kpi-grid, [data-theme="signal"] .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .kpi-grid, [data-theme="signal"] .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr)); gap: 8px; }
   .kpi-tile, [data-theme="signal"] .kpi-tile { padding: 12px 10px 14px; min-width: 0; }
   .kpi-value, [data-theme="signal"] .kpi-value { font-size: 20px; }
   /* Tab row: equal-width buttons that fit the screen; the location hint drops to its own line. */
@@ -3274,4 +3274,58 @@ select option { background: var(--bg-secondary); color: var(--text); }
 @media (max-width: 850px) {
   .camera-event-workspace { grid-template-columns: minmax(0, 1fr); }
   .camera-selected-event { position: static; }
+}
+
+/* Mobile workspace: navigation takes height, never scarce chart width.
+   Keep native disclosure semantics and every destination reachable. */
+.nav-more { display: contents; }
+.nav-more > summary { display: none; }
+.nav-more-items { display: contents; }
+@media (min-width: 601px) {
+  .nav-more:not([open]) > .nav-more-items { display: contents; }
+}
+@media (max-width: 600px) {
+  .app-shell { flex-direction: column-reverse; height: 100dvh; }
+  .main-area { min-width: 0; min-height: 0; }
+  .nav-rail, [data-theme="signal"] .nav-rail {
+    width: 100%; flex-direction: row; justify-content: space-around;
+    padding: 4px 4px max(4px, env(safe-area-inset-bottom)); gap: 0;
+    border-right: 0; border-top: 1px solid var(--border);
+    position: relative; z-index: 20; overflow: visible;
+  }
+  .nav-rail > .nav-item, .nav-more { flex: 1; min-width: 0; }
+  .nav-rail .nav-item, [data-theme="signal"] .nav-rail .nav-item {
+    width: 100%; min-height: 48px; padding: 4px 2px; border-left: 0;
+  }
+  .nav-rail .nav-logo { display: none; }
+  .nav-rail .nav-label, [data-theme="signal"] .nav-rail .nav-label {
+    font-size: 10px; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere;
+  }
+  .nav-more { display: block; }
+  .nav-more > summary { display: flex; list-style: none; }
+  .nav-more > summary::-webkit-details-marker { display: none; }
+  .nav-more:not([open]) > .nav-more-items { display: none; }
+  .nav-more[open] > .nav-more-items {
+    display: flex; position: absolute; bottom: 100%; right: 4px;
+    width: min(280px, calc(100vw - 8px)); padding: 8px; gap: 4px;
+    background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .main-toolbar { height: auto; min-height: 48px; padding: 8px 12px; flex-wrap: wrap; gap: 8px; }
+  .toolbar-right { flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .panel-content .panel-content { padding-left: 0; padding-right: 0; }
+  .sensor-history-panel { padding: 10px 6px; }
+  .kpi-tile, [data-theme="signal"] .kpi-tile { padding: 10px 6px; }
+  .kpi-value { overflow-wrap: anywhere; }
+  .kiosk-mode .nav-rail { display: none; }
+}
+
+@media (max-width: 600px) {
+  .main-toolbar .kiosk-toggle { position: static; padding: 6px 8px; }
+}
+
+/* Short landscape screens keep kiosk controls out of the scrolling sidebar. */
+@media (max-height: 500px) {
+  .main-toolbar { height: auto; min-height: 48px; flex-wrap: wrap; gap: 8px; }
+  .toolbar-right { flex-wrap: wrap; gap: 8px; min-width: 0; }
+  .main-toolbar .kiosk-toggle { position: static; padding: 6px 8px; }
 }
