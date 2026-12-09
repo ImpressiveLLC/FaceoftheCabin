@@ -10,7 +10,7 @@ describe('mobile navigation disclosure', () => {
     const { container } = render(<ThemeProvider><NavRail active="MONITORING" onSelect={select} alertLevels={{ RULES_ENGINE: 'critical' }} /></ThemeProvider>);
     expect(container.querySelectorAll('button[data-destination]')).toHaveLength(8);
     const details = container.querySelector('details');
-    expect(details.querySelector('summary').title).toContain('CRITICAL');
+    expect(details.querySelector('summary').getAttribute('aria-label')).toBe('More — CRITICAL alert');
     details.open = true;
     fireEvent.click(screen.getByRole('button', { name: 'Rules & Alerts' }));
     expect(select).toHaveBeenCalledWith('RULES_ENGINE');

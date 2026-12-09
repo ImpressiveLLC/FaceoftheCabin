@@ -10836,6 +10836,7 @@ export function NavRail({ active, onSelect, alertLevels = {}, children }) {
       if (e.key === "Escape" && !window.matchMedia?.("(min-width: 601px)").matches) { moreRef.current.open = false; moreRef.current.querySelector("summary").focus(); }
     }}>
       <summary className={["nav-item", secondary.some(p => p.id === active) ? "nav-active" : "", moreLevel ? `nav-${moreLevel}` : ""].filter(Boolean).join(" ")}
+        aria-label={moreLevel ? `More — ${moreLevel === "critical" ? "CRITICAL alert" : "attention needed"}` : "More destinations"}
         title={moreLevel ? `More — ${moreLevel === "critical" ? "CRITICAL" : "attention needed"}` : "More destinations"}>
         {moreLevel === "critical" ? <AlertTriangle size={20} className="nav-alert-icon nav-alert-critical" /> : <span aria-hidden="true">•••</span>}
         <span className="nav-label">More</span>

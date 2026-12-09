@@ -98,3 +98,44 @@ test('M1 responsive disclosure and kiosk preserve every destination', async ({ p
   await page.getByRole('switch', { name: /kiosk/i }).click();
   await expect(page.locator('.nav-rail')).toBeVisible();
 });
+
+for (const theme of ['modern', 'signal']) {
+  test(`M1 ${theme}: More fits and toggles, final card clears navigation, landscape stays usable`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await fixture(page, theme);
+    const summary = page.locator('.nav-more summary');
+    await summary.click();
+    for (const button of await page.locator('.nav-more-items button').all()) {
+      const box = await button.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      expect(box.y + box.height).toBeLessThanOrEqual(700);
+      expect(await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+    }
+    await summary.click();
+    await expect(page.locator('.nav-more')).not.toHaveAttribute('open');
+    const lastCard = page.locator('.kpi-tile').last();
+    await lastCard.scrollIntoViewIfNeeded();
+    const card = await lastCard.boundingBox();
+    const rail = await page.locator('.nav-rail').boundingBox();
+    // Subpixel border rounding may differ by half a CSS pixel.
+    expect(card.y + card.height).toBeLessThanOrEqual(rail.y + 1);
+    await page.setViewportSize({ width: 844, height: 390 });
+    const chart = page.getByRole('img', { name: 'Sensor history chart' });
+    await chart.scrollIntoViewIfNeeded();
+    expect((await chart.boundingBox()).width).toBeGreaterThanOrEqual(600);
+    for (const button of await page.locator('.nav-rail button[data-destination]').all()) {
+      await button.scrollIntoViewIfNeeded();
+      await expect(button).toBeInViewport();
+      expect(await button.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}

@@ -3322,3 +3322,8 @@ select option { background: var(--bg-secondary); color: var(--text); }
 @media (max-width: 600px) {
   .main-toolbar .kiosk-toggle { position: static; padding: 6px 8px; }
 }
+
+/* Short landscape screens keep kiosk controls out of the scrolling sidebar. */
+@media (max-height: 500px) {
+  .main-toolbar .kiosk-toggle { position: static; padding: 6px 8px; }
+}
