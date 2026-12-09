@@ -2147,7 +2147,7 @@
 
 <script src="./hub-activities.js?v=20261209" defer></script>
 <link rel="stylesheet" href="./unicorn-pong.css?v=20261209">
-<link rel="stylesheet" href="./unicorn-pong-entry.css?v=20261209">
+<link rel="stylesheet" href="./unicorn-pong-entry.css?v=20261209b">
 <script src="./unicorn-pong.js?v=20261209" defer></script>
 </head>
 <body>
@@ -2274,7 +2274,10 @@
 
   <!-- BOTTOM: Photo nav -->
   <div id="bottom-bar">
-    <div id="photo-counter">–</div>
+    <div class="bottom-bar-identity">
+      <img class="bottom-bar-unicorn" src="./brand/unicorn-head.svg" width="24" height="24" alt="">
+      <div id="photo-counter">–</div>
+    </div>
     <div id="photo-dots"></div>
     <div style="display:flex;align-items:center;gap:12px;">
       <button id="next-photo-btn" onclick="nextPhoto()">▶ Next Photo</button>

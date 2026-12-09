@@ -23,8 +23,21 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     const page = await browser.newPage({ viewport, reducedMotion: 'reduce' });
     await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/family-hub.html?kiosk=1`);
-    // Auth is outside this local check; expose the existing settings surface.
-    await page.evaluate(() => { document.getElementById('auth-overlay').classList.add('hidden'); toggleSettings(); });
+    // Auth is outside this local check; expose the signed-in hub fixture.
+    await page.evaluate(() => document.getElementById('auth-overlay').classList.add('hidden'));
+    const bannerMark = page.locator('#bottom-bar img.bottom-bar-unicorn');
+    await bannerMark.scrollIntoViewIfNeeded();
+    assert.equal(await bannerMark.isVisible(), true);
+    assert.equal(await bannerMark.evaluate(img => img.complete && img.naturalWidth > 0 && img.alt === ''), true);
+    assert.equal(await page.locator('#bottom-bar [data-unicorn-pong]').count(), 0);
+    assert.equal(await page.locator('#next-photo-btn').isVisible(), true);
+    assert.equal(await page.locator('#bottom-bar').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    if (viewport.width === 390) {
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      const bounds = await bannerMark.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
+    }
+    await page.evaluate(() => toggleSettings());
     const entry = page.getByRole('button', { name: 'Unicorn Pong screensaver', exact: true });
     await entry.waitFor({ state: 'visible' });
     assert.equal(await page.locator('dialog.unicorn-pong').count(), 0);
@@ -59,7 +72,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     }
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('kiosk-mode')), false);
     await page.close();
-    console.log(`PASS Family Hub ${viewport.width}px: optional entry, SVG load, keyboard open/close, reduced motion, focus return, kiosk/settings preserved, single dialog`);
+    console.log(`PASS Family Hub ${viewport.width}px: lower-banner SVG visible without overflow, optional entry, keyboard open/close, reduced motion, focus return, kiosk/settings preserved, single dialog`);
     }
   } finally {
     if (browser) await browser.close();

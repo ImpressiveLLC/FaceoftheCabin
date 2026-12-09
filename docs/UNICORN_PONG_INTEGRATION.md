@@ -7,6 +7,9 @@ logos, crests, favicons and tree assets remain unchanged.
 - Cabin: a small entry at the bottom of the scrolling panel content, excluded
   from demo-token views to preserve their existing no-image camera placeholder.
 - Family Hub: a small marked entry in Settings > Display.
+- Family Hub's lower photo-navigation banner also shows the approved mark
+  decoratively at 24px, sharing the counter's existing space. It adds no
+  second screensaver launch control; photo navigation remains unchanged.
 - Both buttons are labelled **Unicorn Pong screensaver**, announce a dialog,
   and use the approved `brand/unicorn-head.svg` as a decorative 32px mark.
 - The shared classic script delegates `[data-unicorn-pong]` clicks, so it
@@ -49,7 +52,7 @@ app, separate from the shared module.
 - Cabin: `npm run build` checks production bundling and static asset output.
 - Family Hub: `npm run test:unicorn-pong` exercises the actual HTML and script
   in Chromium at 390px and 1280px, with remote requests blocked. Checks optional entry,
-  SVG load, keyboard activation, reduced motion, Escape, focus return,
+  lower-banner SVG visibility and no overflow at 390px, keyboard activation, reduced motion, Escape, focus return,
   preservation of kiosk/settings, and reopening without a duplicate dialog.
   The normal `npm test` also includes this check.
 - Outside Pong, Escape retains the original behavior: Cabin exits kiosk;
