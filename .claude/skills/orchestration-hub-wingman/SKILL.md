@@ -195,3 +195,7 @@ Procedure, templates and the first profile: `references/stand-in-role.md`. Metho
 | `references/pattern-mining.md` | learning a peer's or a process's patterns from a record; sizing a dig by time and tokens; statistics cautions; interpolation |
 | `docs/governance/rte/context-registry.md` | where anything lives, who talks to whom |
 | `docs/governance/rte/schedule.md` | committed RTE rules and critical path |
+
+## Executable requirements and context recovery (Nate, 2026-12-08)
+
+For behavior planning, implementation, review and handoff, use [Executable requirements as durable knowledge](references/executable-requirements.md). Recover source requirements and prior evidence before asking; require a meaningful failure-detecting check, CI execution and requirement-to-evidence traceability. Ontology/registry variation belongs in fixtures and boundary contracts, not hardcoded current inventory. Local, hosted, deployed and human-accepted results stay distinct. This does not broaden execution authority or require tests for prose-only edits.

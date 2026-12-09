@@ -183,3 +183,7 @@ on the PR is satisfied; and Nate's authorization covers this PR.
   go away.
 - Merge because "it's mergeable" — mergeable means git can combine it, not
   that it is next, tested, approved and agreed.
+
+## Executable requirements and context recovery (Nate, 2026-12-08)
+
+For behavior planning, implementation, review and handoff, use [Executable requirements as durable knowledge](../orchestration-hub-wingman/references/executable-requirements.md). Recover source requirements and prior evidence before asking; require a meaningful failure-detecting check, CI execution and requirement-to-evidence traceability. Ontology/registry variation belongs in fixtures and boundary contracts, not hardcoded current inventory. Local, hosted, deployed and human-accepted results stay distinct. This does not broaden execution authority or require tests for prose-only edits.
