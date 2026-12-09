@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Smrekar Family Hub</title>
   <link rel="stylesheet" href="./kiosk.css?v=20261115">
-  <script src="./kiosk.js?v=20261115" defer></script>
+  <script src="./kiosk.js?v=20261209" defer></script>
   <link rel="icon" href="./hodgson-crest.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com/">
   <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin="">
@@ -2145,7 +2145,10 @@
 <link rel="stylesheet" href="./hub-activities.css?v=20261115">
 <script src="./hub-session.js?v=20261115" defer></script>
 
-<script src="./hub-activities.js?v=20261115" defer></script>
+<script src="./hub-activities.js?v=20261209" defer></script>
+<link rel="stylesheet" href="./unicorn-pong.css?v=20261209">
+<link rel="stylesheet" href="./unicorn-pong-entry.css?v=20261209">
+<script src="./unicorn-pong.js?v=20261209" defer></script>
 </head>
 <body>
 <nav id="kiosk-controls" class="display-controls" aria-label="Display and apps"><button type="button" data-kiosk-toggle aria-pressed="false">Kiosk mode</button>
@@ -5637,6 +5640,7 @@ function toggleSettings() {
    KEYBOARD
 ═══════════════════════════════════════════ */
 document.addEventListener('keydown', e => {
+  if (e.defaultPrevented && e.target.closest?.('dialog.unicorn-pong')) return;
   if (['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) {
     if (e.key==='Escape') { closeDashboard(); document.getElementById('settings-panel').classList.remove('open'); }
     return;
@@ -6737,6 +6741,9 @@ window.addEventListener('load', () => {
       <div class="display-controls" aria-label="Display and apps"><button type="button" data-kiosk-toggle aria-pressed="false">Kiosk mode</button>
       <button type="button" data-kiosk-fullscreen hidden>Fullscreen</button>
       <a data-cabin-link href="https://cabin.unicornpingpong.com/">FaceoftheCabin</a></div>
+      <div class="unicorn-pong-entry">
+        <button type="button" data-unicorn-pong aria-haspopup="dialog"><img src="./brand/unicorn-head.svg" width="32" height="32" alt=""><span>Unicorn Pong screensaver</span></button>
+      </div>
       <div class="s-field"><label>Family Name</label><input id="set-fname" type="text" placeholder="e.g. Smrekar"></div>
       <div class="s-field">
         <label>Slideshow Interval</label>

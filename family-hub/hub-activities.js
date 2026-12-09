@@ -68,6 +68,7 @@
   // Rail buttons: toggle the activity. Capture phase so the legacy inline
   // onclick on Dashboard/Settings does not also fire.
   document.addEventListener('click', event => {
+    if (event.target.closest?.('dialog.unicorn-pong[open]')) return;
     if (!isCompact()) return;
     const path = event.composedPath ? event.composedPath() : [event.target];
     const button = path.find(node => node.dataset && node.dataset.activityBtn);
@@ -88,6 +89,7 @@
 
   // Escape closes the focused activity first; kiosk.js only sees Escape when none is open.
   document.addEventListener('keydown', event => {
+    if (event.target.closest?.('dialog.unicorn-pong[open]')) return;
     if (event.key !== 'Escape' || !isCompact() || !current()) return;
     event.stopImmediatePropagation();
     close();

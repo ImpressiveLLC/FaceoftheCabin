@@ -45,6 +45,7 @@ document.querySelectorAll('[data-kiosk-toggle]').forEach(button => {
 });
 document.querySelectorAll('[data-kiosk-fullscreen]').forEach(button => button.addEventListener('click', fullscreen));
 document.addEventListener('keydown', event => {
+  if (event.defaultPrevented && event.target.closest?.('dialog.unicorn-pong')) return;
   if (event.key === 'Escape' && enabled) { enabled = false; render(); }
 });
 document.addEventListener('fullscreenchange', render);
