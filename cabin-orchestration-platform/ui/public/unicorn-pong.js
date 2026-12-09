@@ -62,7 +62,7 @@
     night: ['#101c3d', '#344977', '#c4d9ff', '#9684ed']
   };
   const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  let dialog, canvas, context, toggle, status, opener;
+  let dialog, canvas, context, toggle, opener;
   let state = createState(), paused = false, frame = 0, previous = 0;
 
   function stop() {
@@ -156,8 +156,6 @@
     unicorn(936, state.right, -1, colors, before && before.right !== state.right);
     ellipse(state.x, state.y, 12, 12, '#ffffff');
     ellipse(state.x - 3, state.y - 3, 4, 4, '#ffe4ad');
-    const description = (paused ? 'Paused' : 'Playing') + ' · ' + phase + ' sky · local device time';
-    if (status.textContent !== description) status.textContent = description;
   }
   function setPaused(value) {
     paused = value;
@@ -169,13 +167,12 @@
   function build() {
     dialog = document.createElement('dialog');
     dialog.className = 'unicorn-pong';
-    dialog.setAttribute('aria-label', 'Unicorn Pong screensaver');
-    dialog.innerHTML = '<div class="unicorn-pong__bar"><div><h2>Unicorn Pong</h2><p class="unicorn-pong__status" role="status"></p></div><div class="unicorn-pong__actions"><button type="button" data-pong-pause>Pause</button><button type="button" data-pong-close autofocus>Close</button></div></div><canvas class="unicorn-pong__canvas" role="img" aria-label="Two unicorns automatically play Pong beneath a sky that follows your local device time."></canvas>';
+    dialog.setAttribute('aria-label', 'Screen Saver');
+    dialog.innerHTML = '<div class="unicorn-pong__bar"><h2>Screen Saver</h2><div class="unicorn-pong__actions"><button type="button" data-pong-pause>Pause</button><button type="button" data-pong-close autofocus>Close</button></div></div><canvas class="unicorn-pong__canvas" role="img" aria-label="Two unicorns automatically play Pong beneath a sky that follows your local device time."></canvas>';
     document.body.appendChild(dialog);
     canvas = dialog.querySelector('canvas');
     context = canvas.getContext('2d');
     toggle = dialog.querySelector('[data-pong-pause]');
-    status = dialog.querySelector('.unicorn-pong__status');
     const close = dialog.querySelector('[data-pong-close]');
     toggle.addEventListener('click', () => setPaused(!paused));
     close.addEventListener('click', () => dialog.close());

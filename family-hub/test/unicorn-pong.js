@@ -38,7 +38,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
     }
     await page.evaluate(() => toggleSettings());
-    const entry = page.getByRole('button', { name: 'Unicorn Pong screensaver', exact: true });
+    const entry = page.getByRole('button', { name: 'Screen Saver', exact: true });
     await entry.waitFor({ state: 'visible' });
     assert.equal(await page.locator('dialog.unicorn-pong').count(), 0);
     await page.waitForTimeout(1200);
@@ -46,7 +46,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     assert.equal(await entry.locator('img').evaluate(img => img.complete && img.naturalWidth > 0), true);
     await entry.focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Unicorn Pong screensaver' });
+    const dialog = page.getByRole('dialog', { name: 'Screen Saver' });
     await dialog.waitFor({ state: 'visible' });
     assert.equal(await dialog.getByRole('button', { name: 'Resume' }).count(), 1);
     await dialog.getByRole('button', { name: 'Resume' }).click();
