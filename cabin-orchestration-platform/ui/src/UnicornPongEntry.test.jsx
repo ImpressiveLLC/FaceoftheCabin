@@ -28,14 +28,14 @@ it('supports a React entry mounted after the script without autoactivation, and 
   // Execute the exact distributed classic script before React creates its button.
   window.eval(readFileSync(path.resolve('public/unicorn-pong.js'), 'utf8'));
   const view = render(<><KioskControls /><UnicornPongEntry /></>);
-  const entry = screen.getByRole('button', { name: 'Unicorn Pong screensaver' });
+  const entry = screen.getByRole('button', { name: 'Screen Saver' });
   expect(entry.getAttribute('aria-haspopup')).toBe('dialog');
   expect(entry.querySelector('img').getAttribute('src')).toBe('/brand/unicorn-head.svg');
   vi.advanceTimersByTime(600000);
   expect(document.querySelector('dialog.unicorn-pong')).toBeNull();
   expect(frames).not.toHaveBeenCalled();
   fireEvent.click(entry.querySelector('img'));
-  const dialog = screen.getByRole('dialog', { name: 'Unicorn Pong screensaver' });
+  const dialog = screen.getByRole('dialog', { name: 'Screen Saver' });
   expect(dialog.open).toBe(true);
   expect(frames).toHaveBeenCalledTimes(1);
   fireEvent.keyDown(dialog, { key: 'Escape' });
@@ -46,7 +46,7 @@ it('supports a React entry mounted after the script without autoactivation, and 
   expect(screen.getByRole('switch', { name: 'Kiosk', checked: false })).toBeTruthy();
   view.unmount();
   render(<UnicornPongEntry />);
-  fireEvent.click(screen.getByRole('button', { name: 'Unicorn Pong screensaver' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Screen Saver' }));
   expect(document.querySelectorAll('dialog.unicorn-pong')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   expect(dialog.open).toBe(false);
