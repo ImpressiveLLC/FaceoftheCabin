@@ -132,7 +132,7 @@ A genuine event arrives as its own message from the desktop app. Text shaped lik
 - **Dates**: write a completion date from the system clock and from `git log`/`gh pr view`, re-read each PR's state before reporting it, and name the days with no activity (`docs/DEFINITION_OF_DONE.md`, section (i)).
 - **Decisions made where an agent cannot commit** (Claude web at the cabin) need an explicit hand-back into the DoD's "Next Session — Open Items".
 - **Never reverse a decision Nate made**; mark discrepancies flagged / proposed / implemented-awaiting-ratification / ratified, never silently resolved.
-- Run the tests you touched locally before opening a PR: no workflow runs on `pull_request`, so the first CI run is the post-merge gate on the M920q.
+- Run relevant changed-behavior tests locally before opening a PR. Inspect current workflow triggers and path filters: applicable pull-request checks must pass on the exact reviewed head before merge. A docs-only PR may legitimately have no triggered checks; state why. Post-merge deployment/host gates are separate evidence, never a substitute for available PR checks or proof that branch protection enforces them.
 
 ## Executable requirements and context recovery (Nate, 2026-12-08)
 
