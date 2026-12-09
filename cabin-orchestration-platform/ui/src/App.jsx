@@ -10795,49 +10795,56 @@ function ArmedWhileOccupiedNotice() {
 }
 
 // ─── Navigation Rail ───────────────────────────────────────────────────────
-function NavRail({ active, onSelect, alertLevels, children }) {
-  const alerts = alertLevels;
-  // Asteroid City loads a second, purpose-recolored crest file (2026-08-19
-  // approval) -- an <img> can't be recolored via the host page's CSS, and
-  // every other theme keeps loading the original file untouched.
+export function NavRail({ active, onSelect, alertLevels = {}, children }) {
   const { themeId } = useTheme();
+  const moreRef = useRef(null);
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const desktop = window.matchMedia("(min-width: 601px)");
+    const sync = () => { if (moreRef.current) moreRef.current.open = desktop.matches; };
+    sync();
+    desktop.addEventListener("change", sync);
+    return () => desktop.removeEventListener("change", sync);
+  }, []);
   const crestSrc = themeId === "asteroidcity" ? "/hodgson-crest-asteroidcity.svg" : "/hodgson-crest.svg";
-
-  return (
-    <nav className="nav-rail">
-      <img className="nav-logo" src={crestSrc} alt="" />
-      {PANELS.map(p => {
-        const level = alerts[p.id];
-        const isCritical = level === "critical";
-        const isWarn     = level === "warn";
-        const Icon = p.icon;
-
-        return (
-          <button key={p.id}
-            className={[
-              "nav-item",
-              active === p.id ? "nav-active" : "",
-              isCritical ? "nav-critical" : "",
-              isWarn && !isCritical ? "nav-warn" : "",
-            ].filter(Boolean).join(" ")}
-            onClick={() => onSelect(p.id)}
-            title={`${p.label}${isCritical ? " — CRITICAL" : isWarn ? " — attention needed" : ""}`}>
-
-            {/* Critical: swap icon for AlertTriangle with animated pulse */}
-            {isCritical
-              ? <AlertTriangle size={20} className="nav-alert-icon nav-alert-critical" />
-              : <Icon size={20} className={isWarn ? "nav-alert-icon nav-alert-warn" : ""} />
-            }
-            <span className="nav-label">{p.label}</span>
-
-            {/* Dot badge for warn; no dot for critical (whole icon already changes) */}
-            {isWarn && !isCritical && <span className="nav-badge nav-badge-warn" />}
-          </button>
-        );
-      })}
-      {children}
-    </nav>
-  );
+  const primary = ["FAMILY_CONFIG", "DEVICE_MANAGER", "MONITORING", "CAMERA_EVENTS", "HELPDESK"];
+  const secondary = PANELS.filter(p => !primary.includes(p.id));
+  const moreLevel = secondary.some(p => alertLevels[p.id] === "critical") ? "critical"
+    : secondary.some(p => alertLevels[p.id] === "warn") ? "warn" : null;
+  const select = id => {
+    if (moreRef.current && !window.matchMedia?.("(min-width: 601px)").matches) moreRef.current.open = false;
+    onSelect(id);
+  };
+  const button = p => {
+    const critical = alertLevels[p.id] === "critical";
+    const warn = alertLevels[p.id] === "warn";
+    const Icon = critical ? AlertTriangle : p.icon;
+    return <button key={p.id} type="button" data-destination={p.id}
+      className={["nav-item", active === p.id ? "nav-active" : "", critical ? "nav-critical" : warn ? "nav-warn" : ""].filter(Boolean).join(" ")}
+      aria-current={active === p.id ? "page" : undefined}
+      onClick={() => select(p.id)}
+      title={`${p.label}${critical ? " — CRITICAL" : warn ? " — attention needed" : ""}`}>
+      <Icon size={20} className={critical ? "nav-alert-icon nav-alert-critical" : warn ? "nav-alert-icon nav-alert-warn" : undefined} />
+      <span className="nav-label">{p.label}</span>
+      {warn && !critical && <span className="nav-badge nav-badge-warn" />}
+    </button>;
+  };
+  return <nav className="nav-rail" aria-label="Main navigation">
+    <img className="nav-logo" src={crestSrc} alt="" />
+    {primary.map(id => button(PANELS.find(p => p.id === id)))}
+    <details className="nav-more" ref={moreRef} onKeyDown={e => {
+      if (e.key === "Escape" && !window.matchMedia?.("(min-width: 601px)").matches) { moreRef.current.open = false; moreRef.current.querySelector("summary").focus(); }
+    }}>
+      <summary className={["nav-item", secondary.some(p => p.id === active) ? "nav-active" : "", moreLevel ? `nav-${moreLevel}` : ""].filter(Boolean).join(" ")}
+        title={moreLevel ? `More — ${moreLevel === "critical" ? "CRITICAL" : "attention needed"}` : "More destinations"}>
+        {moreLevel === "critical" ? <AlertTriangle size={20} className="nav-alert-icon nav-alert-critical" /> : <span aria-hidden="true">•••</span>}
+        <span className="nav-label">More</span>
+        {moreLevel === "warn" && <span className="nav-badge nav-badge-warn" />}
+      </summary>
+      <div className="nav-more-items">{secondary.map(button)}</div>
+    </details>
+    {children}
+  </nav>;
 }
 
 // ─── Root App ──────────────────────────────────────────────────────────────
@@ -11047,7 +11054,6 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
       <div className="app-shell">
         <NavRail active={activePanel} onSelect={setActivePanel} alertLevels={alertLevels} />
         <main className="main-area">
-          <KioskControls />
           {isDemo && <DemoBanner />}
           <div className="main-toolbar">
             <span className="platform-name">{locationLabel} — Orchestration Hub</span>
@@ -11056,6 +11062,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
               {!isDemo && <PresenceToggle />}
               {!isDemo && <SecurityBadge />}
               <ThemeSwitcher />
+              <KioskControls />
               {connected ? (
                 <span className="api-status api-ok">
                   <CheckCircle size={12}/> API

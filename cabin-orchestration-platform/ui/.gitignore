@@ -3,3 +3,10 @@ dist/
 .env.local
 .env.*.local
 target/
+
+# Browser regression evidence is uploaded by CI, never included in the application.
+test-results/
+playwright-report/
+*-tests.log
+layout-baseline.log
+mobile-build.log

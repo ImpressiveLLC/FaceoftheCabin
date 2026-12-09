@@ -331,3 +331,9 @@ W-171's broader package definition, mapping repairs and backend status remain op
 Camera Events keeps Recorded clips beside Selected event on wide screens and stacks them on mobile. Choose Review clip to play an available recording using the existing player. Camera names are human-readable; event stage, confidence when reported, and local time remain visible. Existing Watch live, Notify me, time range, motion-only history and Download selected controls retain their behavior. Failed refreshes show an error and mark prior results potentially stale; changing place or range clears previous results.
 
 Preview design opens clearly labeled sample events using a generated driveway still. It is not footage or a live feed. Planned enhancements links lead to WSJF design nodes for measured duration, timeline browsing and arrival context; those features are not enabled by the preview. Real video remains behind the existing camera sign-in gate and hidden from Demo viewers.
+
+## Mobile Monitoring workspace (W-234)
+
+On screens up to600px, main navigation sits below the workspace. Config, Devices, Monitoring, Camera Events and Ask remain visible; More opens My Places, Rules & Alerts and Opportunities. More carries warning/critical attention from those destinations. Selecting a destination closes the disclosure; Escape closes it and returns focus. Desktop retains all destinations. Kiosk hides navigation and retains its exit switch in the toolbar.
+
+Monitoring cards fit the available width rather than forcing two phone columns; the tested375/390/430px layouts fit three. Sensor History uses the panel width, with the existing observed scale labels. Values, thresholds, permissions and device controls are unchanged. Physical-phone comfort/comprehension remains subject to operator acceptance; automated layout evidence is in the W-234 contract.

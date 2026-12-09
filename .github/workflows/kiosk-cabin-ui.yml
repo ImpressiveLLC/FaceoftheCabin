@@ -1,7 +1,7 @@
 name: Cabin UI PR checks
 on:
   pull_request:
-    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', '.github/workflows/kiosk-cabin-ui.yml']
+    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', '.github/workflows/kiosk-cabin-ui.yml', 'docs/ontology.yaml', 'docs/ontology/**', 'scripts/ontology/**', 'docs/governance/proposals/2026-12-08-mobile-layout-acceptance.md']
 permissions:
   contents: read
 jobs:
@@ -19,3 +19,15 @@ jobs:
         working-directory: cabin-orchestration-platform/ui
       - run: npm run build
         working-directory: cabin-orchestration-platform/ui
+      - name: Install browser for rendered layout acceptance
+        run: npx playwright install --with-deps chromium
+        working-directory: cabin-orchestration-platform/ui
+      - name: Verify mobile layout against synthetic registry variants
+        run: npm run test:layout
+        working-directory: cabin-orchestration-platform/ui
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-layout-evidence
+          path: cabin-orchestration-platform/ui/test-results/
+          retention-days: 7
