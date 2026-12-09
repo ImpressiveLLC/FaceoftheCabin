@@ -3325,5 +3325,7 @@ select option { background: var(--bg-secondary); color: var(--text); }
 
 /* Short landscape screens keep kiosk controls out of the scrolling sidebar. */
 @media (max-height: 500px) {
+  .main-toolbar { height: auto; min-height: 48px; flex-wrap: wrap; gap: 8px; }
+  .toolbar-right { flex-wrap: wrap; gap: 8px; min-width: 0; }
   .main-toolbar .kiosk-toggle { position: static; padding: 6px 8px; }
 }

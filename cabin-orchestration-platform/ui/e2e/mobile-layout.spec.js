@@ -139,3 +139,32 @@ for (const theme of ['modern', 'signal']) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+for (const theme of ['modern', 'signal']) {
+  for (const width of [667, 844]) {
+    test(`M1 Kiosk narrow landscape ${theme} ${width}: visible before any scrolling`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 375 });
+      await fixture(page, theme);
+      const kiosk = page.getByRole('switch', { name: /kiosk/i });
+      const reachable = async () => {
+        const box = await kiosk.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(box.y + box.height).toBeLessThanOrEqual(375);
+        expect(await kiosk.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })).toBe(true);
+      };
+      await expect(kiosk).toBeVisible();
+      await reachable();
+      await kiosk.click();
+      await expect(page.locator('.nav-rail')).toBeHidden();
+      await reachable();
+      await kiosk.click();
+      await expect(page.locator('.nav-rail')).toBeVisible();
+      await reachable();
+    });
+  }
+}
