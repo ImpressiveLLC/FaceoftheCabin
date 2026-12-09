@@ -16,4 +16,3 @@ User-supplied rules, named “Karpathy rules” by Nate; attribution to an exter
 - Keep communication concise and pragmatic. For code-delivery responses, lead with the requested artifact and finish with at most two bullets covering results, breaking changes or dependency impacts. Progress updates and necessary clarification may precede delivery.
 
 - For FaceoftheCabin behavior changes, use [Executable requirements as durable knowledge](../orchestration-hub-wingman/references/executable-requirements.md): recover authoritative requirements and prior evidence, demonstrate a relevant failure-detecting check, cover ontology/registry variation, wire it into CI, and hand off requirement-to-evidence traceability. Tests encode bounded knowledge; they do not replace independent requirements review or human acceptance.
-
