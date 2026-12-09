@@ -78,7 +78,7 @@ Scores are Codex proposals for Cowork challenge and Nate ratification. Size is F
 | W-232 | 1 | 7 | 7 | 4 | 20 | 5 | 4.0 | Explains missing data; depends on policy/lifecycle history and shared interval validation |
 | W-233 | 1 | 7 | 6 | 4 | 19 | 8 | 2.4 | Valuable accountability; cross-event identity and confirmation gaps raise size |
 
-Suggested order: Code source feasibility for W-231, reviewed pilot, W-232 reuse; W-233 linking audit may proceed independently if capacity permits. No build commitment until Code supplies an estimate and PMO accepts the bounded handoff. Review can adjust these sizes after source evidence. Rank does not bypass W-230 or any named deployment/safety hold; these reports do not depend on lifting #712 or #738 merely to draft their contracts.
+Suggested order: Code source feasibility for W-231, reviewed pilot, W-232 reuse; W-233 linking audit may proceed independently if capacity permits. No build commitment until Code supplies an estimate and PMO accepts the bounded handoff. Review can adjust these sizes after source evidence. Rank does not bypass W-230 or any named deployment/safety hold; these reports do not depend on lifting #712 merely to draft their contracts. The offline helper in #738 subsequently merged; that does not establish report readiness.
 
 ## Review, release and marketing handoff
 
