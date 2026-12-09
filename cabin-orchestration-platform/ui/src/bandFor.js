@@ -1,4 +1,4 @@
-// W-177 P2: what a reading means under one named profile. A pure function: no tile calls it yet, and it
+// W-177 P2: what a reading means under one named profile. A pure function that
 // never raises, clears or changes an alert. Bands come from attentionProfiles.json, which is generated from
 // docs/ontology/attention-profiles.yaml; no band number is written here.
 import data from "./attentionProfiles.json";
@@ -22,16 +22,27 @@ function freshnessProblem(observedAt, now, maxAgeMs) {
   return clock - at > maxAgeMs ? "stale" : null;
 }
 
+// W-181: only an interval someone stated (a person or the device's adapter) says how long a reading stays current.
+// bandCues.js still carries its own copy of this rule; it moves here when the tile reads the meaning function (S2).
+export function statedMaxAgeMs(interval) {
+  const stated = interval?.source === "declared" || interval?.source === "adapter";
+  const minutes = stated ? interval.freshnessMinutes : undefined;
+  return Number.isFinite(minutes) && minutes > 0 ? minutes * 60000 : undefined;
+}
+
 // value is the stored reading in the profile's unit (Celsius for temperature), before any display rounding.
 // maxAgeMs is the reading's freshness limit. No profile defines one, so the caller supplies it from the
 // service's reporting contract; without it nothing is Normal.
+// bundle is the profile data to judge against; it defaults to the generated file. A caller that reports a
+// bundle's version or hash must pass that same bundle here.
 //
 // Returns { profileId, version, state, direction, label, reason, lastKnown }:
 //   state  "normal" | "watch" | "alert" | "unclassified" | "stale"
 //   Normal needs a proven-fresh reading. Watch and Alert are kept when freshness cannot be proven, with
 //   the reason. A stale reading is "stale", and an earlier Watch or Alert stays in lastKnown with its time.
-export function bandFor(profileId, value, observedAt, now, { maxAgeMs } = {}) {
-  const profile = Object.hasOwn(data.profiles, profileId) ? data.profiles[profileId] : null;
+export function bandFor(profileId, value, observedAt, now, { maxAgeMs, bundle = data } = {}) {
+  const profiles = bundle?.profiles ?? {};
+  const profile = Object.hasOwn(profiles, profileId) ? profiles[profileId] : null;
   const result = (state, reason, extra) => ({
     profileId, version: profile?.version ?? null, state, direction: null, label: null, reason, lastKnown: null,
     ...extra,
