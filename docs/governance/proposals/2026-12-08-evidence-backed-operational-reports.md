@@ -28,7 +28,7 @@ The ontology definition must specify qualifying signal, unit, thresholds/hystere
 
 User question: how long did this equipment appear to run, and how much of the period can we actually account for?
 
-Scope: one existing, explicitly selected metered heater with a stable registry binding. Read-only report with running / idle / unknown intervals, known running and idle durations, unknown duration and coverage, plus a link to the existing power history with matching device/window. A switch-on report is context, not proof of active heating. Use qualified power observations and an approved device/cohort definition. A control-policy or thermostat outcome is not inferred. Daily energy summaries may accompany the report but cannot establish hours run; energy and runtime are separate measures.
+Scope: one existing, explicitly selected metered heater with a stable registry binding. Read-only report with running / idle / unknown intervals, known running and idle durations, unknown duration and coverage, plus a link to the existing power history with matching device/window. A switch-on report is context, not proof of active heating. Use qualified power observations and an approved device/cohort definition. A control-policy or thermostat outcome is not inferred. Daily energy summaries are outside this pilot and cannot establish hours run; energy and runtime are separate measures.
 
 Acceptance:
 1. For every window, running + idle + unknown equals elapsed window duration, with no overlaps or omissions. Known coverage = (running + idle) / elapsed window; show the denominator and observation resolution.
@@ -43,7 +43,7 @@ KPI: all fixture duration/coverage identities pass; zero unknown time reported a
 
 User question: was this device reporting as expected, deliberately disabled, or do we lack evidence?
 
-Reuse the interval representation after W-231 validates it; do not force the same classifier. Primary states are reporting / quiet / unknown, with a separate intentionally-disabled interval category. Quiet means an expected report was absent under the applicable reporting policy, not confirmed physical outage. Event-only sensors without a governed expected cadence cannot become quiet solely because no event occurred. Keep device evidence separate from collector/hub outage evidence.
+The first cohort requires an explicit governed cadence declaration. Reuse the interval representation after W-231 validates it; do not force the same classifier. Primary states are reporting / quiet / unknown, with a separate intentionally-disabled interval category. Quiet means an expected report was absent under the applicable reporting policy, not confirmed physical outage. Event-only sensors without a governed expected cadence cannot become quiet solely because no event occurred. Keep device evidence separate from collector/hub outage evidence.
 
 Acceptance:
 1. Reporting + quiet + unknown + intentionally disabled equals window duration. Display disabled duration separately. Show reporting coverage over enabled time, including unknown enabled time in that denominator; all-disabled yields N/A, never 100%.
@@ -86,4 +86,14 @@ Codex authors this packet; Code reviews feasibility and estimates; Cowork indepe
 
 For each implementation: author READY, independent exact-head review, named merge owner and applicable deploy authority, green checks, pinned merge, Code live verification, then user/QA/backlog/sign-off update. Marketing can claim only the verified cohort, evidence resolution and coverage, using real screenshots with unknown spans visible. Planning artifacts do not count as released POCs. Before editing AcmeOptix, identify its exact page/repository and review the current wording; the user-supplied description is not a site audit.
 
-Morning wrap-up remains: R1a/R1b/R2 delivered within the release contract, with #743 repair included. W-230 other-writer protection, #738 specific go and #712 hold remain open. Recovery job-token dispatch, special live overlap and physical-phone/sign-in checks were not established by the morning receipts. The 12-hour watcher ended at 11:14 CST and was deleted; this planning task does not restart it.
+## Independent feasibility findings and build prerequisites
+
+Code reviewed source at main9461ddd0 (#656 comment7541227222); Cowork independently reviewed the proposal (#745 comment7541213786). Their CLEAN verdicts covered the earlier proposal head, not an implementation or live inventory.
+
+- Zigbee2MqttAdapter emits the merged attribute map: an event may repeat old power when only another key changed. Payload presence is not a new power observation. The pilot must prove per-key freshness or introduce an explicit power-observation record before assigning runtime.
+- Adapter event timestamps are hub receipt times. Label intervals accordingly; device time and clock skew are NOT_MEASURED. Retained replays do not establish new observations.
+- Hot history and API windows are bounded. Code reports three-month hot telemetry and a separate API ceiling; verify the deployed effective settings before choosing a window. Older windows need verified archive access or must say unavailable. Archive completeness is NOT_MEASURED.
+- Current lifecycle and cadence records are not a versioned change history. W-232 cannot reconstruct historical disable/cadence intervals from today's fields; introduce prospective history before claiming them.
+- Heater eligibility is the first unresolved finding. No actual metered-heater binding, sample resolution or coverage was established; the uncommissioned heat relay is not a substitute. No host query is included in this proposal.
+
+Code's provisional effort forecast is570 minutes for the W-231 audit/service/UI/review chain, or690 if new power-observation instrumentation is required, across at least three PRs. A separately authorized read-only host audit was estimated30 minutes. W-232 historical lifecycle/cadence logging adds about180 minutes; W-233's first linking audit/schema slice about120. These are forecasts, not measured effort or start instructions. Revisit W-231 size5 (possibly8) and WSJF after the observation/eligibility audit; existing scores remain explicitly provisional. Testing-debt work takes priority over starting these reports tonight.
