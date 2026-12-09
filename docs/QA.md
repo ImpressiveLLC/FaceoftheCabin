@@ -32,6 +32,15 @@ gains test coverage — this is not meant to be exhaustive on day one.
 
 ---
 
+## Optional Unicorn Pong screensaver
+
+Integration and asset ownership: [Unicorn Pong integration](UNICORN_PONG_INTEGRATION.md).
+
+| Check | Coverage / acceptance | Status |
+| --- | --- | --- |
+| Automated integration | Cabin `UnicornPongEntry.test.jsx` and `KioskControls.test.jsx`: explicit activation, delayed React mount, no idle start, focus return, original Escape behavior outside Pong, and byte-identical JS/CSS/SVG mirrors. Family Hub `test/unicorn-pong.js`: real-page keyboard, reduced motion, SVG load, reopening and kiosk/settings preservation at 390px and 1280px. Both suites run through their existing CI `npm test` paths. | Local PASS; remote CI not run for this change. |
+| Manual acceptance | On both apps, open the entry by touch and keyboard; check the small mark and readable controls across themes without crowding existing branding. Check Pause/Resume, Close/Escape, focus return, no idle activation, and unchanged kiosk/settings state. Confirm fixed local-clock sky phases, with no location prompt or astronomical sunrise claim. | NOT_RUN in this integration lane; parent owns visual preview and release acceptance. |
+
 ## Family Hub: Family Notepad overlay
 
 Spec: [`docs/PRODUCT_NOTES.md`](PRODUCT_NOTES.md) § "2026-07-30 — Family Hub: Family Notepad Overlay".

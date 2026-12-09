@@ -218,6 +218,23 @@ identity.
 
 ---
 
+## Optional Unicorn Pong screensaver
+
+Select **Unicorn Pong screensaver** below the Cabin panel content, or in
+Family Hub's **Settings → Display**. Two unicorns play automatically once
+you open it; it never starts because you leave the screen idle. The entry
+is not shown in Cabin demo-link views.
+
+Use **Pause / Resume** to control motion, and **Close** or **Escape** to
+return to your screen. Closing restores focus to the entry and preserves
+kiosk mode and Family Hub Settings. With reduced motion enabled on your
+device, Pong opens paused; choose **Resume** if you want it to move.
+
+The sky follows fixed hours on your device's local clock: dawn 05:00–08:00,
+day 08:00–17:00, sunset 17:00–20:00, and night 20:00–05:00. These are visual
+themes, not calculated sunrise or sunset times; no location is requested.
+Pong does not operate devices or change monitoring or safety controls.
+
 ## Troubleshooting
 
 **"I made a change but it's not showing up on another device."** Sync

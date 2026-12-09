@@ -23,6 +23,9 @@ COPY cabin-orchestration-platform/ui/. .
 # directory: a test that imports a file this image lacks fails the deploy, not the PR check.
 COPY cabin-orchestration-platform/contracts /contracts
 COPY family-hub/family-hub.html /family-hub/family-hub.html
+# UnicornPongEntry.test.jsx verifies the shared assets stay byte-identical.
+COPY family-hub/unicorn-pong.js family-hub/unicorn-pong.css /family-hub/
+COPY family-hub/brand/unicorn-head.svg /family-hub/brand/unicorn-head.svg
 # scrollbarWidth.test.js checks the scrollbar rules of both apps.
 COPY family-hub/touch-display.css /family-hub/touch-display.css
 # ThemeSignal.test.jsx checks the bundled fonts in both apps (Signal theme, 2026-10-29).

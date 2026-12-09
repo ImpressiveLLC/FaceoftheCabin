@@ -1,4 +1,5 @@
 import CameraEventWorkspace from "./CameraEventWorkspace.jsx";
+import UnicornPongEntry from "./UnicornPongEntry.jsx";
 import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
 import { cameraDisplayName, cameraEventLabel } from "./cameraEventPresentation";
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
@@ -11132,6 +11133,7 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
             {!isDemo && activePanel === "CAMERA_EVENTS"  && <CameraEventsPanel auth={cameraAuth} />}
             {!isDemo && activePanel === "OPPORTUNITY_MAP" && <OpportunityMapPanel auth={cameraAuth} />}
             {!isDemo && activePanel === "HELPDESK"       && <HelpdeskPanel auth={cameraAuth} />}
+            {!isDemo && <UnicornPongEntry />}
           </div>
         </main>
       </div>

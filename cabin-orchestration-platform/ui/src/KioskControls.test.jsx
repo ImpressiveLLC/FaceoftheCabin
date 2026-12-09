@@ -47,6 +47,14 @@ describe('kiosk display and app navigation', () => {
     expect(screen.getByRole('switch', { name: 'Kiosk', checked: true })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Fullscreen' })).toBeNull();
   });
+  it('preserves the original Escape behavior outside Pong even for a prevented event', () => {
+    localStorage.setItem('cabin.kiosk', '1');
+    render(<KioskControls />);
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    event.preventDefault();
+    fireEvent(screen.getByRole('switch', { name: 'Kiosk' }), event);
+    expect(screen.getByRole('switch', { name: 'Kiosk', checked: false })).toBeTruthy();
+  });
   it('keeps app navigation out of demo mode', () => {
     render(<KioskControls showAppLink={false} />);
     expect(screen.queryByRole('link')).toBeNull();

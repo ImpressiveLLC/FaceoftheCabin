@@ -29,7 +29,10 @@ export default function KioskControls() {
     return () => document.documentElement.classList.remove('kiosk-mode');
   }, [enabled]);
   useEffect(() => {
-    const escape = event => { if (event.key === 'Escape') setEnabled(false); };
+    const escape = event => {
+      if (event.defaultPrevented && event.target.closest?.('dialog.unicorn-pong')) return;
+      if (event.key === 'Escape') setEnabled(false);
+    };
     document.addEventListener('keydown', escape);
     return () => {
       document.removeEventListener('keydown', escape);
