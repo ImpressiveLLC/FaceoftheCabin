@@ -34,8 +34,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * user-facing axis for this: ON_SCHEDULE → LATE (past its interval, not yet
  * confirmed dead — a grace tier, `DeviceStatus.state` is untouched here) →
  * MISSED (past a longer grace multiple; for `ha_rest` devices only after an
- * active poll also failed — `DeviceRegistry.activeFetch()` — everything
- * else has no request/response capability to probe, so time alone decides).
+ * active poll also failed — `DeviceRegistry.activeFetch()`; a Z2M mains device
+ * with a readable state is asked to report by a bounded /get read, see
+ * probeZ2mState; everything else cannot be probed, so time alone decides).
  * `DeviceStatus.state` itself still only flips to OFFLINE at the MISSED
  * tier, same trigger point as before this change, so nothing that reads
  * `state` needs to change; CheckinStatus is additive.
@@ -56,6 +57,8 @@ public class DeviceHealthMonitor {
 
     // Reconnect backoff per-device: attempt count
     private final Map<String, Integer> reconnectAttempts = new ConcurrentHashMap<>();
+    // deviceId → when the backend last asked that Z2M device to report its state
+    private final Map<String, Instant> lastStateProbe = new ConcurrentHashMap<>();
 
     private final DeviceRegistry registry;
     private final Zigbee2MqttAdapter z2mAdapter;
@@ -71,6 +74,18 @@ public class DeviceHealthMonitor {
     /** W-181: a declared interval for these may be shorter than the check-in window, never longer. */
     private static final Set<DeviceType> DECLARATION_CAPPED = EnumSet.of(DeviceType.WATER_LEAK_SENSOR,
         DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM);
+
+    /**
+     * Some mains Z2M devices with a readable on/off {@code state} report rarely: the TS0001 main water valve was
+     * observed (2026-12-10, one device) with 89 events in four months, none on a timer, so silence alone does not show
+     * it is unreachable. Once a Z2M device has been quiet this long, the adapter is asked to request its state; the
+     * adapter sends only to a device that qualifies (mains power, GET access, enabled). Ask again no sooner than the
+     * interval. Both are half the 10 minute window. A request is queued, not delivered or answered: the device's
+     * answer, if any, is what refreshes lastSeen. A device that does not answer, or cannot be asked, is classified
+     * LATE and then MISSED by time as before.
+     */
+    static final Duration PROBE_AFTER = Duration.ofMinutes(5);
+    static final Duration PROBE_EVERY = Duration.ofMinutes(5);
 
     /** How many multiples of the stale threshold a device gets in the LATE grace tier before MISSED. */
     private static final int MISSED_MULTIPLIER = 3;
@@ -141,6 +156,8 @@ public class DeviceHealthMonitor {
 
             Duration staleThreshold = staleThresholdFor(id, status);
             Duration sinceLastSeen = Duration.between(status.lastSeen(), now);
+
+            if (sinceLastSeen.compareTo(PROBE_AFTER) >= 0) probeZ2mState(id, status, descriptor, now);
 
             if (sinceLastSeen.compareTo(staleThreshold) <= 0) {
                 checkinStatuses.put(id, CheckinStatus.ON_SCHEDULE);
@@ -245,6 +262,32 @@ public class DeviceHealthMonitor {
         return true;
     }
 
+    /**
+     * For a quiet Z2M device: ask the adapter to request a state read (see {@link Zigbee2MqttAdapter#requestState}),
+     * which sends one only to a mains device with a readable state, on its own bridge. The answer arrives as a normal
+     * state message and refreshes lastSeen. No answer leaves the usual LATE and MISSED tiers in force.
+     */
+    private void probeZ2mState(String id, DeviceStatus status, Optional<DeviceDescriptor> descriptor, Instant now) {
+        if (descriptor.isEmpty() || !"mqtt".equals(descriptor.get().protocolAdapter())) return;
+        if (!isZ2mDevice(id, descriptor)) return;
+        Instant last = lastStateProbe.get(id);
+        if (last != null && Duration.between(last, now).compareTo(PROBE_EVERY) < 0) return;
+        lastStateProbe.put(id, now);
+        // The adapter decides eligibility (mains power, readable state) and the exact bridge; it never blocks.
+        try {
+            if (z2mAdapter.requestState(id)) {
+                log.debug("Asked Z2M device {} to report its state (quiet for {})", id, Duration.between(status.lastSeen(), now));
+            }
+        } catch (RuntimeException e) {
+            log.warn("State request for {} failed, classification continues: {}", id, e.getMessage());
+        }
+    }
+
+    private static boolean isBatteryPowered(DeviceStatus status) {
+        return "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")))
+            || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
+    }
+
     private void recoverIfNeeded(String id, String reason) {
         if (staleSince.containsKey(id)) {
             log.info("Device {} recovered — {}", id, reason);
@@ -269,6 +312,7 @@ public class DeviceHealthMonitor {
         staleSince.remove(deviceId);
         lastKnownState.remove(deviceId);
         reconnectAttempts.remove(deviceId);
+        lastStateProbe.remove(deviceId);
     }
 
     /**
@@ -306,10 +350,7 @@ public class DeviceHealthMonitor {
             return Duration.ofMinutes(minutes.longValue());
         }
         if (deviceId.startsWith("z2m-")) {
-            Object powerSource = status.attributes().get("powerSource");
-            boolean battery = "battery".equalsIgnoreCase(String.valueOf(powerSource))
-                || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
-            return battery ? STALE_ZIGBEE_BATTERY : STALE_ZIGBEE;
+            return isBatteryPowered(status) ? STALE_ZIGBEE_BATTERY : STALE_ZIGBEE;
         }
         return switch (status.type()) {
             case CAMERA -> STALE_CAMERA;

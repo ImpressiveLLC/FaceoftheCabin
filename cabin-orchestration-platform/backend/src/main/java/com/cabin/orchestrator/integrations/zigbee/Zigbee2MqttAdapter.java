@@ -170,6 +170,8 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         final Map<String, String> idByFriendlyName = new ConcurrentHashMap<>();
         /** lower-case IEEE address -> the registry id of the device that owns it. Zigbee2MQTT accepts an address wherever a name goes. */
         final Map<String, String> idByIeee = new ConcurrentHashMap<>();
+        /** registry id -> friendly name, only for mains devices that expose a readable (GET) state. Bound to this bridge. */
+        final Map<String, String> stateReadNameByDeviceId = new ConcurrentHashMap<>();
 
         ZigbeeBridge(String topicPrefix, String location) {
             this.topicPrefix = topicPrefix;
@@ -318,7 +320,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
     @PostConstruct
     public void connect() {
         try {
-            client = new MqttClient(brokerUrl, clientId);
+            client = new ProbeClient(brokerUrl, clientId);
             client.setCallback(this);
             MqttConnectOptions opts = new MqttConnectOptions();
             opts.setAutomaticReconnect(true);
@@ -468,6 +470,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
             if (!devices.isArray()) return;
             log.debug("Z2M bridge/devices for {}: processing {} device(s)", bridge.topicPrefix, devices.size());
             int processed = 0;
+            Set<String> listedIds = new java.util.HashSet<>();
             for (JsonNode device : devices) {
                 String friendlyName = device.path("friendly_name").asText(null);
                 if (friendlyName == null || friendlyName.equals("Coordinator")) continue;
@@ -476,6 +479,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                 String ieee = device.path("ieee_address").asText("").toLowerCase(Locale.ROOT);
                 String deviceId = reconcileDeviceId(bridge, friendlyName, ieee);
                 bridge.idByFriendlyName.put(friendlyName, deviceId);
+                listedIds.add(deviceId);
                 if (ieee.matches("0x[0-9a-f]{16}")) bridge.idByIeee.put(ieee, deviceId);
 
                 JsonNode definition = device.path("definition");
@@ -524,6 +528,11 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                 String powerSource = device.path("power_source").asText(
                     definition.path("power_source").asText("unknown"));
                 discovery.put("powerSource", powerSource);
+                if (powerSource.toLowerCase(Locale.ROOT).startsWith("mains") && hasReadableState(definition.path("exposes"))) {
+                    bridge.stateReadNameByDeviceId.put(deviceId, friendlyName);
+                } else {
+                    bridge.stateReadNameByDeviceId.remove(deviceId);
+                }
                 if ("battery".equalsIgnoreCase(powerSource)) {
                     discovery.put("expectedCheckinMinutes", 1560); // 26h: accommodates daily sleepy-device reports
                 } else {
@@ -547,6 +556,8 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                         deviceId, field, field, ConfirmationSource.VENDOR_SPEC, confirmedNow));
                 }
             }
+            // A device this list no longer carries loses state-read eligibility at once (fails closed).
+            bridge.stateReadNameByDeviceId.keySet().retainAll(listedIds);
             // 2026-09-13 incident: Z2M's own retained bridge/devices had
             // gone stale at "just the Coordinator" (its on-disk database.db
             // still had all 13 real devices -- confirmed live -- Z2M simply
@@ -1022,6 +1033,155 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         }
     }
 
+    /** True when the exposes list has a {@code state} property with the GET access bit (4), at top level or in a composite. */
+    private static boolean hasReadableState(JsonNode exposes) {
+        if (!exposes.isArray()) return false;
+        for (JsonNode expose : exposes) {
+            if ("state".equals(expose.path("property").asText("")) && (expose.path("access").asInt(0) & 4) != 0) return true;
+            if (hasReadableState(expose.path("features"))) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The shared connection, with one extra method: a publish that goes straight to the underlying asynchronous client.
+     * {@code MqttClient.getTopic(..).publish(..)} waits until the message has been handed to the transport before it
+     * returns its token (pinned Paho 1.2.5, reproduced by the PR 753 reviewer), so it cannot be bounded from outside.
+     * The async overload returns at once and reports completion through a listener. Everything inherited, including
+     * options, persistence and every synchronous operation, is untouched. Same connection, no reflection, no new client.
+     */
+    static class ProbeClient extends MqttClient {
+        ProbeClient(String url, String id) throws MqttException { super(url, id); }
+        ProbeClient(String url, String id, org.eclipse.paho.client.mqttv3.MqttClientPersistence persistence) throws MqttException {
+            super(url, id, persistence);
+        }
+        void probePublish(String topic, MqttMessage message, org.eclipse.paho.client.mqttv3.IMqttActionListener listener)
+            throws MqttException {
+            aClient.publish(topic, message, null, listener);
+        }
+    }
+
+    /** How long the sender thread waits for one probe's completion callback (10 s in production). It never cancels or abandons the Paho token. */
+    private volatile long stateReadWaitMillis = 10_000;
+    void setStateReadWaitMillisForTest(long millis) { this.stateReadWaitMillis = millis; }
+    boolean stateReadWorkerBusy() { return ((java.util.concurrent.ThreadPoolExecutor) stateReadSender).getActiveCount() > 0; }
+
+    /** The one probe that has been submitted and not yet confirmed complete or retired. */
+    private static final class Probe {
+        final String deviceId;
+        final java.util.concurrent.CompletableFuture<Void> done = new java.util.concurrent.CompletableFuture<>();
+        Probe(String deviceId) { this.deviceId = deviceId; }
+    }
+
+    private final java.util.concurrent.atomic.AtomicReference<Probe> unresolved = new java.util.concurrent.atomic.AtomicReference<>();
+
+    private volatile Runnable afterReserveHookForTest;
+    void setAfterReserveHookForTest(Runnable r) { this.afterReserveHookForTest = r; }
+
+    void setClientForTest(ProbeClient c) { this.client = c; }
+
+    /** True while a submitted probe has not been confirmed complete or retired. Further probes are skipped meanwhile. */
+    boolean probeUnresolved() { return unresolved.get() != null; }
+
+    private volatile boolean closed;
+
+    /** One thread and a short queue: a broker that stops answering can hold up state reads, never the caller. */
+    private final java.util.concurrent.ExecutorService stateReadSender = new java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(8),
+        runnable -> { Thread t = new Thread(runnable, "z2m-state-read"); t.setDaemon(true); return t; },
+        new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+
+    /**
+     * Whether a state read for this device is still allowed right now: not shut down, the owning bridge still lists it
+     * under the same friendly name with mains power and GET access, and the registry has it enabled for active use.
+     * Checked when the read is requested and again just before it is sent, because it may have waited in the queue.
+     */
+    private boolean stateReadStillAllowed(ZigbeeBridge bridge, String deviceId, String name) {
+        if (closed || !name.equals(bridge.stateReadNameByDeviceId.get(deviceId))) return false;
+        return registry.descriptor(deviceId).map(DeviceDescriptor::enabled).orElse(false)
+            && registry.lifecycleState(deviceId).allowsActiveUse();
+    }
+
+    /**
+     * Ask one Zigbee device, by registry id, to report its current state. A read, never a command: it publishes
+     * {@code {"state":""}} to that device's own {@code /get} topic on the bridge that listed it. Only a device whose
+     * bridge list reported a mains power source and a {@code state} property with GET access, and that the registry
+     * has enabled for active use, qualifies; anything else returns false and nothing is sent. The publish is queued
+     * on a separate bounded sender, so this returns at once. True means queued only: not sent, delivered or answered.
+     * An answer, if one comes, arrives as a normal state message and is what refreshes lastSeen. A send that fails or
+     * outlasts its 10 second wait is logged as unresolved; its outcome is unknown and is never reported as delivered. While one probe is unresolved no other is sent, and only its own completion clears that. Added
+     * 2026-12-10 after one TS0001 valve was observed reporting only on a toggle or a restart.
+     */
+    public boolean requestState(String deviceId) {
+        for (ZigbeeBridge bridge : bridges()) {
+            String name = bridge.stateReadNameByDeviceId.get(deviceId);
+            if (name == null) continue;
+            if (!stateReadStillAllowed(bridge, deviceId, name)) return false;
+            String topic = bridge.prefix() + name + "/get";
+            byte[] payload = "{\"state\":\"\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                stateReadSender.execute(() -> sendProbe(bridge, deviceId, name, topic, payload));
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                log.warn("Z2M state read for {} skipped: sender busy or shut down", deviceId);
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private void sendProbe(ZigbeeBridge bridge, String deviceId, String name, String topic, byte[] payload) {
+        if (!stateReadStillAllowed(bridge, deviceId, name)) {
+            log.debug("Z2M state read for {} dropped before sending: no longer allowed", deviceId);
+            return;
+        }
+        if (!(client instanceof ProbeClient c)) { log.warn("Z2M state read for {} skipped: no connection", deviceId); return; }
+        Probe probe = new Probe(deviceId);
+        if (!unresolved.compareAndSet(null, probe)) {
+            log.debug("Z2M state read for {} skipped: an earlier probe is unresolved", deviceId);
+            return;
+        }
+        Runnable hook = afterReserveHookForTest;
+        if (hook != null) hook.run();
+        if (closed) { unresolved.compareAndSet(probe, null); return; } // re-checked after reserving, before submitting
+        MqttMessage message = new MqttMessage(payload);
+        message.setQos(1);
+        try {
+            c.probePublish(topic, message, new org.eclipse.paho.client.mqttv3.IMqttActionListener() {
+                @Override public void onSuccess(org.eclipse.paho.client.mqttv3.IMqttToken t) {
+                    unresolved.compareAndSet(probe, null); // clears only its own record, never a newer one
+                    probe.done.complete(null);
+                }
+                @Override public void onFailure(org.eclipse.paho.client.mqttv3.IMqttToken t, Throwable e) {
+                    // Not retirement: with a persistent session Paho can keep the incomplete token and its persisted
+                    // message after reporting failure (connection loss). The guard stays until this probe's own success.
+                    probe.done.completeExceptionally(e == null ? new MqttException(MqttException.REASON_CODE_CLIENT_EXCEPTION) : e);
+                }
+            });
+        } catch (MqttException e) {
+            int rc = e.getReasonCode();
+            if (rc == MqttException.REASON_CODE_CLIENT_NOT_CONNECTED || rc == MqttException.REASON_CODE_MAX_INFLIGHT
+                    || rc == MqttException.REASON_CODE_CLIENT_CLOSED) {
+                unresolved.compareAndSet(probe, null); // refused before anything was queued
+                log.warn("Z2M state read for {} not accepted by the client: {}", deviceId, e.getMessage());
+            } else {
+                // Acceptance is not established, so the guard stays: no further probes until a callback clears it.
+                log.warn("Z2M state read for {} outcome unknown after a client error: {}", deviceId, e.getMessage());
+            }
+            return;
+        }
+        try {
+            probe.done.get(stateReadWaitMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            log.warn("Z2M state read for {} delivery UNRESOLVED after {} ms; no further probes until it completes", deviceId, stateReadWaitMillis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Z2M state read for {} interrupted while waiting; delivery unresolved", deviceId);
+        } catch (java.util.concurrent.ExecutionException e) {
+            log.warn("Z2M state read for {} failed, outcome unknown: {}", deviceId, String.valueOf(e.getCause()));
+        }
+    }
+
     /** Falls back to the first/default bridge for a name none of them have seen yet -- matches pre-multi-bridge behavior. */
     private ZigbeeBridge bridgeForFriendlyName(String friendlyName) {
         for (ZigbeeBridge bridge : bridges()) {
@@ -1063,6 +1223,8 @@ public class Zigbee2MqttAdapter implements MqttCallback {
 
     @PreDestroy
     public void disconnect() {
+        closed = true;
+        stateReadSender.shutdownNow(); // queued state reads are discarded, an in-flight one is interrupted
         try { if (client != null && client.isConnected()) client.disconnect(); }
         catch (MqttException ignored) {}
     }

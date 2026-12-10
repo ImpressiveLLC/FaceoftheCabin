@@ -848,4 +848,377 @@ class Zigbee2MqttAdapterTest {
         assertTrue(adapter.deviceIdsReachedBy("0x00158d0001ffffff").isEmpty());
         assertTrue(adapter.deviceIdsReachedBy(null).isEmpty());
     }
+
+    // 2026-12-10 PR 753: a state read goes only to a mains device with a readable state, on the bridge that listed it,
+    // and never blocks the caller.
+
+    private static String listing(String name, String power, int stateAccess) {
+        return """
+            [{"friendly_name":"%s","type":"Router","power_source":"%s","definition":{
+              "model":"TS0001","description":"1 gang switch","vendor":"Tuya","exposes":[
+              {"type":"switch","features":[{"type":"binary","name":"state","property":"state","access":%d}]}]}}]
+            """.formatted(name, power, stateAccess);
+    }
+
+    /** One bridge list carrying the named devices (all mains, state access 7), as Z2M republishes it whole. */
+    private static String bothListed(String... names) {
+        StringBuilder sb = new StringBuilder("[");
+        for (String n : names) {
+            if (sb.length() > 1) sb.append(',');
+            String one = listing(n, "Mains (single phase)", 7).strip();
+            sb.append(one, 1, one.length() - 1);
+        }
+        return sb.append(']').toString();
+    }
+
+    private void enable(String name) {
+        registry.registerDescriptor(new DeviceDescriptor("z2m-" + name, name, DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/" + name, true, "cabin"));
+    }
+
+    private static class Sent { final java.util.List<String> topics = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.List<String> payloads = new java.util.concurrent.CopyOnWriteArrayList<>(); }
+
+    /** Registers the device as assigned and enabled (as an operator would), then delivers the bridge list. */
+    private void listed(String topicPrefix, String location, String name, String power, int access) throws Exception {
+        String id = "cabin".equals(location) ? "z2m-" + name : "z2m-" + location + "-" + name;
+        registry.registerDescriptor(new DeviceDescriptor(id, name, DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY), "mqtt", topicPrefix + "/" + name, true, location));
+        deliver(topicPrefix + "/bridge/devices", listing(name, power, access));
+    }
+
+    // PR 753 third round: the default transport is exercised through the real pinned Paho async publish. Only the
+    // transport boundary (ClientComms.sendNoWait) is controlled; the sink seam is gone and nothing publishes by mock.
+    enum Mode { ACK, WITHHOLD, REFUSE_NOT_CONNECTED, FAIL_UNKNOWN, REAL_STATE }
+
+    static class StubComms extends org.eclipse.paho.client.mqttv3.internal.ClientComms {
+        final Sent sent = new Sent();
+        final List<org.eclipse.paho.client.mqttv3.MqttToken> withheld = new java.util.concurrent.CopyOnWriteArrayList<>();
+        volatile Mode mode = Mode.ACK;
+        final org.eclipse.paho.client.mqttv3.persist.MemoryPersistence store;
+        StubComms(org.eclipse.paho.client.mqttv3.IMqttAsyncClient c) throws Exception { this(c, openMemory()); }
+        private StubComms(org.eclipse.paho.client.mqttv3.IMqttAsyncClient c, org.eclipse.paho.client.mqttv3.persist.MemoryPersistence m) throws Exception {
+            super(c, m,
+                new org.eclipse.paho.client.mqttv3.TimerPingSender(), java.util.concurrent.Executors.newSingleThreadExecutor(), System::nanoTime);
+            this.store = m;
+        }
+        private static org.eclipse.paho.client.mqttv3.persist.MemoryPersistence openMemory() throws Exception {
+            var m = new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence(); m.open("stub", "tcp://localhost:1883"); return m;
+        }
+        @Override public boolean isConnected() { return true; }
+        @Override public void sendNoWait(org.eclipse.paho.client.mqttv3.internal.wire.MqttWireMessage message,
+                                         org.eclipse.paho.client.mqttv3.MqttToken token) throws org.eclipse.paho.client.mqttv3.MqttException {
+            if (!(message instanceof org.eclipse.paho.client.mqttv3.internal.wire.MqttPublish p)) return;
+            switch (mode) {
+                case REFUSE_NOT_CONNECTED -> throw new org.eclipse.paho.client.mqttv3.MqttException(
+                    org.eclipse.paho.client.mqttv3.MqttException.REASON_CODE_CLIENT_NOT_CONNECTED);
+                case FAIL_UNKNOWN -> throw new org.eclipse.paho.client.mqttv3.MqttException(
+                    org.eclipse.paho.client.mqttv3.MqttException.REASON_CODE_CLIENT_EXCEPTION);
+                default -> { }
+            }
+            sent.topics.add(p.getTopicName());
+            sent.payloads.add(new String(p.getPayload()));
+            if (mode == Mode.REAL_STATE) { try { openRealState(); } catch (Exception e) { throw new IllegalStateException(e); } getClientState().send(message, token); withheld.add(token); } // real Paho state and persistence
+            else if (mode == Mode.WITHHOLD) withheld.add(token);
+            else token.getActionCallback().onSuccess(token); // completes inside publish: the immediate-callback race
+        }
+        private void openRealState() throws Exception {
+            getClientState().connected();
+            java.lang.reflect.Field f = org.eclipse.paho.client.mqttv3.internal.ClientState.class.getDeclaredField("maxInflight");
+            f.setAccessible(true); // test only: the normal connect path sets this from the connect options
+            f.setInt(getClientState(), 10);
+            for (String name : new String[] {"pendingMessages", "pendingFlows"}) {
+                java.lang.reflect.Field q = org.eclipse.paho.client.mqttv3.internal.ClientState.class.getDeclaredField(name);
+                q.setAccessible(true);
+                if (q.get(getClientState()) == null) q.set(getClientState(), new java.util.Vector<>());
+            }
+        }
+        void completeWithheld(int index) { var t = withheld.get(index); t.getActionCallback().onSuccess(t); }
+        void failWithheld(int index) { var t = withheld.get(index); t.getActionCallback().onFailure(t, new RuntimeException("link lost")); }
+    }
+
+    private StubComms comms;
+
+    private Sent captureSends() throws Exception { return transport(Mode.ACK).sent; }
+
+    private StubComms transport(Mode mode) throws Exception {
+        org.eclipse.paho.client.mqttv3.persist.MemoryPersistence mem = new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence();
+        mem.open("probe-test", "tcp://localhost:1883");
+        Zigbee2MqttAdapter.ProbeClient c = new Zigbee2MqttAdapter.ProbeClient("tcp://localhost:1883", "probe-test", mem);
+        java.lang.reflect.Field aClient = org.eclipse.paho.client.mqttv3.MqttClient.class.getDeclaredField("aClient");
+        aClient.setAccessible(true); // test only: production code reaches the async client through a subclass, never by reflection
+        Object async = aClient.get(c);
+        comms = new StubComms((org.eclipse.paho.client.mqttv3.IMqttAsyncClient) async);
+        comms.mode = mode;
+        java.lang.reflect.Field f = org.eclipse.paho.client.mqttv3.MqttAsyncClient.class.getDeclaredField("comms");
+        f.setAccessible(true);
+        f.set(async, comms);
+        adapter.setClientForTest(c);
+        return comms;
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier ok) throws Exception {
+        long end = System.currentTimeMillis() + 3000;
+        while (!ok.getAsBoolean() && System.currentTimeMillis() < end) Thread.sleep(10);
+    }
+
+    @Test
+    void aMainsDeviceWithReadableStateGetsAGetReadWithAnEmptyStatePayloadAndNoSet() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> !sent.topics.isEmpty());
+
+        assertEquals(List.of("zigbee2mqtt/main_water_valve/get"), sent.topics);
+        assertEquals(List.of("{\"state\":\"\"}"), sent.payloads);
+    }
+
+    @Test
+    void aDeviceWithoutPositiveMainsPowerOrWithoutGetAccessIsNeverAsked() throws Exception {
+        listed("zigbee2mqtt", "cabin", "write_only", "Mains (single phase)", 1);
+        listed("zigbee2mqtt", "cabin", "battery_one", "Battery", 7);
+        listed("zigbee2mqtt", "cabin", "unknown_power", "unknown", 7);
+        Sent sent = captureSends();
+
+        assertFalse(adapter.requestState("z2m-write_only"), "access=1 has no GET bit");
+        assertFalse(adapter.requestState("z2m-battery_one"));
+        assertFalse(adapter.requestState("z2m-unknown_power"), "absence of a battery attribute does not prove mains");
+        assertFalse(adapter.requestState("z2m-not_a_device"));
+        Thread.sleep(100);
+        assertTrue(sent.topics.isEmpty());
+    }
+
+    @Test
+    void aDuplicateFriendlyNameIsRoutedToTheBridgeThatOwnsThatDevice() throws Exception {
+        adapter.configureBridgesForTest("zigbee2mqtt,zigbee2mqtt_home", "cabin,home");
+        listed("zigbee2mqtt", "cabin", "relay", "Mains (single phase)", 7);
+        listed("zigbee2mqtt_home", "home", "relay", "Mains (single phase)", 7);
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-home-relay"));
+        assertTrue(adapter.requestState("z2m-relay"));
+        waitFor(() -> sent.topics.size() == 2);
+
+        assertEquals(List.of("zigbee2mqtt_home/relay/get", "zigbee2mqtt/relay/get"), sent.topics);
+    }
+
+    @Test
+    void aPrefixWithASlashIsKeptExactly() throws Exception {
+        adapter.configureBridgesForTest("home/z2m", "home");
+        listed("home/z2m", "home", "relay", "Mains (single phase)", 7);
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-home-relay"));
+        waitFor(() -> !sent.topics.isEmpty());
+
+        assertEquals(List.of("home/z2m/relay/get"), sent.topics);
+    }
+
+    @Test
+    void aTransportThatNeverCompletesDoesNotBlockTheCallerSubmitsOnceAndHoldsTheGuard() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.WITHHOLD);
+        long start = System.nanoTime();
+        int accepted = 0;
+        for (int i = 0; i < 40; i++) if (adapter.requestState("z2m-main_water_valve")) accepted++;
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(millis < 1000, "40 requests against a stalled transport returned in " + millis + " ms");
+        assertTrue(accepted >= 1 && accepted <= 9, "one in flight plus a queue of 8 at most, was " + accepted);
+        waitFor(() -> t.sent.topics.size() == 1);
+        Thread.sleep(300);
+        assertEquals(1, t.sent.topics.size(), "later admissions caused no second submission");
+        assertTrue(adapter.probeUnresolved());
+    }
+
+    @Test
+    void afterALocalTimeoutTheWorkerIsFreeButTheGuardStaysUntilTheLateCallback() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        adapter.setStateReadWaitMillisForTest(150);
+        StubComms t = transport(Mode.WITHHOLD);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> t.sent.topics.size() == 1);
+        waitFor(() -> !adapter.stateReadWorkerBusy());
+        assertFalse(adapter.stateReadWorkerBusy(), "the sender thread was released after the local wait");
+        assertTrue(adapter.probeUnresolved(), "the guard is retained");
+        assertTrue(adapter.requestState("z2m-main_water_valve"), "queued, but it will be skipped");
+        Thread.sleep(250);
+        assertEquals(1, t.sent.topics.size(), "no second probe while one is unresolved");
+        t.mode = Mode.ACK;
+        t.completeWithheld(0);
+        assertFalse(adapter.probeUnresolved(), "the late success released its own guard");
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> t.sent.topics.size() == 2);
+        assertEquals(2, t.sent.topics.size());
+    }
+
+    @Test
+    void aLateCallbackClearsOnlyItsOwnRecordNeverANewerOne() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        adapter.setStateReadWaitMillisForTest(100);
+        StubComms t = transport(Mode.WITHHOLD);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> t.withheld.size() == 1);
+        t.completeWithheld(0); // probe A finishes
+        waitFor(() -> !adapter.probeUnresolved());
+        assertTrue(adapter.requestState("z2m-main_water_valve")); // probe B, withheld
+        waitFor(() -> t.withheld.size() == 2);
+        assertTrue(adapter.probeUnresolved());
+        t.completeWithheld(0); // a duplicate late callback for A
+        assertTrue(adapter.probeUnresolved(), "A's late callback must not clear B's guard");
+        t.completeWithheld(1);
+        assertFalse(adapter.probeUnresolved());
+    }
+
+    @Test
+    void anImmediateCallbackInsideThePublishCallLeavesNoGuardBehind() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.ACK);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> t.sent.topics.size() == 1);
+        waitFor(() -> !adapter.stateReadWorkerBusy());
+        assertFalse(adapter.probeUnresolved());
+    }
+
+    @Test
+    void aTokenFailureAfterConnectionLossKeepsTheGuardWhilePahoRetainsTheTokenAndPersistedMessage() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.REAL_STATE);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> t.withheld.size() == 1);
+        assertEquals(1, t.withheld.size());
+        assertTrue(java.util.Collections.list(t.store.keys()).stream().anyMatch(k -> k.startsWith("s-")),
+            "the real client state persisted the outgoing message");
+
+        t.getClientState().disconnected(new org.eclipse.paho.client.mqttv3.MqttException(
+            org.eclipse.paho.client.mqttv3.MqttException.REASON_CODE_CONNECTION_LOST)); // persistent session: state is kept
+        t.failWithheld(0); // Paho reports the failure to the listener
+        Thread.sleep(100);
+
+        assertTrue(java.util.Collections.list(t.store.keys()).stream().anyMatch(k -> k.startsWith("s-")),
+            "the persisted message is still there after the failure callback");
+        assertFalse(t.withheld.get(0).isComplete(), "the token is still incomplete");
+        assertTrue(adapter.probeUnresolved(), "a failure callback does not retire the probe");
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        Thread.sleep(300);
+        assertEquals(1, t.sent.topics.size(), "no second probe while the old token is retained");
+
+        t.mode = Mode.ACK;
+        t.completeWithheld(0); // the retained token finally completes
+        assertFalse(adapter.probeUnresolved());
+    }
+
+    @Test
+    void aNotConnectedRefusalBeforeAnythingIsQueuedReleasesTheGuard() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.REFUSE_NOT_CONNECTED);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> !adapter.stateReadWorkerBusy());
+        Thread.sleep(100);
+        assertFalse(adapter.probeUnresolved(), "refused before anything was queued: released");
+    }
+
+    @Test
+    void anUncertainClientErrorKeepsTheGuardBecauseAcceptanceIsNotEstablished() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.FAIL_UNKNOWN);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> adapter.probeUnresolved());
+        assertTrue(adapter.probeUnresolved());
+    }
+
+    @Test
+    void synchronousClientOperationsAreInheritedUnchanged() throws Exception {
+        for (String m : new String[] {"getTopic", "publish", "subscribe", "connect", "disconnect", "setTimeToWait"}) {
+            for (java.lang.reflect.Method method : Zigbee2MqttAdapter.ProbeClient.class.getMethods()) {
+                if (method.getName().equals(m)) {
+                    assertEquals(org.eclipse.paho.client.mqttv3.MqttClient.class, method.getDeclaringClass(), m + " must not be overridden");
+                }
+            }
+        }
+    }
+
+    // A read that waited in the queue is re-checked just before it is sent, and shutdown discards it.
+
+    /** Holds the worker on a first request (transport withholds completion), queues a second, runs change, then completes. */
+    private Sent queuedBehindABlockedRead(String id, Runnable change) throws Exception {
+        StubComms t = transport(Mode.WITHHOLD);
+        assertTrue(adapter.requestState("z2m-blocker"));
+        waitFor(() -> t.withheld.size() == 1);
+        assertEquals(1, t.withheld.size());
+        assertTrue(adapter.requestState(id), "accepted into the queue");
+        change.run();
+        t.mode = Mode.ACK;
+        t.completeWithheld(0);
+        Thread.sleep(250);
+        Sent onlyLater = new Sent();
+        for (String topic : t.sent.topics) if (!topic.contains("blocker")) onlyLater.topics.add(topic);
+        return onlyLater;
+    }
+
+    @Test
+    void aQueuedReadIsDroppedWhenGetAccessIsRevokedBeforeItIsSent() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () -> {
+            try { deliver("zigbee2mqtt/bridge/devices", bothListed("blocker").replaceAll("\\]$", "") + "," + listing("main_water_valve", "Mains (single phase)", 1).strip().substring(1)); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+    }
+
+    @Test
+    void aQueuedReadIsDroppedAndEligibilityEndsWhenTheDeviceLeavesTheBridgeList() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () -> {
+            try { deliver("zigbee2mqtt/bridge/devices", listing("blocker", "Mains (single phase)", 7)); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"), "removed from the list means no longer eligible");
+    }
+
+    @Test
+    void aQueuedReadIsDroppedWhenTheDeviceIsDisabledBeforeItIsSent() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () ->
+            registry.registerDescriptor(new DeviceDescriptor("z2m-main_water_valve", "main_water_valve", DeviceType.WATER_VALVE,
+                Set.of(DeviceCapability.COMMAND), "mqtt", "zigbee2mqtt/main_water_valve", false, "cabin")));
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+    }
+
+    @Test
+    void aCandidateThatNobodyHasEnabledIsNeverAsked() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("fresh_candidate", "Mains (single phase)", 7));
+        assertFalse(adapter.requestState("z2m-fresh_candidate"));
+    }
+
+    @Test
+    void shutdownDiscardsQueuedReadsAndRefusesNewOnes() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", adapter::disconnect);
+        assertEquals(List.of(), sent.topics, "the queued read never went out");
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+        assertFalse(adapter.requestState("z2m-blocker"));
+    }
+
+    @Test
+    void shutdownBetweenReservingTheGuardAndSubmittingSendsNothingAndReleasesTheGuard() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.ACK);
+        adapter.setAfterReserveHookForTest(adapter::disconnect);
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        Thread.sleep(300);
+        assertEquals(List.of(), t.sent.topics, "closed was re-checked immediately before submission");
+        assertFalse(adapter.probeUnresolved());
+    }
 }
