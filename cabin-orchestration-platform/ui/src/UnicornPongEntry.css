@@ -1,4 +1,19 @@
 .unicorn-pong-entry { padding: 8px 16px; }
+/* 2026-12-10: the in-flow footer sat under the fixed bottom-left Kiosk switch (.kiosk-toggle, styles.css) on normal
+   monitors, hidden and unclickable in kiosk mode. Where the switch is fixed (wider than 600px and taller than 500px) the
+   launcher is fixed too, at the bottom-right: the two are on opposite edges, so they cannot meet whatever width the
+   switch has. Narrow or short screens keep the in-flow footer; the switch is static in the toolbar there. The gap keeps
+   the launcher clear of a panel's own scrollbar. */
+@media (min-width: 601px) and (min-height: 501px) {
+  .unicorn-pong-entry {
+    --launcher-edge-gap: 12px;
+    position: fixed; z-index: 90; padding: 0;
+    right: calc(max(var(--launcher-edge-gap), env(safe-area-inset-right)) + var(--scroll-size, 16px));
+    bottom: max(var(--launcher-edge-gap), env(safe-area-inset-bottom));
+  }
+  .unicorn-pong-entry button { background: var(--bg-secondary); border-color: var(--border); }
+}
+@media print { .unicorn-pong-entry { display: none; } }
 .unicorn-pong-entry button {
   display: inline-flex;
   align-items: center;
