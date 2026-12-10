@@ -321,6 +321,15 @@ groups:
         locked: "1.62.0"
         track: pinned
         sources: [family-hub/package.json]
+      - id: fe.playwright-test-ui
+        name: Playwright test runner (UI layout checks)
+        kind: npm
+        keys: ["@playwright/test"]
+        declared: "1.65.2"
+        locked: "1.65.2"
+        track: pinned
+        sources: [cabin-orchestration-platform/ui/package.json]
+        note: Listed 2026-12-10 after the UI pin landed without a specs entry and the guard test failed on main and on PR 753.
 
   - id: discovery-libs
     label: Discovery service libraries (pip)
