@@ -889,15 +889,18 @@ class Zigbee2MqttAdapterTest {
 
     // PR 753 third round: the default transport is exercised through the real pinned Paho async publish. Only the
     // transport boundary (ClientComms.sendNoWait) is controlled; the sink seam is gone and nothing publishes by mock.
-    enum Mode { ACK, WITHHOLD, REFUSE_NOT_CONNECTED, FAIL_UNKNOWN }
+    enum Mode { ACK, WITHHOLD, REFUSE_NOT_CONNECTED, FAIL_UNKNOWN, REAL_STATE }
 
     static class StubComms extends org.eclipse.paho.client.mqttv3.internal.ClientComms {
         final Sent sent = new Sent();
         final List<org.eclipse.paho.client.mqttv3.MqttToken> withheld = new java.util.concurrent.CopyOnWriteArrayList<>();
         volatile Mode mode = Mode.ACK;
-        StubComms(org.eclipse.paho.client.mqttv3.IMqttAsyncClient c) throws Exception {
-            super(c, openMemory(),
+        final org.eclipse.paho.client.mqttv3.persist.MemoryPersistence store;
+        StubComms(org.eclipse.paho.client.mqttv3.IMqttAsyncClient c) throws Exception { this(c, openMemory()); }
+        private StubComms(org.eclipse.paho.client.mqttv3.IMqttAsyncClient c, org.eclipse.paho.client.mqttv3.persist.MemoryPersistence m) throws Exception {
+            super(c, m,
                 new org.eclipse.paho.client.mqttv3.TimerPingSender(), java.util.concurrent.Executors.newSingleThreadExecutor(), System::nanoTime);
+            this.store = m;
         }
         private static org.eclipse.paho.client.mqttv3.persist.MemoryPersistence openMemory() throws Exception {
             var m = new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence(); m.open("stub", "tcp://localhost:1883"); return m;
@@ -915,8 +918,20 @@ class Zigbee2MqttAdapterTest {
             }
             sent.topics.add(p.getTopicName());
             sent.payloads.add(new String(p.getPayload()));
-            if (mode == Mode.WITHHOLD) withheld.add(token);
+            if (mode == Mode.REAL_STATE) { try { openRealState(); } catch (Exception e) { throw new IllegalStateException(e); } getClientState().send(message, token); withheld.add(token); } // real Paho state and persistence
+            else if (mode == Mode.WITHHOLD) withheld.add(token);
             else token.getActionCallback().onSuccess(token); // completes inside publish: the immediate-callback race
+        }
+        private void openRealState() throws Exception {
+            getClientState().connected();
+            java.lang.reflect.Field f = org.eclipse.paho.client.mqttv3.internal.ClientState.class.getDeclaredField("maxInflight");
+            f.setAccessible(true); // test only: the normal connect path sets this from the connect options
+            f.setInt(getClientState(), 10);
+            for (String name : new String[] {"pendingMessages", "pendingFlows"}) {
+                java.lang.reflect.Field q = org.eclipse.paho.client.mqttv3.internal.ClientState.class.getDeclaredField(name);
+                q.setAccessible(true);
+                if (q.get(getClientState()) == null) q.set(getClientState(), new java.util.Vector<>());
+            }
         }
         void completeWithheld(int index) { var t = withheld.get(index); t.getActionCallback().onSuccess(t); }
         void failWithheld(int index) { var t = withheld.get(index); t.getActionCallback().onFailure(t, new RuntimeException("link lost")); }
@@ -1066,15 +1081,37 @@ class Zigbee2MqttAdapterTest {
     }
 
     @Test
-    void aTokenFailureRetiresTheProbeAndANotConnectedRefusalReleasesIt() throws Exception {
+    void aTokenFailureAfterConnectionLossKeepsTheGuardWhilePahoRetainsTheTokenAndPersistedMessage() throws Exception {
         listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
-        StubComms t = transport(Mode.WITHHOLD);
+        StubComms t = transport(Mode.REAL_STATE);
         assertTrue(adapter.requestState("z2m-main_water_valve"));
         waitFor(() -> t.withheld.size() == 1);
-        t.failWithheld(0);
-        waitFor(() -> !adapter.probeUnresolved());
-        assertFalse(adapter.probeUnresolved(), "a failed token is retired");
-        t.mode = Mode.REFUSE_NOT_CONNECTED;
+        assertEquals(1, t.withheld.size());
+        assertTrue(java.util.Collections.list(t.store.keys()).stream().anyMatch(k -> k.startsWith("s-")),
+            "the real client state persisted the outgoing message");
+
+        t.getClientState().disconnected(new org.eclipse.paho.client.mqttv3.MqttException(
+            org.eclipse.paho.client.mqttv3.MqttException.REASON_CODE_CONNECTION_LOST)); // persistent session: state is kept
+        t.failWithheld(0); // Paho reports the failure to the listener
+        Thread.sleep(100);
+
+        assertTrue(java.util.Collections.list(t.store.keys()).stream().anyMatch(k -> k.startsWith("s-")),
+            "the persisted message is still there after the failure callback");
+        assertFalse(t.withheld.get(0).isComplete(), "the token is still incomplete");
+        assertTrue(adapter.probeUnresolved(), "a failure callback does not retire the probe");
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        Thread.sleep(300);
+        assertEquals(1, t.sent.topics.size(), "no second probe while the old token is retained");
+
+        t.mode = Mode.ACK;
+        t.completeWithheld(0); // the retained token finally completes
+        assertFalse(adapter.probeUnresolved());
+    }
+
+    @Test
+    void aNotConnectedRefusalBeforeAnythingIsQueuedReleasesTheGuard() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        StubComms t = transport(Mode.REFUSE_NOT_CONNECTED);
         assertTrue(adapter.requestState("z2m-main_water_valve"));
         waitFor(() -> !adapter.stateReadWorkerBusy());
         Thread.sleep(100);

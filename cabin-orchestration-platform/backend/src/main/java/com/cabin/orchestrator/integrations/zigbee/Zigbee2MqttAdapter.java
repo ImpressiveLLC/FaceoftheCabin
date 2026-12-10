@@ -1153,7 +1153,8 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                     probe.done.complete(null);
                 }
                 @Override public void onFailure(org.eclipse.paho.client.mqttv3.IMqttToken t, Throwable e) {
-                    unresolved.compareAndSet(probe, null); // the token has failed: the probe is retired
+                    // Not retirement: with a persistent session Paho can keep the incomplete token and its persisted
+                    // message after reporting failure (connection loss). The guard stays until this probe's own success.
                     probe.done.completeExceptionally(e == null ? new MqttException(MqttException.REASON_CODE_CLIENT_EXCEPTION) : e);
                 }
             });
