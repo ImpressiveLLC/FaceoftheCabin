@@ -1,0 +1,66 @@
+{
+ "390": {
+  "opened": {
+   "open": true,
+   "label": "Screen Saver",
+   "modal": true,
+   "btns": [
+    "Pause",
+    "Close"
+   ],
+   "focusInside": true,
+   "active": "Close"
+  },
+  "tab_sequence": [
+   "Pause",
+   "Close",
+   "Pause",
+   "Close"
+  ],
+  "after_pause_buttons": [
+   "Resume",
+   "Close"
+  ],
+  "after_close": {
+   "dialog_present_open": 1,
+   "focus_on_entry": false,
+   "active": "BUTTON."
+  },
+  "after_escape": {
+   "open_count": 0,
+   "focus_on_entry": true
+  }
+ },
+ "1280": {
+  "opened": {
+   "open": true,
+   "label": "Screen Saver",
+   "modal": true,
+   "btns": [
+    "Pause",
+    "Close"
+   ],
+   "focusInside": true,
+   "active": "Close"
+  },
+  "tab_sequence": [
+   "Pause",
+   "Close",
+   "Pause",
+   "Close"
+  ],
+  "after_pause_buttons": [
+   "Resume",
+   "Close"
+  ],
+  "after_close": {
+   "dialog_present_open": 1,
+   "focus_on_entry": false,
+   "active": "BUTTON."
+  },
+  "after_escape": {
+   "open_count": 0,
+   "focus_on_entry": true
+  }
+ }
+}

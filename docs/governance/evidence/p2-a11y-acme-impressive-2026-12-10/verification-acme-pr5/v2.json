@@ -1,0 +1,138 @@
+{
+ "utc": "2026-12-10T05:55:51.539871+00:00",
+ "url": "https://acmeoptix.com/",
+ "live_sha256": "d0eec56157d961a93fc81d84e1432cea4e0b492aed7e2dca0fb36c450eb32ed4",
+ "merged_dist_index_sha256": "8bb4b9bb532ee4b432e874a9b39a2f04d247802aedc3c3a4c106202867d1dbf7",
+ "merged_fetch_rc": 0,
+ "live_equals_merged_dist": false,
+ "checks": {
+  "390": {
+   "tab_presses_to_scroller": 72,
+   "scroller_reached_by_tab": true,
+   "focus": {
+    "role": "region",
+    "tabindex": "0",
+    "labelledby": "arch-h",
+    "name": "One view from the first signal to the final result.",
+    "focusVisible": true,
+    "outline": "2px solid rgb(104, 223, 245)",
+    "outlineOffset": "2px",
+    "sw": 584,
+    "cw": 349,
+    "scrollable": true,
+    "inViewport": true
+   },
+   "arrowright": {
+    "before": 0,
+    "after": 40,
+    "moved": true
+   },
+   "arrowleft_after": 0,
+   "tab_exit": {
+    "leftWrap": true,
+    "active": "SUMMARY.",
+    "text": "What devices does AcmeOptix work with?"
+   },
+   "shift_tab_back_to_scroller": true,
+   "page_hscroll": false,
+   "devices_group": {
+    "sampleGroups": [
+     "Scenarios x6",
+     "Group devices by x3",
+     "Sample devices x22",
+     "Sample devices x0"
+    ],
+    "tables": 5,
+    "captions": 5
+   },
+   "logo": {
+    "link": "AcmeOptix home",
+    "alt": "AcmeOptix",
+    "loaded": true,
+    "src": "brand/acmeoptix-lockup.svg"
+   },
+   "screensaver_open": {
+    "open": false,
+    "title": "Driveway camera: selected clip",
+    "buttons": [
+     "Close"
+    ],
+    "focusInside": false,
+    "active": "BUTTON."
+   },
+   "screensaver_close_button": {
+    "open": false,
+    "focusReturned": true,
+    "active": "BUTTON.unicorn-entry"
+   },
+   "screensaver_escape": {
+    "open": false,
+    "focusReturned": true
+   }
+  },
+  "1280": {
+   "tab_presses_to_scroller": 72,
+   "scroller_reached_by_tab": true,
+   "focus": {
+    "role": "region",
+    "tabindex": "0",
+    "labelledby": "arch-h",
+    "name": "One view from the first signal to the final result.",
+    "focusVisible": true,
+    "outline": "2px solid rgb(104, 223, 245)",
+    "outlineOffset": "2px",
+    "sw": 1150,
+    "cw": 1150,
+    "scrollable": false,
+    "inViewport": true
+   },
+   "arrowright": {
+    "before": 0,
+    "after": 0,
+    "moved": false
+   },
+   "arrowleft_after": 0,
+   "tab_exit": {
+    "leftWrap": true,
+    "active": "SUMMARY.",
+    "text": "What devices does AcmeOptix work with?"
+   },
+   "shift_tab_back_to_scroller": true,
+   "page_hscroll": false,
+   "devices_group": {
+    "sampleGroups": [
+     "Scenarios x6",
+     "Group devices by x3",
+     "Sample devices x22",
+     "Sample devices x0"
+    ],
+    "tables": 5,
+    "captions": 5
+   },
+   "logo": {
+    "link": "AcmeOptix home",
+    "alt": "AcmeOptix",
+    "loaded": true,
+    "src": "brand/acmeoptix-lockup.svg"
+   },
+   "screensaver_open": {
+    "open": false,
+    "title": "Driveway camera: selected clip",
+    "buttons": [
+     "Close"
+    ],
+    "focusInside": false,
+    "active": "BUTTON."
+   },
+   "screensaver_close_button": {
+    "open": false,
+    "focusReturned": true,
+    "active": "BUTTON.unicorn-entry"
+   },
+   "screensaver_escape": {
+    "open": false,
+    "focusReturned": true
+   }
+  }
+ }
+}
