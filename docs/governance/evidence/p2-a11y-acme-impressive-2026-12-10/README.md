@@ -9,6 +9,7 @@ This repairs the reproducibility gap Codex named on #656 (7576317846): the first
 - Captured: 2026-12-10T05:58:11.227188+00:00 (UTC). Pages: https://acmeoptix.com/ and https://www.impressive.llc/ as served; Acme is the site after PR5 merge 51eb7421 / Worker 2dfb0c0b as Codex recorded; Impressive is the public URL, not a named Sites version.
 - Chromium 158.0.8127.36, Playwright 1.63.0, Python 3.13.18, axe-core 4.10.2 (file sha256 b511cd9dec01c76f4b2ad1723b66b6db37d4c2eb4ed199076e1829d9ee7b75e3).
 - Script `a11y_evidence.py` sha256 5d74545e75045e107bb9bff660acde02623a44dd1bbb475df4852ca2c6b8c97e.
+- Provenance limit: these five SHA-256 values (the script and the four canonical JSON files) match their committed files. They do not cover every file in the folder: the `superseded-first-pass/` and `verification-acme-pr5/` supplements are pinned by Git only. The page HTML hashes below cover the A6 visits only; the A8 separate page loads and the Impressive light-theme capture are not hashed. No CI ran on this PR, so there is no CI pass.
 - Run: `AXE_PATH=<axe.min.js> python3 a11y_evidence.py <out_dir>` (needs playwright, chromium, numpy, pillow). Output is the four JSON files below. A rerun will differ if the sites changed; compare `meta.json` page hashes first.
 
 ## Files and full SHA-256
@@ -20,7 +21,7 @@ This repairs the reproducibility gap Codex named on #656 (7576317846): the first
 | tiny_text.json | 932 | bcd653b0c705faf3265f1918e11e632f310a2b050e1cbc001649bebfc49055fd |
 | a8_contrast.json | 1212 | 568c6a88258b25121476957822f51f7436490c3c6328357cc15cb61333b3de04 |
 
-Per page and state sha256 of the rendered HTML (as serialized by the browser, not the network bytes) are in `meta.json` under `page_html_sha256`.
+Per page and state sha256 of the rendered HTML (as serialized by the browser, not the network bytes) are in `meta.json` under `page_html_sha256`, for the A6 visits only.
 
 ## Row identity and state
 
@@ -30,6 +31,8 @@ Per page and state sha256 of the rendered HTML (as serialized by the browser, no
 - A6 states: `default` (as loaded) and `details-open` (every `<details>` set open by script). **Caveat found in the data:** some rows are still inside a closed details after the attempt (cause not determined; an accordion handler is one possibility I did not test), so `details-open` is not fully open. Use the per-row fields `rendered` and `inClosedDetails`, not the state label, to know whether a row was visible. Rows with `rendered:false` (for example `hidden` device-detail table rows) are not tested and are NOT passes.
 
 ## A6 target geometry: counts by state (rendered rows only)
+
+**The table below is the raw script classification, not a count of actionable failures.** The FAIL column includes rows whose recorded blocker was itself inside a closed details (see the UNCONFIRMED rows below) and rows seen only in the partly-open `details-open` state. Raw observations are preserved unchanged in `a6_targets.json`.
 
 Rule applied: 24 CSS px both dimensions passes; below that, inline-in-text links are an MANUAL exception, and the rest get a scripted 2.5.8 circle test. Screening result, not a determination.
 
@@ -48,7 +51,7 @@ Rule applied: 24 CSS px both dimensions passes; below that, inline-in-text links
 | imp | 320 | default | 26 | 6 | 0 | 0 | 6 |
 | imp | 320 | details-open | 26 | 6 | 0 | 0 | 6 |
 
-### Acme FAILs that are rendered and not inside a closed details (the ones a person could actually hit)
+### Acme FAILs that are rendered and not inside a closed details (screening candidates, not confirmed failures)
 
 | Viewport | Identity (tail) | Text | Size |
 |---|---|---|---|
@@ -69,7 +72,9 @@ Rule applied: 24 CSS px both dimensions passes; below that, inline-in-text links
 | 390 | `nth-of-type(5)>details:nth-of-type(4)>ul:nth-of-type(1)>li:nth-of-type(3)>a:nth-of-type(1)` | Honeywell building management | 219.11x19 |
 | 390 | `nth-of-type(5)>details:nth-of-type(4)>ul:nth-of-type(1)>li:nth-of-type(4)>a:nth-of-type(1)` | Honeywell open BMS standards | 210.78x19 |
 
-In the default state the only rendered Acme failure at every viewport is the 20px-tall "Try the leak walkthrough" link. The 19px source links and the 23.7px device-table buttons fail only where the page also shows them open or inside a details whose open state the script could not hold; the first pass's higher counts included such rows. Impressive: no FAIL in any state.
+**UNCONFIRMED (4 rows).** Four of the rows above cite a blocker that the saved data records as inside a closed details, so the script's spacing verdict rests on a neighbour that was not rendered for a person: 1280 `details-open` CLOUDLINE S6 inline fan, Air King E130S exhaust fan, AcmeOptix relay control box; and 320 `default` "Try the leak walkthrough". Their raw `FAIL` is kept in the JSON; their verdict here is UNCONFIRMED. They are not promoted to PASS: the saved rows omit x/y coordinates, so a corrected offline spacing test is not possible.
+
+At 1280 and 390 `default`, "Try the leak walkthrough" (173.69x20) is the only rendered Acme candidate, and its recorded blocker ("How it works") was rendered. The 19px source links and 23.7px device-table buttons appear as candidates only in the `details-open` state, which was not fully open (see above). The first pass's higher counts included hidden and closed-details rows. Impressive: no FAIL in any state. None of this is a conformance finding.
 
 ## A8 contrast dispositions
 
@@ -91,4 +96,6 @@ Focus and hover states, 1.4.11 graphic and border contrast, glyph-mask sampling,
 
 ## Independent verification of Acme PR5 (verification-acme-pr5/)
 
-Scripts `v2.py` (live-vs-merged identity, keyboard walk), `v3.py` and `v4.py` (first attempts, kept; they looked at the hidden camera dialog and a role-name Close lookup and reported a false Screen Saver failure), `v5.py` (the corrected Screen Saver open/close/Escape/Pause run). Outputs `v2.json`, `v4.json`, `v5.json`. Finding is on #656 comment 7576701532: live HTML equals merged dist except CRLF and Cloudflare's injected Web Analytics beacon.
+Scripts `v2.py` (live-vs-merged identity, keyboard walk), `v3.py` and `v4.py` (first attempts, kept; they looked at the hidden camera dialog and a role-name Close lookup and reported a false Screen Saver failure), `v5.py` (the corrected Screen Saver open/close/Escape/Pause run). Outputs `v2.json`, `v4.json`, `v5.json`. The finding on #656 comment 7576701532 (live HTML equals merged dist except CRLF and Cloudflare's injected Web Analytics beacon) is a reviewer observation: the comparison itself is not included in this folder, and `v2.json` records unequal raw hashes before normalization. Read it as a screening observation, not a reproducible artifact.
+
+Acceptance sought: screening evidence with the provenance limits above, not historical exact replay and not conformance.
