@@ -2,7 +2,6 @@
 /* Share the photo counter's existing 80px allocation; no extra banner control. */
 .bottom-bar-identity { display: flex; align-items: center; gap: 8px; min-width: 80px; }
 .bottom-bar-identity #photo-counter { min-width: 0; }
-.bottom-bar-unicorn { display: block; flex: 0 0 24px; object-fit: contain; }
 .unicorn-pong-entry button {
   display: inline-flex;
   align-items: center;

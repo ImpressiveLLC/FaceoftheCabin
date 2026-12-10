@@ -7,11 +7,12 @@ logos, crests, favicons and tree assets remain unchanged.
 - Cabin: a small entry at the bottom of the scrolling panel content, excluded
   from demo-token views to preserve their existing no-image camera placeholder.
 - Family Hub: a small marked entry in Settings > Display.
-- Family Hub's lower photo-navigation banner also shows the approved mark
-  decoratively at 24px, sharing the counter's existing space. It adds no
-  second screensaver launch control; photo navigation remains unchanged.
+- Family Hub's lower photo-navigation banner no longer carries a mark
+  (removed 2026-12-10 with the unicorn branding; the earlier 24px decorative
+  image shared the photo counter's space). It adds no second screensaver
+  launch control; photo navigation remains unchanged.
 - Both buttons are labelled **Unicorn Pong screensaver**, announce a dialog,
-  and use the approved `brand/unicorn-head.svg` as a decorative 32px mark.
+  and use the window mark `brand/window-mark.svg` (red, blue and amber overlapping browser windows) as a decorative 32px mark. The earlier unicorn-head mark (2026-12-09) is retained at `docs/brand-archive/unicorn-head-2026-12-09.svg`, not served.
 - The shared classic script delegates `[data-unicorn-pong]` clicks, so it
   supports React mounting or remounting after the script loads. Do not load
   another copy in a React effect. Opening is exclusively user initiated.
@@ -36,9 +37,9 @@ request shared behavior changes from that owner.
 | Asset | Cabin static directory | Family Hub static directory |
 | --- | --- | --- |
 | `unicorn-pong.js`, `unicorn-pong.css` | `cabin-orchestration-platform/ui/public/` | `family-hub/` |
-| `brand/unicorn-head.svg` | `cabin-orchestration-platform/ui/public/brand/` | `family-hub/brand/` |
+| `brand/window-mark.svg` | `cabin-orchestration-platform/ui/public/brand/` | `family-hub/brand/` |
 
-The SVG contains the approved supplied image, not regenerated artwork.
+The SVG is drawn from the supplied AcmeOptix reference sheet (geometry and colours), 2026-12-10.
 Cabin's Vite build copies public assets; Family Hub's Dockerfile explicitly
 includes these files. Family Hub's immutable asset cache requires updating
 the HTML version query when replacing JS/CSS. Entry styling is local to each
