@@ -3057,6 +3057,25 @@ The CLOUDLINE S6 speed path (W-78) needs the platform to know what each speed le
 
 ---
 
+### A valve or relay shows Not responding (quiet-device probe, PR 753, 2026-12-10)
+
+**Meaning.** The badge describes missing check-ins, not a confirmed hardware failure or the physical position of the valve. A successful state read gives a reported state; it does not establish water flow or mechanical position. The blue indicator alone does not establish a fresh report; its meaning is in the model-specific guide.
+
+**Evidence of the original case.** `z2m-main_water_valve` (Tuya TS0001, a mains Zigbee router) had 89 `cabin_event` rows from 2026-08-10 to 2026-12-04, 2 in the final 12 days, and one state-only `/get` was answered at once. This supports quiet reporting as a cause of the stale badge on that valve. It does not show that every TS0001 reports only on toggles or restarts. No physical operation was tested.
+
+**What runs now** (`DeviceHealthMonitor.probeZ2mState`, `Zigbee2MqttAdapter.requestState`, merged `9068e2c0`, reviewed head `6810b518`):
+- Only a device whose bridge list reports a mains power source and a `state` property with GET access, that the registry has enabled and whose lifecycle allows active use, is asked. Routing uses the exact bridge and friendly name that listed it. A device missing from a later list loses eligibility at once.
+- After at least five quiet minutes, at most one request per device per five minutes. The request is `{"state":""}` to that device's own `/get` topic. Never `/set`, ON/OFF/TOGGLE, pairing or a movement.
+- The request is queued on a bounded sender and goes through the asynchronous Paho client on the existing connection. The sender waits at most 10 s for completion. On a local timeout it logs `delivery UNRESOLVED`, frees the sender, and keeps a guard: no further probe is sent until that probe's own completion arrives. A failure callback does not clear the guard, because a persistent MQTT session can keep the unfinished message. Whole-client shutdown behavior is unchanged.
+- Last seen moves only when a fresh inbound state message arrives, never on send, failure or retained replay. Sending does not prove health, and ordinary stale classification continues.
+- Success is not logged; failures are (`UNRESOLVED`, `outcome unknown`, `not accepted`, `dropped`). No such line was present after deploy.
+
+**Thresholds.** For the default ten-minute mains-Zigbee window the classifier is ON_SCHEDULE through ten minutes, LATE after ten through thirty, MISSED after thirty. Checks run on scheduled cycles, not exact deadlines; a device-provided interval or recent telemetry changes the result. A user-declared freshness interval is separate from these lateness thresholds.
+
+**Live check on 2026-12-10** (read-only, [#656 VERIFY 7584398834 and 7584567354](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7584567354)): image `cabin-backend:9068e2c0` healthy, RestartCount 0; the valve was marked off-schedule at 11:26:14Z, its `lastSeen` moved to 11:31:15Z with a new `cabin_event` row, with no one toggling it. Limit: the timing fits probing but no broker capture proves the cause; an unresolved timeout against a real broker and long-run cadence were not run.
+
+**What to do when a valve shows Not responding.** Check Last seen and the status explanation, the exact bridge and friendly name, recent Z2M logs and the latest persisted event (a stored event is history, not present reachability). No response can mean the device, the mesh, the bridge or the broker. Do not use `/set`, ON/OFF/TOGGLE, pairing, reset or valve movement as a liveness test. Before power-cycling or resetting a valve, use the device-specific procedure and confirm the consequences for water service. Enabling Z2M availability is a separate host configuration change and is not part of this change.
+
 ## Monitoring
 
 Uptime Kuma + Homepage on the M920q (`http://192.168.2.46:3001` /
