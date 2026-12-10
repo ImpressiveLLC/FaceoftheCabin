@@ -170,6 +170,8 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         final Map<String, String> idByFriendlyName = new ConcurrentHashMap<>();
         /** lower-case IEEE address -> the registry id of the device that owns it. Zigbee2MQTT accepts an address wherever a name goes. */
         final Map<String, String> idByIeee = new ConcurrentHashMap<>();
+        /** registry id -> friendly name, only for mains devices that expose a readable (GET) state. Bound to this bridge. */
+        final Map<String, String> stateReadNameByDeviceId = new ConcurrentHashMap<>();
 
         ZigbeeBridge(String topicPrefix, String location) {
             this.topicPrefix = topicPrefix;
@@ -319,6 +321,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
     public void connect() {
         try {
             client = new MqttClient(brokerUrl, clientId);
+            client.setTimeToWait(10_000); // a publish the broker never acknowledges must end, not hang its caller forever
             client.setCallback(this);
             MqttConnectOptions opts = new MqttConnectOptions();
             opts.setAutomaticReconnect(true);
@@ -524,6 +527,11 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                 String powerSource = device.path("power_source").asText(
                     definition.path("power_source").asText("unknown"));
                 discovery.put("powerSource", powerSource);
+                if (powerSource.toLowerCase(Locale.ROOT).startsWith("mains") && hasReadableState(definition.path("exposes"))) {
+                    bridge.stateReadNameByDeviceId.put(deviceId, friendlyName);
+                } else {
+                    bridge.stateReadNameByDeviceId.remove(deviceId);
+                }
                 if ("battery".equalsIgnoreCase(powerSource)) {
                     discovery.put("expectedCheckinMinutes", 1560); // 26h: accommodates daily sleepy-device reports
                 } else {
@@ -1022,23 +1030,65 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         }
     }
 
-    /**
-     * Ask a Zigbee device to report its current state. This is a read, never a command: it publishes to the device's
-     * {@code /get} topic with an empty {@code state}, which Z2M turns into a Zigbee attribute read. A healthy device
-     * answers in about a second with a normal (non-retained) state message, which {@link #handleDeviceState} records
-     * as a fresh report. Added 2026-12-10 for mains devices such as the TS0001 water valve, which only report on a
-     * toggle or a restart and so looked "not responding" every ten minutes while perfectly healthy.
-     */
-    public boolean requestState(String friendlyName) {
-        if (client == null || !client.isConnected()) return false;
-        try {
-            client.publish(bridgeForFriendlyName(friendlyName).prefix() + friendlyName + "/get",
-                new MqttMessage("{\"state\":\"\"}".getBytes()));
-            return true;
-        } catch (Exception e) {
-            log.warn("Z2M requestState for {} failed: {}", friendlyName, e.getMessage());
-            return false;
+    /** True when the exposes list has a {@code state} property with the GET access bit (4), at top level or in a composite. */
+    private static boolean hasReadableState(JsonNode exposes) {
+        if (!exposes.isArray()) return false;
+        for (JsonNode expose : exposes) {
+            if ("state".equals(expose.path("property").asText("")) && (expose.path("access").asInt(0) & 4) != 0) return true;
+            if (hasReadableState(expose.path("features"))) return true;
         }
+        return false;
+    }
+
+    /** Where a state read goes: the topic and payload. Replaceable in tests so a stalled broker can be simulated. */
+    @FunctionalInterface
+    interface StateReadSink { void send(String topic, byte[] payload) throws Exception; }
+
+    private volatile StateReadSink stateReadSink = (topic, payload) -> {
+        MqttClient c = client;
+        if (c == null || !c.isConnected()) throw new MqttException(MqttException.REASON_CODE_CLIENT_NOT_CONNECTED);
+        MqttMessage message = new MqttMessage(payload);
+        message.setQos(1);
+        c.publish(topic, message);
+    };
+
+    void setStateReadSinkForTest(StateReadSink sink) { this.stateReadSink = sink; }
+
+    /** One thread and a short queue: a broker that stops answering can hold up state reads, never the caller. */
+    private final java.util.concurrent.ExecutorService stateReadSender = new java.util.concurrent.ThreadPoolExecutor(
+        1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.ArrayBlockingQueue<>(8),
+        runnable -> { Thread t = new Thread(runnable, "z2m-state-read"); t.setDaemon(true); return t; },
+        new java.util.concurrent.ThreadPoolExecutor.AbortPolicy());
+
+    /**
+     * Ask one Zigbee device, by registry id, to report its current state. A read, never a command: it publishes
+     * {@code {"state":""}} to that device's own {@code /get} topic on the bridge that listed it. Only a device whose
+     * bridge list reported a mains power source and a {@code state} property with GET access qualifies; anything else
+     * returns false and nothing is sent. The publish is queued on a separate bounded sender, so this returns at once.
+     * True means queued, not delivered or answered. An answer arrives as a normal state message and refreshes lastSeen.
+     * Added 2026-12-10 for the TS0001 water valve, which reports only on a toggle or a restart.
+     */
+    public boolean requestState(String deviceId) {
+        for (ZigbeeBridge bridge : bridges()) {
+            String name = bridge.stateReadNameByDeviceId.get(deviceId);
+            if (name == null) continue;
+            String topic = bridge.prefix() + name + "/get";
+            byte[] payload = "{\"state\":\"\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                stateReadSender.execute(() -> {
+                    try {
+                        stateReadSink.send(topic, payload);
+                    } catch (Exception e) {
+                        log.warn("Z2M state read for {} failed: {}", deviceId, e.getMessage());
+                    }
+                });
+                return true;
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                log.warn("Z2M state read for {} skipped: sender busy", deviceId);
+                return false;
+            }
+        }
+        return false;
     }
 
     /** Falls back to the first/default bridge for a name none of them have seen yet -- matches pre-multi-bridge behavior. */

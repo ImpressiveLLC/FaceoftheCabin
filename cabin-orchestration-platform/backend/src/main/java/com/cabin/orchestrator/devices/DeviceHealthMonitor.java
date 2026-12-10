@@ -34,8 +34,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * user-facing axis for this: ON_SCHEDULE → LATE (past its interval, not yet
  * confirmed dead — a grace tier, `DeviceStatus.state` is untouched here) →
  * MISSED (past a longer grace multiple; for `ha_rest` devices only after an
- * active poll also failed — `DeviceRegistry.activeFetch()` — everything
- * else has no request/response capability to probe, so time alone decides).
+ * active poll also failed — `DeviceRegistry.activeFetch()`; a Z2M mains device
+ * with a readable state is asked to report by a bounded /get read, see
+ * probeZ2mState; everything else cannot be probed, so time alone decides).
  * `DeviceStatus.state` itself still only flips to OFFLINE at the MISSED
  * tier, same trigger point as before this change, so nothing that reads
  * `state` needs to change; CheckinStatus is additive.
@@ -77,8 +78,8 @@ public class DeviceHealthMonitor {
     /**
      * A Z2M mains device with a plain on/off {@code state} (a valve, a relay, a plug) may report only when it is
      * toggled, so silence alone does not show it is unreachable. Once it has been quiet this long, ask it to report;
-     * ask again no sooner than the interval. Both are half the 10 minute window, so a healthy device never gets as far
-     * as LATE and a device that does not answer still does.
+     * ask again no sooner than the interval. Both are half the 10 minute window, so a device that answers is refreshed
+     * before LATE; one that does not answer, or cannot be asked, still goes LATE and then MISSED.
      */
     static final Duration PROBE_AFTER = Duration.ofMinutes(5);
     static final Duration PROBE_EVERY = Duration.ofMinutes(5);
@@ -259,23 +260,23 @@ public class DeviceHealthMonitor {
     }
 
     /**
-     * For a Z2M mains device that exposes a plain {@code state}: ask it to report (a read, see
-     * {@link Zigbee2MqttAdapter#requestState}). The answer arrives as a normal state message and refreshes lastSeen, so
-     * the next cycle sees it on schedule. No answer means the device really is quiet and the usual LATE and MISSED
-     * tiers apply. Battery devices and sensors are left alone: they sleep, and a read would not reach them.
+     * For a quiet Z2M device: ask the adapter to request a state read (see {@link Zigbee2MqttAdapter#requestState}),
+     * which sends one only to a mains device with a readable state, on its own bridge. The answer arrives as a normal
+     * state message and refreshes lastSeen. No answer leaves the usual LATE and MISSED tiers in force.
      */
     private void probeZ2mState(String id, DeviceStatus status, Optional<DeviceDescriptor> descriptor, Instant now) {
         if (descriptor.isEmpty() || !"mqtt".equals(descriptor.get().protocolAdapter())) return;
-        if (!isZ2mDevice(id, descriptor) || isBatteryPowered(status)) return;
-        if (!status.attributes().containsKey("state")) return;
-        String connection = descriptor.get().connectionString();
-        int slash = connection == null ? -1 : connection.indexOf('/');
-        if (slash < 0 || slash == connection.length() - 1) return;
+        if (!isZ2mDevice(id, descriptor)) return;
         Instant last = lastStateProbe.get(id);
         if (last != null && Duration.between(last, now).compareTo(PROBE_EVERY) < 0) return;
         lastStateProbe.put(id, now);
-        if (z2mAdapter.requestState(connection.substring(slash + 1))) {
-            log.debug("Asked Z2M device {} to report its state (quiet for {})", id, Duration.between(status.lastSeen(), now));
+        // The adapter decides eligibility (mains power, readable state) and the exact bridge; it never blocks.
+        try {
+            if (z2mAdapter.requestState(id)) {
+                log.debug("Asked Z2M device {} to report its state (quiet for {})", id, Duration.between(status.lastSeen(), now));
+            }
+        } catch (RuntimeException e) {
+            log.warn("State request for {} failed, classification continues: {}", id, e.getMessage());
         }
     }
 

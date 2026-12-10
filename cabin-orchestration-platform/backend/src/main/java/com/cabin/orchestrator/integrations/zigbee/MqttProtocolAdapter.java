@@ -58,7 +58,7 @@ public class MqttProtocolAdapter implements ProtocolAdapter {
         return "mqtt";
     }
 
-    /** Zigbee devices are push-only over MQTT -- no request/response poll exists. */
+    /** No synchronous poll: Zigbee devices push over MQTT. A state read is a separate queued request, see Zigbee2MqttAdapter#requestState. */
     @Override
     public Optional<DeviceStatus> fetchState(DeviceDescriptor descriptor) {
         return Optional.empty();

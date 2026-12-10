@@ -848,4 +848,108 @@ class Zigbee2MqttAdapterTest {
         assertTrue(adapter.deviceIdsReachedBy("0x00158d0001ffffff").isEmpty());
         assertTrue(adapter.deviceIdsReachedBy(null).isEmpty());
     }
+
+    // 2026-12-10 PR 753: a state read goes only to a mains device with a readable state, on the bridge that listed it,
+    // and never blocks the caller.
+
+    private static String listing(String name, String power, int stateAccess) {
+        return """
+            [{"friendly_name":"%s","type":"Router","power_source":"%s","definition":{
+              "model":"TS0001","description":"1 gang switch","vendor":"Tuya","exposes":[
+              {"type":"switch","features":[{"type":"binary","name":"state","property":"state","access":%d}]}]}}]
+            """.formatted(name, power, stateAccess);
+    }
+
+    private static class Sent { final java.util.List<String> topics = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final java.util.List<String> payloads = new java.util.concurrent.CopyOnWriteArrayList<>(); }
+
+    private Sent captureSends() {
+        Sent sent = new Sent();
+        adapter.setStateReadSinkForTest((topic, payload) -> { sent.topics.add(topic); sent.payloads.add(new String(payload)); });
+        return sent;
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier ok) throws Exception {
+        long end = System.currentTimeMillis() + 3000;
+        while (!ok.getAsBoolean() && System.currentTimeMillis() < end) Thread.sleep(10);
+    }
+
+    @Test
+    void aMainsDeviceWithReadableStateGetsAGetReadWithAnEmptyStatePayloadAndNoSet() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        waitFor(() -> !sent.topics.isEmpty());
+
+        assertEquals(List.of("zigbee2mqtt/main_water_valve/get"), sent.topics);
+        assertEquals(List.of("{\"state\":\"\"}"), sent.payloads);
+    }
+
+    @Test
+    void aDeviceWithoutPositiveMainsPowerOrWithoutGetAccessIsNeverAsked() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("write_only", "Mains (single phase)", 1));
+        deliver("zigbee2mqtt/bridge/devices", listing("battery_one", "Battery", 7));
+        deliver("zigbee2mqtt/bridge/devices", listing("unknown_power", "unknown", 7));
+        Sent sent = captureSends();
+
+        assertFalse(adapter.requestState("z2m-write_only"), "access=1 has no GET bit");
+        assertFalse(adapter.requestState("z2m-battery_one"));
+        assertFalse(adapter.requestState("z2m-unknown_power"), "absence of a battery attribute does not prove mains");
+        assertFalse(adapter.requestState("z2m-not_a_device"));
+        Thread.sleep(100);
+        assertTrue(sent.topics.isEmpty());
+    }
+
+    @Test
+    void aDuplicateFriendlyNameIsRoutedToTheBridgeThatOwnsThatDevice() throws Exception {
+        adapter.configureBridgesForTest("zigbee2mqtt,zigbee2mqtt_home", "cabin,home");
+        deliver("zigbee2mqtt/bridge/devices", listing("relay", "Mains (single phase)", 7));
+        deliver("zigbee2mqtt_home/bridge/devices", listing("relay", "Mains (single phase)", 7));
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-home-relay"));
+        assertTrue(adapter.requestState("z2m-relay"));
+        waitFor(() -> sent.topics.size() == 2);
+
+        assertEquals(List.of("zigbee2mqtt_home/relay/get", "zigbee2mqtt/relay/get"), sent.topics);
+    }
+
+    @Test
+    void aPrefixWithASlashIsKeptExactly() throws Exception {
+        adapter.configureBridgesForTest("home/z2m", "home");
+        deliver("home/z2m/bridge/devices", listing("relay", "Mains (single phase)", 7));
+        Sent sent = captureSends();
+
+        assertTrue(adapter.requestState("z2m-home-relay"));
+        waitFor(() -> !sent.topics.isEmpty());
+
+        assertEquals(List.of("home/z2m/relay/get"), sent.topics);
+    }
+
+    @Test
+    void aBrokerThatNeverAnswersDoesNotBlockTheCallerAndOverflowIsRefused() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        adapter.setStateReadSinkForTest((topic, payload) -> release.await());
+        try {
+            long start = System.nanoTime();
+            int accepted = 0;
+            for (int i = 0; i < 40; i++) if (adapter.requestState("z2m-main_water_valve")) accepted++;
+            long millis = (System.nanoTime() - start) / 1_000_000;
+
+            assertTrue(millis < 1000, "40 requests against a stalled sender returned in " + millis + " ms");
+            assertTrue(accepted <= 9 && accepted >= 1, "one in flight plus a queue of 8 at most, was " + accepted);
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void aFailingSendIsSwallowedAndLogged() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        adapter.setStateReadSinkForTest((topic, payload) -> { throw new java.io.IOException("not connected"); });
+        assertTrue(adapter.requestState("z2m-main_water_valve"), "queued; the failure happens on the sender thread");
+        Thread.sleep(100);
+    }
 }

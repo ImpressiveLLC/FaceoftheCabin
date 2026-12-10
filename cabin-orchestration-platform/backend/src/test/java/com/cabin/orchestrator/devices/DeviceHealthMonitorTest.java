@@ -414,7 +414,7 @@ class DeviceHealthMonitorTest {
     private static class ProbeRecordingZ2m extends Zigbee2MqttAdapter {
         final java.util.List<String> asked = new java.util.ArrayList<>();
         ProbeRecordingZ2m(DeviceRegistry registry) { super(registry, new EventPublisher(), new SignalQualityRegistry()); }
-        @Override public boolean requestState(String friendlyName) { asked.add(friendlyName); return true; }
+        @Override public boolean requestState(String deviceId) { asked.add(deviceId); return true; }
     }
 
     private DeviceRegistry registryWithValveQuietFor(Duration quiet, Map<String, Object> attributes) {
@@ -435,7 +435,7 @@ class DeviceHealthMonitorTest {
         monitor.checkHealth();
         monitor.checkHealth();
 
-        assertEquals(java.util.List.of("main_water_valve"), z2m.asked, "one read request, to the friendly name, and none on the next cycle");
+        assertEquals(java.util.List.of("z2m-main_water_valve"), z2m.asked, "one read request, by registry id, and none on the next cycle");
         assertEquals(CheckinStatus.ON_SCHEDULE, monitor.getCheckinStatuses().get("z2m-main_water_valve"));
     }
 
@@ -453,7 +453,7 @@ class DeviceHealthMonitorTest {
         ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
         DeviceHealthMonitor monitor = new DeviceHealthMonitor(registry, z2m);
         monitor.checkHealth();
-        assertEquals(java.util.List.of("main_water_valve"), z2m.asked, "it is asked, and silence afterwards is still counted");
+        assertEquals(java.util.List.of("z2m-main_water_valve"), z2m.asked, "it is asked, and silence afterwards is still counted");
         assertEquals(CheckinStatus.LATE, monitor.getCheckinStatuses().get("z2m-main_water_valve"));
 
         DeviceRegistry registry2 = registryWithValveQuietFor(Duration.ofMinutes(40), Map.of("state", "ON"));
@@ -464,14 +464,15 @@ class DeviceHealthMonitorTest {
     }
 
     @Test
-    void batteryDevicesAndDevicesWithoutAStateAreNeverAsked() {
-        for (Map<String, Object> attrs : java.util.List.<Map<String, Object>>of(
-                Map.of("state", "OFF", "battery", 100), Map.of("state", "OFF", "powerSource", "Battery"), Map.of("linkquality", 100))) {
-            DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(8), attrs);
-            ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
-            new DeviceHealthMonitor(registry, z2m).checkHealth();
-            assertEquals(java.util.List.of(), z2m.asked, "attributes " + attrs);
-        }
+    void aStalledOrFailingRequestNeverStopsTheCycle() {
+        DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(40), Map.of("state", "ON"));
+        ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry) {
+            @Override public boolean requestState(String deviceId) { throw new IllegalStateException("broker stalled"); }
+        };
+        DeviceHealthMonitor monitor = new DeviceHealthMonitor(registry, z2m);
+        monitor.checkHealth();
+        assertEquals(CheckinStatus.MISSED, monitor.getCheckinStatuses().get("z2m-main_water_valve"),
+            "a failing request must not stop classification of this or any other device");
     }
 
     @Test
