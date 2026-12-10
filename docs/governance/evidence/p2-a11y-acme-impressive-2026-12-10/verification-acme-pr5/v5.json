@@ -1,0 +1,36 @@
+{
+ "390": {
+  "focus_on_open": "Close",
+  "A_keyboard_only_close": {
+   "open": 0,
+   "focus_on_entry": true
+  },
+  "B_click_close": {
+   "open": 0,
+   "focus_on_entry": true
+  },
+  "C_after_tab_enter": "Screen Saver Resume Close",
+  "C_focus_now": "Close",
+  "C_close_after_pause": {
+   "open": 0,
+   "focus_on_entry": true
+  }
+ },
+ "1280": {
+  "focus_on_open": "Close",
+  "A_keyboard_only_close": {
+   "open": 0,
+   "focus_on_entry": true
+  },
+  "B_click_close": {
+   "open": 0,
+   "focus_on_entry": true
+  },
+  "C_after_tab_enter": "Screen Saver Resume Close",
+  "C_focus_now": "Close",
+  "C_close_after_pause": {
+   "open": 0,
+   "focus_on_entry": true
+  }
+ }
+}

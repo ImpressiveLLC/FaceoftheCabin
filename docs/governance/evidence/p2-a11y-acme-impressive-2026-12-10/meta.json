@@ -1,0 +1,26 @@
+{
+ "utc": "2026-12-10T05:58:11.227188+00:00",
+ "playwright": "1.63.0",
+ "python": "3.13.18",
+ "script_sha256": "5d74545e75045e107bb9bff660acde02623a44dd1bbb475df4852ca2c6b8c97e",
+ "axe_sha256": "b511cd9dec01c76f4b2ad1723b66b6db37d4c2eb4ed199076e1829d9ee7b75e3",
+ "sites": {
+  "acme": "https://acmeoptix.com/",
+  "imp": "https://www.impressive.llc/"
+ },
+ "chromium": "158.0.8127.36",
+ "page_html_sha256": {
+  "acme|1280|default": "a14742e8fb81c4b719784b8798704e5660dc736b30e05dc6bb8d6f83ae4f6948",
+  "acme|1280|details-open": "4494a9406115d67ff13df13e73c0212d84966a650f05619b46e62bc30e303659",
+  "acme|390|default": "a14742e8fb81c4b719784b8798704e5660dc736b30e05dc6bb8d6f83ae4f6948",
+  "acme|390|details-open": "4494a9406115d67ff13df13e73c0212d84966a650f05619b46e62bc30e303659",
+  "acme|320|default": "a14742e8fb81c4b719784b8798704e5660dc736b30e05dc6bb8d6f83ae4f6948",
+  "acme|320|details-open": "4494a9406115d67ff13df13e73c0212d84966a650f05619b46e62bc30e303659",
+  "imp|1280|default": "e754a4f9abaa0d4ca18458d02ede9964f51dba631e61df4ed0d59dd7607c0e89",
+  "imp|1280|details-open": "6aac9eac62eb6bb4ae64e19b74118d939b72d183c54aa8ef1d389b1c3e9c6521",
+  "imp|390|default": "8074ee16f83689bf1e8227fdd7b2476f5b62089d57010c2c040b49fb9c2f6614",
+  "imp|390|details-open": "7eead67a9273846a1d69119540ff2c6e38e557c35e7da6b83cd1020b3f8fc183",
+  "imp|320|default": "f42b2479c0704b67e49b30dab37ab0b0394597d5cac01fa3fc22347695380c58",
+  "imp|320|details-open": "c3ac0517aa453952a94a3ea74057485b1a926d464b1f4dda3f961166479893e3"
+ }
+}
