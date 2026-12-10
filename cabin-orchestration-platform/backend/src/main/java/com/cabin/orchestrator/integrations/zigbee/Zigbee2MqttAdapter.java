@@ -1022,6 +1022,25 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         }
     }
 
+    /**
+     * Ask a Zigbee device to report its current state. This is a read, never a command: it publishes to the device's
+     * {@code /get} topic with an empty {@code state}, which Z2M turns into a Zigbee attribute read. A healthy device
+     * answers in about a second with a normal (non-retained) state message, which {@link #handleDeviceState} records
+     * as a fresh report. Added 2026-12-10 for mains devices such as the TS0001 water valve, which only report on a
+     * toggle or a restart and so looked "not responding" every ten minutes while perfectly healthy.
+     */
+    public boolean requestState(String friendlyName) {
+        if (client == null || !client.isConnected()) return false;
+        try {
+            client.publish(bridgeForFriendlyName(friendlyName).prefix() + friendlyName + "/get",
+                new MqttMessage("{\"state\":\"\"}".getBytes()));
+            return true;
+        } catch (Exception e) {
+            log.warn("Z2M requestState for {} failed: {}", friendlyName, e.getMessage());
+            return false;
+        }
+    }
+
     /** Falls back to the first/default bridge for a name none of them have seen yet -- matches pre-multi-bridge behavior. */
     private ZigbeeBridge bridgeForFriendlyName(String friendlyName) {
         for (ZigbeeBridge bridge : bridges()) {

@@ -56,6 +56,8 @@ public class DeviceHealthMonitor {
 
     // Reconnect backoff per-device: attempt count
     private final Map<String, Integer> reconnectAttempts = new ConcurrentHashMap<>();
+    // deviceId → when the backend last asked that Z2M device to report its state
+    private final Map<String, Instant> lastStateProbe = new ConcurrentHashMap<>();
 
     private final DeviceRegistry registry;
     private final Zigbee2MqttAdapter z2mAdapter;
@@ -71,6 +73,15 @@ public class DeviceHealthMonitor {
     /** W-181: a declared interval for these may be shorter than the check-in window, never longer. */
     private static final Set<DeviceType> DECLARATION_CAPPED = EnumSet.of(DeviceType.WATER_LEAK_SENSOR,
         DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM);
+
+    /**
+     * A Z2M mains device with a plain on/off {@code state} (a valve, a relay, a plug) may report only when it is
+     * toggled, so silence alone does not show it is unreachable. Once it has been quiet this long, ask it to report;
+     * ask again no sooner than the interval. Both are half the 10 minute window, so a healthy device never gets as far
+     * as LATE and a device that does not answer still does.
+     */
+    static final Duration PROBE_AFTER = Duration.ofMinutes(5);
+    static final Duration PROBE_EVERY = Duration.ofMinutes(5);
 
     /** How many multiples of the stale threshold a device gets in the LATE grace tier before MISSED. */
     private static final int MISSED_MULTIPLIER = 3;
@@ -141,6 +152,8 @@ public class DeviceHealthMonitor {
 
             Duration staleThreshold = staleThresholdFor(id, status);
             Duration sinceLastSeen = Duration.between(status.lastSeen(), now);
+
+            if (sinceLastSeen.compareTo(PROBE_AFTER) >= 0) probeZ2mState(id, status, descriptor, now);
 
             if (sinceLastSeen.compareTo(staleThreshold) <= 0) {
                 checkinStatuses.put(id, CheckinStatus.ON_SCHEDULE);
@@ -245,6 +258,32 @@ public class DeviceHealthMonitor {
         return true;
     }
 
+    /**
+     * For a Z2M mains device that exposes a plain {@code state}: ask it to report (a read, see
+     * {@link Zigbee2MqttAdapter#requestState}). The answer arrives as a normal state message and refreshes lastSeen, so
+     * the next cycle sees it on schedule. No answer means the device really is quiet and the usual LATE and MISSED
+     * tiers apply. Battery devices and sensors are left alone: they sleep, and a read would not reach them.
+     */
+    private void probeZ2mState(String id, DeviceStatus status, Optional<DeviceDescriptor> descriptor, Instant now) {
+        if (descriptor.isEmpty() || !"mqtt".equals(descriptor.get().protocolAdapter())) return;
+        if (!isZ2mDevice(id, descriptor) || isBatteryPowered(status)) return;
+        if (!status.attributes().containsKey("state")) return;
+        String connection = descriptor.get().connectionString();
+        int slash = connection == null ? -1 : connection.indexOf('/');
+        if (slash < 0 || slash == connection.length() - 1) return;
+        Instant last = lastStateProbe.get(id);
+        if (last != null && Duration.between(last, now).compareTo(PROBE_EVERY) < 0) return;
+        lastStateProbe.put(id, now);
+        if (z2mAdapter.requestState(connection.substring(slash + 1))) {
+            log.debug("Asked Z2M device {} to report its state (quiet for {})", id, Duration.between(status.lastSeen(), now));
+        }
+    }
+
+    private static boolean isBatteryPowered(DeviceStatus status) {
+        return "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")))
+            || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
+    }
+
     private void recoverIfNeeded(String id, String reason) {
         if (staleSince.containsKey(id)) {
             log.info("Device {} recovered — {}", id, reason);
@@ -269,6 +308,7 @@ public class DeviceHealthMonitor {
         staleSince.remove(deviceId);
         lastKnownState.remove(deviceId);
         reconnectAttempts.remove(deviceId);
+        lastStateProbe.remove(deviceId);
     }
 
     /**
@@ -306,10 +346,7 @@ public class DeviceHealthMonitor {
             return Duration.ofMinutes(minutes.longValue());
         }
         if (deviceId.startsWith("z2m-")) {
-            Object powerSource = status.attributes().get("powerSource");
-            boolean battery = "battery".equalsIgnoreCase(String.valueOf(powerSource))
-                || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
-            return battery ? STALE_ZIGBEE_BATTERY : STALE_ZIGBEE;
+            return isBatteryPowered(status) ? STALE_ZIGBEE_BATTERY : STALE_ZIGBEE;
         }
         return switch (status.type()) {
             case CAMERA -> STALE_CAMERA;

@@ -406,4 +406,83 @@ class DeviceHealthMonitorTest {
         assertEquals(1L, monitor.getSystemHealth().get("online"),
             "but it must still be counted as an online device on the health dashboard");
     }
+
+    // 2026-12-10: the TS0001 main water valve only reports on a toggle or a restart, so after ten quiet minutes it was shown
+    // "Not responding" while healthy (Z2M answered a state read at once). The monitor now asks Z2M mains devices with a plain
+    // `state` to report once they have been quiet for five minutes, and a device that does not answer still goes LATE.
+
+    private static class ProbeRecordingZ2m extends Zigbee2MqttAdapter {
+        final java.util.List<String> asked = new java.util.ArrayList<>();
+        ProbeRecordingZ2m(DeviceRegistry registry) { super(registry, new EventPublisher(), new SignalQualityRegistry()); }
+        @Override public boolean requestState(String friendlyName) { asked.add(friendlyName); return true; }
+    }
+
+    private DeviceRegistry registryWithValveQuietFor(Duration quiet, Map<String, Object> attributes) {
+        DeviceRegistry registry = new DeviceRegistry(java.util.List.of());
+        registry.registerDescriptor(new DeviceDescriptor("z2m-main_water_valve", "Main water valve", DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/main_water_valve", true, "cabin"));
+        registry.update(new DeviceStatus("z2m-main_water_valve", DeviceType.WATER_VALVE, "Main water valve", "ONLINE",
+            Instant.now().minus(quiet), attributes, "cabin"));
+        return registry;
+    }
+
+    @Test
+    void aQuietMainsValveIsAskedToReportOnceAndNotAgainWithinTheInterval() {
+        DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(6), Map.of("state", "ON", "linkquality", 168));
+        ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
+        DeviceHealthMonitor monitor = new DeviceHealthMonitor(registry, z2m);
+
+        monitor.checkHealth();
+        monitor.checkHealth();
+
+        assertEquals(java.util.List.of("main_water_valve"), z2m.asked, "one read request, to the friendly name, and none on the next cycle");
+        assertEquals(CheckinStatus.ON_SCHEDULE, monitor.getCheckinStatuses().get("z2m-main_water_valve"));
+    }
+
+    @Test
+    void aValveThatReportedRecentlyIsNotAskedYet() {
+        DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(2), Map.of("state", "ON"));
+        ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
+        new DeviceHealthMonitor(registry, z2m).checkHealth();
+        assertEquals(java.util.List.of(), z2m.asked);
+    }
+
+    @Test
+    void aValveThatNeverAnswersStillGoesLateThenMissed() {
+        DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(11), Map.of("state", "ON"));
+        ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
+        DeviceHealthMonitor monitor = new DeviceHealthMonitor(registry, z2m);
+        monitor.checkHealth();
+        assertEquals(java.util.List.of("main_water_valve"), z2m.asked, "it is asked, and silence afterwards is still counted");
+        assertEquals(CheckinStatus.LATE, monitor.getCheckinStatuses().get("z2m-main_water_valve"));
+
+        DeviceRegistry registry2 = registryWithValveQuietFor(Duration.ofMinutes(40), Map.of("state", "ON"));
+        DeviceHealthMonitor monitor2 = new DeviceHealthMonitor(registry2, new ProbeRecordingZ2m(registry2));
+        monitor2.checkHealth();
+        assertEquals(CheckinStatus.MISSED, monitor2.getCheckinStatuses().get("z2m-main_water_valve"));
+        assertEquals("OFFLINE", registry2.get("z2m-main_water_valve").state());
+    }
+
+    @Test
+    void batteryDevicesAndDevicesWithoutAStateAreNeverAsked() {
+        for (Map<String, Object> attrs : java.util.List.<Map<String, Object>>of(
+                Map.of("state", "OFF", "battery", 100), Map.of("state", "OFF", "powerSource", "Battery"), Map.of("linkquality", 100))) {
+            DeviceRegistry registry = registryWithValveQuietFor(Duration.ofMinutes(8), attrs);
+            ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
+            new DeviceHealthMonitor(registry, z2m).checkHealth();
+            assertEquals(java.util.List.of(), z2m.asked, "attributes " + attrs);
+        }
+    }
+
+    @Test
+    void anHaDeviceIsNeverSentAZ2mRead() {
+        FakeHaAdapter ha = new FakeHaAdapter();
+        DeviceRegistry registry = new DeviceRegistry(java.util.List.of(ha));
+        registry.registerDescriptor(haDescriptor("ha-lock", true));
+        registry.update(new DeviceStatus("ha-lock", DeviceType.LOCK, "Lock", "ONLINE",
+            Instant.now().minus(Duration.ofMinutes(8)), Map.of("state", "locked"), "cabin"));
+        ProbeRecordingZ2m z2m = new ProbeRecordingZ2m(registry);
+        new DeviceHealthMonitor(registry, z2m).checkHealth();
+        assertEquals(java.util.List.of(), z2m.asked);
+    }
 }
