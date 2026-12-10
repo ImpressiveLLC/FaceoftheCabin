@@ -860,8 +860,32 @@ class Zigbee2MqttAdapterTest {
             """.formatted(name, power, stateAccess);
     }
 
+    /** One bridge list carrying the named devices (all mains, state access 7), as Z2M republishes it whole. */
+    private static String bothListed(String... names) {
+        StringBuilder sb = new StringBuilder("[");
+        for (String n : names) {
+            if (sb.length() > 1) sb.append(',');
+            String one = listing(n, "Mains (single phase)", 7).strip();
+            sb.append(one, 1, one.length() - 1);
+        }
+        return sb.append(']').toString();
+    }
+
+    private void enable(String name) {
+        registry.registerDescriptor(new DeviceDescriptor("z2m-" + name, name, DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/" + name, true, "cabin"));
+    }
+
     private static class Sent { final java.util.List<String> topics = new java.util.concurrent.CopyOnWriteArrayList<>();
         final java.util.List<String> payloads = new java.util.concurrent.CopyOnWriteArrayList<>(); }
+
+    /** Registers the device as assigned and enabled (as an operator would), then delivers the bridge list. */
+    private void listed(String topicPrefix, String location, String name, String power, int access) throws Exception {
+        String id = "cabin".equals(location) ? "z2m-" + name : "z2m-" + location + "-" + name;
+        registry.registerDescriptor(new DeviceDescriptor(id, name, DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.COMMAND, DeviceCapability.TELEMETRY), "mqtt", topicPrefix + "/" + name, true, location));
+        deliver(topicPrefix + "/bridge/devices", listing(name, power, access));
+    }
 
     private Sent captureSends() {
         Sent sent = new Sent();
@@ -876,7 +900,7 @@ class Zigbee2MqttAdapterTest {
 
     @Test
     void aMainsDeviceWithReadableStateGetsAGetReadWithAnEmptyStatePayloadAndNoSet() throws Exception {
-        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
         Sent sent = captureSends();
 
         assertTrue(adapter.requestState("z2m-main_water_valve"));
@@ -888,9 +912,9 @@ class Zigbee2MqttAdapterTest {
 
     @Test
     void aDeviceWithoutPositiveMainsPowerOrWithoutGetAccessIsNeverAsked() throws Exception {
-        deliver("zigbee2mqtt/bridge/devices", listing("write_only", "Mains (single phase)", 1));
-        deliver("zigbee2mqtt/bridge/devices", listing("battery_one", "Battery", 7));
-        deliver("zigbee2mqtt/bridge/devices", listing("unknown_power", "unknown", 7));
+        listed("zigbee2mqtt", "cabin", "write_only", "Mains (single phase)", 1);
+        listed("zigbee2mqtt", "cabin", "battery_one", "Battery", 7);
+        listed("zigbee2mqtt", "cabin", "unknown_power", "unknown", 7);
         Sent sent = captureSends();
 
         assertFalse(adapter.requestState("z2m-write_only"), "access=1 has no GET bit");
@@ -904,8 +928,8 @@ class Zigbee2MqttAdapterTest {
     @Test
     void aDuplicateFriendlyNameIsRoutedToTheBridgeThatOwnsThatDevice() throws Exception {
         adapter.configureBridgesForTest("zigbee2mqtt,zigbee2mqtt_home", "cabin,home");
-        deliver("zigbee2mqtt/bridge/devices", listing("relay", "Mains (single phase)", 7));
-        deliver("zigbee2mqtt_home/bridge/devices", listing("relay", "Mains (single phase)", 7));
+        listed("zigbee2mqtt", "cabin", "relay", "Mains (single phase)", 7);
+        listed("zigbee2mqtt_home", "home", "relay", "Mains (single phase)", 7);
         Sent sent = captureSends();
 
         assertTrue(adapter.requestState("z2m-home-relay"));
@@ -918,7 +942,7 @@ class Zigbee2MqttAdapterTest {
     @Test
     void aPrefixWithASlashIsKeptExactly() throws Exception {
         adapter.configureBridgesForTest("home/z2m", "home");
-        deliver("home/z2m/bridge/devices", listing("relay", "Mains (single phase)", 7));
+        listed("home/z2m", "home", "relay", "Mains (single phase)", 7);
         Sent sent = captureSends();
 
         assertTrue(adapter.requestState("z2m-home-relay"));
@@ -929,7 +953,7 @@ class Zigbee2MqttAdapterTest {
 
     @Test
     void aBrokerThatNeverAnswersDoesNotBlockTheCallerAndOverflowIsRefused() throws Exception {
-        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         adapter.setStateReadSinkForTest((topic, payload) -> release.await());
         try {
@@ -947,9 +971,94 @@ class Zigbee2MqttAdapterTest {
 
     @Test
     void aFailingSendIsSwallowedAndLogged() throws Exception {
-        deliver("zigbee2mqtt/bridge/devices", listing("main_water_valve", "Mains (single phase)", 7));
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
         adapter.setStateReadSinkForTest((topic, payload) -> { throw new java.io.IOException("not connected"); });
         assertTrue(adapter.requestState("z2m-main_water_valve"), "queued; the failure happens on the sender thread");
         Thread.sleep(100);
+    }
+
+    // PR 753 second round: a read that waited in the queue is re-checked just before it is sent, and shutdown discards it.
+
+    /** Blocks the sender on a first request, queues a second for the device under test, runs {@code change}, releases. */
+    private Sent queuedBehindABlockedRead(String id, Runnable change) throws Exception {
+        Sent sent = new Sent();
+        java.util.concurrent.CountDownLatch blocked = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        adapter.setStateReadSinkForTest((topic, payload) -> {
+            if (topic.contains("blocker")) { blocked.countDown(); release.await(); return; }
+            sent.topics.add(topic);
+        });
+        assertTrue(adapter.requestState("z2m-blocker"));
+        assertTrue(blocked.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        assertTrue(adapter.requestState(id), "accepted into the queue");
+        change.run();
+        release.countDown();
+        Thread.sleep(250);
+        return sent;
+    }
+
+    @Test
+    void aQueuedReadIsDroppedWhenGetAccessIsRevokedBeforeItIsSent() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () -> {
+            try { deliver("zigbee2mqtt/bridge/devices", bothListed("blocker").replaceAll("\\]$", "") + "," + listing("main_water_valve", "Mains (single phase)", 1).strip().substring(1)); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+    }
+
+    @Test
+    void aQueuedReadIsDroppedAndEligibilityEndsWhenTheDeviceLeavesTheBridgeList() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () -> {
+            try { deliver("zigbee2mqtt/bridge/devices", listing("blocker", "Mains (single phase)", 7)); }
+            catch (Exception e) { throw new RuntimeException(e); }
+        });
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"), "removed from the list means no longer eligible");
+    }
+
+    @Test
+    void aQueuedReadIsDroppedWhenTheDeviceIsDisabledBeforeItIsSent() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", () ->
+            registry.registerDescriptor(new DeviceDescriptor("z2m-main_water_valve", "main_water_valve", DeviceType.WATER_VALVE,
+                Set.of(DeviceCapability.COMMAND), "mqtt", "zigbee2mqtt/main_water_valve", false, "cabin")));
+        assertEquals(List.of(), sent.topics);
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+    }
+
+    @Test
+    void aCandidateThatNobodyHasEnabledIsNeverAsked() throws Exception {
+        deliver("zigbee2mqtt/bridge/devices", listing("fresh_candidate", "Mains (single phase)", 7));
+        assertFalse(adapter.requestState("z2m-fresh_candidate"));
+    }
+
+    @Test
+    void shutdownDiscardsQueuedReadsAndRefusesNewOnes() throws Exception {
+        enable("blocker");
+        enable("main_water_valve");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "main_water_valve"));
+        Sent sent = queuedBehindABlockedRead("z2m-main_water_valve", adapter::disconnect);
+        assertEquals(List.of(), sent.topics, "the queued read never went out");
+        assertFalse(adapter.requestState("z2m-main_water_valve"));
+        assertFalse(adapter.requestState("z2m-blocker"));
+    }
+
+    @Test
+    void aTimedOutSendIsLoggedAsUnknownAndNeverThrowsToTheCaller() throws Exception {
+        listed("zigbee2mqtt", "cabin", "main_water_valve", "Mains (single phase)", 7);
+        adapter.setStateReadSinkForTest((topic, payload) -> { throw new org.eclipse.paho.client.mqttv3.MqttException(
+            org.eclipse.paho.client.mqttv3.MqttException.REASON_CODE_CLIENT_TIMEOUT); });
+        assertTrue(adapter.requestState("z2m-main_water_valve"));
+        Thread.sleep(150);
+        assertTrue(adapter.requestState("z2m-main_water_valve"), "the sender survives a failed send");
     }
 }

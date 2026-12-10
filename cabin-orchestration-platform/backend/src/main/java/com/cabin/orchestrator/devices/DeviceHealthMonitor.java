@@ -76,10 +76,13 @@ public class DeviceHealthMonitor {
         DeviceType.WATER_VALVE, DeviceType.LOCK, DeviceType.CO_ALARM, DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM);
 
     /**
-     * A Z2M mains device with a plain on/off {@code state} (a valve, a relay, a plug) may report only when it is
-     * toggled, so silence alone does not show it is unreachable. Once it has been quiet this long, ask it to report;
-     * ask again no sooner than the interval. Both are half the 10 minute window, so a device that answers is refreshed
-     * before LATE; one that does not answer, or cannot be asked, still goes LATE and then MISSED.
+     * Some mains Z2M devices with a readable on/off {@code state} report rarely: the TS0001 main water valve was
+     * observed (2026-12-10, one device) with 89 events in four months, none on a timer, so silence alone does not show
+     * it is unreachable. Once a Z2M device has been quiet this long, the adapter is asked to request its state; the
+     * adapter sends only to a device that qualifies (mains power, GET access, enabled). Ask again no sooner than the
+     * interval. Both are half the 10 minute window. A request is queued, not delivered or answered: the device's
+     * answer, if any, is what refreshes lastSeen. A device that does not answer, or cannot be asked, is classified
+     * LATE and then MISSED by time as before.
      */
     static final Duration PROBE_AFTER = Duration.ofMinutes(5);
     static final Duration PROBE_EVERY = Duration.ofMinutes(5);
