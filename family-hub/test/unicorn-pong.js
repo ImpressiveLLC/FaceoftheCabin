@@ -25,21 +25,29 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     await page.goto(`http://127.0.0.1:${server.address().port}/family-hub.html?kiosk=1`);
     // Auth is outside this local check; expose the signed-in hub fixture.
     await page.evaluate(() => document.getElementById('auth-overlay').classList.add('hidden'));
-    const bannerMark = page.locator('#bottom-bar img.bottom-bar-unicorn');
-    await bannerMark.scrollIntoViewIfNeeded();
-    assert.equal(await bannerMark.isVisible(), true);
-    assert.equal(await bannerMark.evaluate(img => img.complete && img.naturalWidth > 0 && img.alt === ''), true);
+    // 2026-12-10: the decorative bottom-bar mark was removed with the unicorn branding.
+    assert.equal(await page.locator('#bottom-bar img').count(), 0);
     assert.equal(await page.locator('#bottom-bar [data-unicorn-pong]').count(), 0);
     assert.equal(await page.locator('#next-photo-btn').isVisible(), true);
     assert.equal(await page.locator('#bottom-bar').evaluate(el => el.scrollWidth <= el.clientWidth), true);
     if (viewport.width === 390) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      const bounds = await bannerMark.boundingBox();
-      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
     }
     await page.evaluate(() => toggleSettings());
     const entry = page.getByRole('button', { name: 'Screen Saver', exact: true });
     await entry.waitFor({ state: 'visible' });
+    // 2026-12-10 kiosk collision check (measured, not assumed): the launcher must not meet the fixed Kiosk controls
+    // and must be the element that receives a click at its centre.
+    await page.waitForTimeout(700);
+    const geometry = await page.evaluate(() => {
+      const rect = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, r: b.right, b: b.bottom }; };
+      const launcher = document.querySelector('.unicorn-pong-entry button');
+      const nav = document.getElementById('kiosk-controls');
+      const a = rect(launcher), n = rect(nav);
+      const top = document.elementFromPoint((a.x + a.r) / 2, (a.y + a.b) / 2);
+      return { apart: a.r <= n.x || n.r <= a.x || a.b <= n.y || n.b <= a.y, hit: top === launcher || launcher.contains(top) };
+    });
+    assert.deepEqual(geometry, { apart: true, hit: true }, `launcher overlaps Kiosk controls or is covered at ${viewport.width}px`);
     assert.equal(await page.locator('dialog.unicorn-pong').count(), 0);
     await page.waitForTimeout(1200);
     assert.equal(await page.locator('dialog.unicorn-pong').count(), 0);
@@ -72,7 +80,7 @@ const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css
     }
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('kiosk-mode')), false);
     await page.close();
-    console.log(`PASS Family Hub ${viewport.width}px: lower-banner SVG visible without overflow, optional entry, keyboard open/close, reduced motion, focus return, kiosk/settings preserved, single dialog`);
+    console.log(`PASS Family Hub ${viewport.width}px: no overflow, window-mark entry clear of the Kiosk controls, optional entry, keyboard open/close, reduced motion, focus return, kiosk/settings preserved, single dialog`);
     }
   } finally {
     if (browser) await browser.close();

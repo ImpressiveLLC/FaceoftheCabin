@@ -6,7 +6,7 @@ import './UnicornPongEntry.css';
 export default function UnicornPongEntry() {
   return <footer className="unicorn-pong-entry">
     <button type="button" data-unicorn-pong aria-haspopup="dialog">
-      <img src={`${import.meta.env.BASE_URL}brand/unicorn-head.svg`} width="32" height="32" alt="" />
+      <img src={`${import.meta.env.BASE_URL}brand/window-mark.svg`} width="32" height="32" alt="" />
       <span>Screen Saver</span>
     </button>
   </footer>;
