@@ -80,10 +80,9 @@ class AskHouseholdAddDeviceTest {
     @Test
     void fanExampleAsksBeforeAssumingControlAndRequiresChecksBeforeSwitching() {
         String access = documents.section(GUIDE, "where-devices-are-managed").orElseThrow().text();
-        assertThat(access).contains("**Fan example.**", "Which fan model and controller?",
-            "Do you want on/off or speed control?", "A plug or relay doesn't establish fan support",
-            "Neither supplies speed control", "Before switching power, confirm a suitable motor-load rating, "
-                + "a passed restart test and commissioning");
+        assertThat(access).contains("[Fan](environmental-nodes.md)", "Model and controller?", "On/off or speed?",
+            "A supported plug or relay switches power only", "Neither supplies speed control",
+            "First verify motor-load rating, passed restart test and commissioning");
     }
 
     /** Wording about neither a fan nor "a device" keeps the existing rule: no reviewed section for a household member. */
