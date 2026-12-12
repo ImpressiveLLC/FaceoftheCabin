@@ -11,21 +11,79 @@ import generate_attention_profiles as ga
 
 
 class RelativeIndexContractTest(unittest.TestCase):
-    """Only an element-level opt-in can represent a dimensionless D7 index."""
+    """Opt-in requires independent evidence for the exact quantity and reported field."""
 
     @staticmethod
     def element(measurement="voc_index", field="voc_index"):
         return {"quantity_kind": "relative_index", "reported_as": {
             "measurement_type": measurement, "semantic_field": field, "unit": None}}
 
-    def test_opt_in_is_independent_of_element_id(self):
-        for measurement, field in (("voc_index", "voc_index"), ("nox_index", "nox_index"),
-                                   ("air_quality_index", "airQualityIndex")):
-            with self.subTest(measurement=measurement):
-                row = self.element(measurement, field)
-                index = ga.build_measurements({"synthetic": row}, {})
-                self.assertEqual(index["synthetic"], {
-                    "measurementType": measurement, "semanticField": field, "unit": None})
+    VOC = "volatile_organic_compound_index"
+    SENSOR = "device_type_voc_index_sensor"
+
+    @classmethod
+    def setUpClass(cls):
+        rows = yaml.safe_load(ga.lf_text(ga.ONTOLOGY))["elements"]
+        cls.elements = {row["id"]: row for row in rows}
+
+    def test_identity_requires_a_unique_matching_report(self):
+        for target, measurement, field in (
+            (self.VOC, "nox_index", "nox_index"),
+            (self.VOC, "voc_index", "vocIndex"),
+            ("contact_state", "voc_index", "voc_index"),
+            ("total_volatile_organic_compound_concentration", "air_quality_index", "airQualityIndex"),
+            ("indoor_air_quality_index", "air_quality_index", "airQualityIndex"),
+        ):
+            with self.subTest(target=target, field=field):
+                rows = self.elements.copy()
+                rows[target] = {**rows[target], **self.element(measurement, field)}
+                with self.assertRaises(ga.ProfileError):
+                    ga.build_measurements(rows, {})
+
+    def test_missing_conflicting_or_ambiguous_evidence_fails_closed(self):
+        for target, changes in (
+            (self.VOC, {"applies_to_device_type": []}),
+            (self.VOC, {"applies_to_device_type": ["NOX_INDEX_SENSOR"]}),
+            (self.SENSOR, {"applies_to_device_type": ["NOX_INDEX_SENSOR"]}),
+            (self.SENSOR, {"reported_fields": []}),
+            (self.SENSOR, {"reported_fields": ["vocIndex"]}),
+            (self.SENSOR, {"reported_fields": ["voc_index", "nox_index"]}),
+            (self.SENSOR, {"relationships": [{"target": self.VOC, "type": "consumed_by"}]}),
+            (self.SENSOR, {"relationships": [{"target": self.VOC, "type": "reports"},
+                                             {"target": "contact_state", "type": "reports"}]}),
+        ):
+            with self.subTest(target=target, changes=changes):
+                rows = self.elements.copy()
+                rows[self.VOC] = {**rows[self.VOC], **self.element()}
+                rows[target] = {**rows[target], **changes}
+                with self.assertRaises(ga.ProfileError):
+                    ga.build_measurements(rows, {})
+
+    def test_matching_self_declarations_cannot_override_catalog_evidence(self):
+        rows = self.elements.copy()
+        rows[self.VOC] = {**rows[self.VOC], **self.element("nox_index", "nox_index")}
+        rows[self.SENSOR] = {**rows[self.SENSOR], "reported_fields": ["nox_index"]}
+        with self.assertRaisesRegex(ga.ProfileError, "catalog"):
+            ga.build_measurements(rows, {})
+
+        # Repointing a valid device's sole reports edge cannot transfer its identity either.
+        target = "contact_state"
+        rows[target] = {**rows[target], **self.element(), "entity_type": "owl:DatatypeProperty",
+                        "applies_to_device_type": ["VOC_INDEX_SENSOR"]}
+        rows[self.SENSOR] = {**self.elements[self.SENSOR],
+                             "relationships": [{"type": "reports", "target": target}]}
+        del rows[self.VOC]
+        with self.assertRaisesRegex(ga.ProfileError, "catalog"):
+            ga.build_measurements(rows, {})
+
+    def test_normalized_field_collision_in_either_order(self):
+        for other in ("a", "z"):
+            rows = self.elements.copy()
+            rows[self.VOC] = {**rows[self.VOC], **self.element()}
+            rows[other] = {"reported_as": {
+                "measurement_type": "temperature", "semantic_field": "vocIndex", "unit": "C"}}
+            with self.subTest(other=other), self.assertRaisesRegex(ga.ProfileError, "already claimed"):
+                ga.build_measurements(rows, {})
 
     def test_no_implicit_opt_in_or_null_physical_units(self):
         for name, unit in (("voc_index", None), ("voc_index", "index"), ("humidity", None),
@@ -60,14 +118,23 @@ class RelativeIndexContractTest(unittest.TestCase):
                 ga.build_measurements({"synthetic": self.element(name, field)}, {})
 
     def test_duplicate_claim_and_element_id_are_refused(self):
+        row = {"measurement_type": "temperature", "semantic_field": "temp", "unit": "C"}
         with self.assertRaisesRegex(ga.ProfileError, "already claimed"):
-            ga.build_measurements({"a": self.element(), "b": self.element()}, {})
+            ga.build_measurements({"a": {"reported_as": row},
+                                   "b": {"reported_as": {**row, "semantic_field": "temp2"}}}, {})
         with self.assertRaisesRegex(ga.ProfileError, "declared twice"):
             ga.build({"profiles": []}, {"elements": [{"id": "a"}, {"id": "a"}]})
 
     def test_yaml_requires_explicit_null_and_unique_keys(self):
         text = """elements:
-  - id: synthetic
+  - id: device_type_voc_index_sensor
+    entity_type: owl:Class
+    applies_to_device_type: [VOC_INDEX_SENSOR]
+    reported_fields: [voc_index]
+    relationships: [{type: reports, target: volatile_organic_compound_index}]
+  - id: volatile_organic_compound_index
+    entity_type: owl:DatatypeProperty
+    applies_to_device_type: [VOC_INDEX_SENSOR]
     quantity_kind: relative_index
     reported_as:
       measurement_type: voc_index
@@ -79,8 +146,9 @@ class RelativeIndexContractTest(unittest.TestCase):
             source.write_text("profiles: []", encoding="utf-8")
             ontology.write_text(text, encoding="utf-8")
             result = json.loads(ga.generate(source, ontology))
-            self.assertIsNone(result["measurements"]["synthetic"]["unit"])
-            for invalid in (text.replace("unit: null", "unit:"), text + "      unit: null\n",
+            self.assertIsNone(result["measurements"][self.VOC]["unit"])
+            for invalid in (text.replace("unit: null", "unit: !!null ppm"),
+                            text.replace("unit: null", "unit:"), text + "      unit: null\n",
                             text + "    quantity_kind: relative_index\n",
                             text + "    reported_as: {}\n"):
                 ontology.write_text(invalid, encoding="utf-8")
