@@ -82,13 +82,17 @@ jobs:
           rc=${PIPESTATUS[0]}
           { echo "- generator tests: $(tail -n 3 "$RUNNER_TEMP/py.txt" | tr '\n' ' ')"; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
+      - name: Require D7 reporting schema
+        run: test -s docs/ontology/schema/device-reporting-relationship.schema.json
       - name: Java parity tests (enum, ontology, catalog, inferType fixtures)
         working-directory: cabin-orchestration-platform/backend
         env:
           REQUIRE_ONTOLOGY_DOCS: "true"  # a missing docs or source input fails here instead of skipping
         run: |
           set +e
-          mvn -B -ntp -Dtest='DeviceCatalogParityTest,DeviceCatalogRequireInputsTest,DeviceTypeOntologyParityTest,DeviceCatalogServiceTest,CatalogRuleEvaluatorTest,RuleShadowRuntimeTest' test 2>&1 | tee "$RUNNER_TEMP/mvn.txt"
+          mvn -B -ntp -Dtest='DeviceCatalogParityTest,DeviceCatalogRequireInputsTest,DeviceTypeOntologyParityTest,DeviceCatalogServiceTest,CatalogRuleEvaluatorTest,RuleShadowRuntimeTest,D7MeasurementTypesTest' test 2>&1 | tee "$RUNNER_TEMP/mvn.txt"
           rc=${PIPESTATUS[0]}
           { echo "- java parity tests: $(grep -E 'Tests run:.*Fail' "$RUNNER_TEMP/mvn.txt" | tail -n 1)"; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
+      - name: Verify D7 parity ran without skips
+        run: python scripts/ontology/check_d7_report.py
