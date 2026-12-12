@@ -581,6 +581,33 @@ class CabinEventServiceTest {
     }
 
     @Test
+    void theSameVocPickerEntryCanRepresentOldOrRecentTelemetry() {
+        var relationships = new JdbcDeviceReportingRelationshipRepository(jdbc);
+        var picker = new CabinEventService(jdbc, relationships);
+        String device = "ha-cabin-sensor-box-3-sen66-voc-index";
+        Instant old = Instant.parse("2026-11-01T12:00:00Z");
+        Instant cutoff = Instant.parse("2026-11-27T20:00:00Z");
+        Instant later = Instant.parse("2026-11-27T20:35:00Z");
+        saveTelemetry("old-voc", device, old, Map.of("voc_index", 101));
+
+        // Reconciliation confirms the field. Reading the picker again must not create or redate telemetry.
+        var historical = picker.reportedFieldsByDevice();
+        assertThat(historical.get(device)).containsExactly("voc_index");
+        assertThat(picker.reportedFieldsByDevice()).isEqualTo(historical);
+        assertThat(relationships.findByDevice(device)).singleElement().satisfies(row -> {
+            assertThat(row.semanticField()).isEqualTo("voc_index");
+            assertThat(row.confirmationSource()).isEqualTo(ConfirmationSource.EMPIRICAL_OBSERVATION);
+        });
+        assertThat(service.recent(device, 2, old)).extracting(CabinEvent::timestamp).containsExactly(old);
+        assertThat(service.recent(device, 2, cutoff)).isEmpty();
+
+        // Only a separate event changes the time evidence. The picker cannot distinguish the two histories.
+        saveTelemetry("later-voc", device, later, Map.of("voc_index", 101));
+        assertThat(picker.reportedFieldsByDevice()).isEqualTo(historical);
+        assertThat(service.recent(device, 2, cutoff)).extracting(CabinEvent::timestamp).containsExactly(later);
+    }
+
+    @Test
     void reportedFieldsByDeviceNeverDowngradesAnAlreadyVendorSpecConfirmedField() {
         JdbcDeviceReportingRelationshipRepository reportingRepository = new JdbcDeviceReportingRelationshipRepository(jdbc);
         reportingRepository.upsert(new com.cabin.orchestrator.devices.model.DeviceReportingRelationship(

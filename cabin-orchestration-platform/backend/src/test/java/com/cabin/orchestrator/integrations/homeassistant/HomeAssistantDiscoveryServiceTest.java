@@ -156,6 +156,34 @@ class HomeAssistantDiscoveryServiceTest {
     }
 
     @Test
+    void assignedVocPollsDistinguishMetadataChangesFromReadingChanges() {
+        reportIndex("cabin", VOC, "101", Map.of("icon", "mdi:air-filter"));
+        assignAndBaseline("cabin");
+        eventPublisher.published.clear();
+        assertThat(registry.get(VOC_ID).attributes()).containsEntry("voc_index", 101.0);
+
+        reportIndex("cabin", VOC, "101", Map.of("icon", "mdi:air-filter"));
+        assertThat(eventPublisher.published).isEmpty();
+
+        // A change notification can describe metadata alone. Its publication time is not a sample time.
+        reportIndex("cabin", VOC, "101", Map.of("icon", "mdi:air-purifier"));
+        assertThat(registry.get(VOC_ID).attributes())
+            .containsEntry("icon", "mdi:air-purifier").containsEntry("voc_index", 101.0);
+        // Allow metadata-only notifications to be suppressed or to omit unchanged readings.
+        assertThat(eventPublisher.published).allSatisfy(event -> {
+            assertThat(event.sourceDeviceId()).isEqualTo(VOC_ID);
+            if (event.payload().containsKey("voc_index")) {
+                assertThat(event.payload()).containsEntry("voc_index", 101.0);
+            }
+        });
+
+        eventPublisher.published.clear();
+        reportIndex("cabin", VOC, "102", Map.of("icon", "mdi:air-purifier"));
+        assertThat(eventPublisher.published).singleElement().satisfies(event ->
+            assertThat(event.payload()).containsEntry("voc_index", 102.0));
+    }
+
+    @Test
     void aLookalikeNameOrAnotherSiteIsNotBound() {
         reportIndex("cabin", "sensor.other_voc_index", "101", Map.of("friendly_name", "SEN66 VOC index"));
         reportIndex("home", VOC, "101", Map.of());
