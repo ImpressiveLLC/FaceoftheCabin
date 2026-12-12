@@ -28,6 +28,16 @@ support those purposes. Those relationships do not grant heating, cooling or hum
 setpoint controls. Its supplied speed controller is manual; remote speed requires
 additional verified hardware/integration. Mechanical-room relay A is the planned on/off path after motor-load and restart checks; a smart outlet is an alternative, not an additional series switch. Neither supplies speed control or airflow measurement.
 
+No `application.yml` property, Compose env var or UI setting exists for S6 power or speed.
+A supported plug may have its own on/off control, but it cannot set the fan speed.
+The app cannot read the S6 dial live or adjust it remotely.
+
+In a [Home bench test](../../hardware/variable-speed-appliance-control.md#4-measured-result-2026-11-23-home)
+on 2026-11-23, a SONOFF S61SZBTPB plug measured current at all ten dial positions.
+After calibration, current can help estimate the dial setting, but levels 1 and 2 are
+indistinguishable at the plug's resolution. Calibration after installation is unverified.
+An estimate cannot confirm the requested speed or measure actual airflow.
+
 Midea local HA control is a candidate integration, not yet verified for the delivered
 unit. Cloud-assisted provisioning may still be needed. Actual humidity, modes,
 bucket/pump diagnostics and controls must come from discovery, never guesses.
