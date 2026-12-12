@@ -60,17 +60,20 @@ export function bandCue({ device, observedAt = null, interval, now, signedIn = f
 export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   const ids = devices.map((d) => d.deviceId).filter(bandBound).join(",");
   const [windows, setWindows] = useState({});
-  const [reports, setReports] = useState({});
+  const [reports, setReports] = useState(null);
 
   useEffect(() => {
+    // A later sign-in must not reuse reports even if the public details request stalls.
+    if (!signedIn) setReports(null);
     if (!ids) return undefined;
     let cancelled = false;
     const doFetch = authedFetch || fetch;
     const json = (url) => doFetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const load = async () => {
       const details = await json(`${apiBase}/api/devices/checkin-details`);
-      if (!cancelled) setWindows(details || {});
-      if (!signedIn) { if (!cancelled) setReports({}); return; }
+      if (cancelled) return;
+      setWindows(details || {});
+      if (!signedIn) return;
       const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(
         `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=5`)]));
       if (!cancelled) setReports(Object.fromEntries(rows));
@@ -83,7 +86,7 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   const now = Date.now();
   return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId, bandCue({
     device,
-    observedAt: reportTime(reports[device.deviceId], device.deviceId, device.attributes?.[FIELD]),
+    observedAt: signedIn ? reportTime(reports?.[device.deviceId], device.deviceId, device.attributes?.[FIELD]) : null,
     interval: windows[device.deviceId],
     now,
     signedIn,
