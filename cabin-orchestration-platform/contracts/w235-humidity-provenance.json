@@ -1,0 +1,337 @@
+{
+  "purpose": "W-235: can Monitoring trust the time of a humidity reading? Synthetic. 'today' pins current behaviour; where knownDefect is true it is wrong and 'desired' says what it should show. ageMinutes is assigned by the UI test: the adapter stamps its own clock.",
+  "friendlyName": "temp_kitchen",
+  "deviceId": "z2m-temp_kitchen",
+  "unit": "%",
+  "freshnessMinutes": 1560,
+  "cases": [
+    {
+      "id": "old-only",
+      "what": "control: one old 45% observation and nothing since",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        }
+      ],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "unavailable",
+        "text": "Humidity reading is stale"
+      },
+      "desired": {
+        "attn": "unavailable",
+        "text": "Humidity reading is stale"
+      },
+      "knownDefect": false
+    },
+    {
+      "id": "old-high-only",
+      "what": "control: one old 65% observation and nothing since",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 65,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        }
+      ],
+      "published": [
+        {
+          "humidity": 65,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        }
+      ],
+      "snapshotHumidity": 65,
+      "today": {
+        "attn": "last-known-alert",
+        "text": "Humidity reading is stale. Last known alert, high: High moisture; investigate"
+      },
+      "desired": {
+        "attn": "last-known-alert",
+        "text": "Humidity reading is stale. Last known alert, high: High moisture; investigate"
+      },
+      "knownDefect": false
+    },
+    {
+      "id": "genuine-repeat",
+      "what": "a new 45% observation",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        },
+        {
+          "payload": {
+            "humidity": 45,
+            "linkquality": 101
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        },
+        {
+          "humidity": 45,
+          "linkquality": 101,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "knownDefect": false
+    },
+    {
+      "id": "omitted",
+      "what": "link quality alone after an old 45%",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        },
+        {
+          "payload": {
+            "linkquality": 101
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        },
+        {
+          "humidity": 45,
+          "linkquality": 101,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "unavailable",
+        "text": "Humidity reading is stale"
+      },
+      "knownDefect": true
+    },
+    {
+      "id": "explicit-null",
+      "what": "humidity null after an old 45%",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        },
+        {
+          "payload": {
+            "humidity": null,
+            "linkquality": 101
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        },
+        {
+          "humidity": 45,
+          "linkquality": 101,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "unavailable",
+        "text": "Humidity reading is stale"
+      },
+      "knownDefect": true
+    },
+    {
+      "id": "retained-only",
+      "what": "a retained replay of 45%",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45
+          },
+          "retained": true,
+          "ageMinutes": null
+        }
+      ],
+      "published": [],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "unavailable",
+        "text": "Humidity not classified: freshness unknown"
+      },
+      "desired": {
+        "attn": "unavailable",
+        "text": "Humidity not classified: freshness unknown"
+      },
+      "knownDefect": false
+    },
+    {
+      "id": "retained-then-metadata",
+      "what": "a retained replay of 45%, then link quality alone",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45
+          },
+          "retained": true,
+          "ageMinutes": null
+        },
+        {
+          "payload": {
+            "linkquality": 101
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45,
+          "linkquality": 101,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "unavailable",
+        "text": "Humidity not classified: freshness unknown"
+      },
+      "knownDefect": true
+    },
+    {
+      "id": "stale-high",
+      "what": "link quality alone after an old 65%",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 65,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 2000
+        },
+        {
+          "payload": {
+            "linkquality": 101
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 65,
+          "linkquality": 100,
+          "ageMinutes": 2000
+        },
+        {
+          "humidity": 65,
+          "linkquality": 101,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 65,
+      "today": {
+        "attn": "alert",
+        "text": "Humidity alert, high: High moisture; investigate (preferred 30 to 50%)"
+      },
+      "desired": {
+        "attn": "last-known-alert",
+        "text": "Humidity reading is stale. Last known alert, high: High moisture; investigate"
+      },
+      "knownDefect": true
+    },
+    {
+      "id": "fraction-control",
+      "what": "control: a fractional value survives unrounded",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45.9,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45.9,
+          "linkquality": 100,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45.9,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "knownDefect": false
+    }
+  ]
+}
