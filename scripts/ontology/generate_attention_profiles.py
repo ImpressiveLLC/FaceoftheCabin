@@ -4,6 +4,10 @@
     python scripts/ontology/generate_attention_profiles.py --check  fail if the committed JSON differs
 
 Every profile is checked against docs/ontology.yaml before anything is written.
+W-229: physical reported_as rows require a nonblank unit. For a dimensionless
+D7 index, declare quantity_kind: relative_index beside reported_as and write
+unit: null inside it. A single device type must report that exact field for
+that quantity alone. Shared fields need separate review. This grants no approval.
 """
 import hashlib
 import json
@@ -18,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "docs" / "ontology" / "attention-profiles.yaml"
 ONTOLOGY = ROOT / "docs" / "ontology.yaml"
 OUTPUT = ROOT / "cabin-orchestration-platform" / "ui" / "src" / "attentionProfiles.json"
+CATALOG = ROOT / "docs" / "ontology" / "device-catalog.json"
 REPORTING_SCHEMA = ROOT / "docs" / "ontology" / "schema" / "device-reporting-relationship.schema.json"
 
 STATES = {"normal", "watch", "alert"}
@@ -27,6 +32,21 @@ INTERVAL = re.compile(rf"^([\[(])\s*(-inf|{NUMBER})\s*,\s*(inf|{NUMBER})\s*([\])
 
 class ProfileError(ValueError):
     pass
+
+
+class OntologyLoader(yaml.SafeLoader):
+    """Reject ambiguous declarations before YAML overwrites keys or defaults a blank to null."""
+
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise ProfileError(f"duplicate ontology key near line {node.start_mark.line + 1}")
+        for key, value in node.value:
+            # PyYAML also constructs None for an empty value or an invalid tag such as !!null ppm.
+            if (key.value == "unit" and value.tag == "tag:yaml.org,2002:null"
+                    and value.value not in ("null", "Null", "NULL", "~")):
+                raise ProfileError(f"invalid null unit at line {value.start_mark.line + 1}")
+        return mapping
 
 
 def number(text):
@@ -87,29 +107,82 @@ def check_tiling(profile_id, domain, bands):
             raise ProfileError(f"{profile_id}: gap or overlap between {left['label']!r} and {right['label']!r}")
 
 
+def normalized_field(field):
+    """Use the D7 camelCase-to-snake_case identity when detecting collisions."""
+    return re.sub(r"(?=[A-Z])", "_", field).lower()
+
+
+def check_index_evidence(elements, element_id, measurement, field):
+    """Require one direct reports edge and corroborate its endpoints and field in the device catalog."""
+    quantity = elements[element_id]
+    applies = quantity.get("applies_to_device_type")
+    if (quantity.get("entity_type") != "owl:DatatypeProperty" or field != measurement
+            or not isinstance(applies, list) or len(applies) != 1 or not isinstance(applies[0], str)):
+        raise ProfileError(f"{element_id}: index needs one device type and its exact D7 field")
+
+    reporters = []
+    for key, row in elements.items():
+        if row.get("entity_type") != "owl:Class":
+            continue
+        relationships = row.get("relationships", [])
+        if not isinstance(relationships, list) or not all(isinstance(r, dict) for r in relationships):
+            raise ProfileError(f"{key}: invalid device relationships")
+        targets = [r.get("target") for r in relationships if r.get("type") == "reports"]
+        types = row.get("applies_to_device_type")
+        if element_id in targets or (isinstance(types, list) and applies[0] in types):
+            reporters.append((key, row, targets))
+    if len(reporters) != 1:
+        raise ProfileError(f"{element_id}: expected one unambiguous index reporter")
+    reporter_id, reporter, targets = reporters[0]
+    if (targets != [element_id] or reporter.get("applies_to_device_type") != applies
+            or reporter.get("reported_fields") != [field]):
+        raise ProfileError(f"{element_id}: device type must report only this quantity and field")
+
+    # Catalog fields come from DeviceType.java. A shared field cannot identify the quantity.
+    entries = json.loads(CATALOG.read_text(encoding="utf-8"))["entries"]
+    matching = [e for e in entries if e["id"] == applies[0]]
+    # All applicable properties name the type. Only reports edges establish reporting exclusivity.
+    if (len(matching) != 1 or matching[0]["status"] != "enum"
+            or matching[0]["reported_fields"] != [field]
+            or not {reporter_id, element_id}.issubset(matching[0]["triggers_naming_type"])):
+        raise ProfileError(f"{element_id}: index identity not corroborated by device catalog")
+
+
 def build_measurements(elements, profiles):
     """The ontology rows that say how a quantity is reported (W-229). Only rows that say so appear."""
     known = json.loads(REPORTING_SCHEMA.read_text(encoding="utf-8"))["properties"]["measurement_type"]["enum"]
     index, claimed = {}, set()
     for element_id, element in sorted(elements.items()):
-        if "reported_as" not in element:
+        relative = "quantity_kind" in element
+        if relative and element["quantity_kind"] != "relative_index":
+            raise ProfileError(f"{element_id}: unknown quantity_kind {element['quantity_kind']!r}")
+        if not relative and "reported_as" not in element:
             continue
-        stated = element["reported_as"]
+        stated = element.get("reported_as")
         keys = ("measurement_type", "semantic_field", "unit")
         if not isinstance(stated, dict) or set(stated) != set(keys) or not all(
-                isinstance(stated[k], str) and stated[k] for k in keys):
+                isinstance(stated[k], str) and stated[k].strip() for k in keys[:2]):
             raise ProfileError(f"{element_id}: reported_as needs exactly {', '.join(keys)}")
-        if stated["measurement_type"] not in known:
-            raise ProfileError(f"{element_id}: unknown measurement type {stated['measurement_type']!r}")
-        for key in ("measurement_type", "semantic_field"):
-            if (key, stated[key]) in claimed:
+        measurement, field, unit = (stated[k] for k in keys)
+        if measurement not in known:
+            raise ProfileError(f"{element_id}: unknown measurement type {measurement!r}")
+        # Same D7 enum and index convention as check_discovery_proposal.INDEX_MEASUREMENTS.
+        if relative != measurement.endswith("_index"):
+            raise ProfileError(f"{element_id}: relative_index must correspond to a D7 index")
+        if relative:
+            check_index_evidence(elements, element_id, measurement, field)
+            if unit is not None:
+                raise ProfileError(f"{element_id}: relative_index requires unit: null")
+        elif not isinstance(unit, str) or not unit.strip():
+            raise ProfileError(f"{element_id}: reported_as requires a nonblank unit")
+        for key, identity in (("measurement_type", measurement), ("semantic_field", normalized_field(field))):
+            if (key, identity) in claimed:
                 raise ProfileError(f"{element_id}: {key} {stated[key]!r} is already claimed by another element")
-            claimed.add((key, stated[key]))
+            claimed.add((key, identity))
         for pid, profile in profiles.items():
-            if profile["element"] == element_id and profile["unit"] != stated["unit"]:
-                raise ProfileError(f"{element_id}: unit {stated['unit']!r} disagrees with profile {pid}")
-        index[element_id] = {"measurementType": stated["measurement_type"],
-                             "semanticField": stated["semantic_field"], "unit": stated["unit"]}
+            if profile["element"] == element_id and profile["unit"] != unit:
+                raise ProfileError(f"{element_id}: unit {unit!r} disagrees with profile {pid}")
+        index[element_id] = {"measurementType": measurement, "semanticField": field, "unit": unit}
     return index
 
 
@@ -120,7 +193,11 @@ def index_sha256(index):
 
 
 def build(source, ontology):
-    elements = {e["id"]: e for e in ontology["elements"]}
+    elements = {}
+    for element in ontology["elements"]:
+        if element["id"] in elements:
+            raise ProfileError(f"{element['id']}: declared twice")
+        elements[element["id"]] = element
     profiles = {}
     for raw in source["profiles"]:
         pid = raw["id"]
@@ -197,7 +274,8 @@ def render(data, source_text):
 
 def generate(source_path=SOURCE, ontology_path=ONTOLOGY):
     source_text = lf_text(source_path)
-    return render(build(yaml.safe_load(source_text), yaml.safe_load(lf_text(ontology_path))), source_text)
+    ontology = yaml.load(lf_text(ontology_path), Loader=OntologyLoader)
+    return render(build(yaml.safe_load(source_text), ontology), source_text)
 
 
 def main(argv):
