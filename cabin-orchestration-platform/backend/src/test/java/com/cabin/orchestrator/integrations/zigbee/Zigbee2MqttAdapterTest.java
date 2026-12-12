@@ -337,6 +337,79 @@ class Zigbee2MqttAdapterTest {
         assertEquals(121.4, ((Number) later.get("voltage")).doubleValue(), 0.0001);
     }
 
+    @Test
+    void retainedPowerSeedsTheSnapshotWithoutPublishingAndSurvivesLiveMetadata() throws Exception {
+        var publisher = new CapturingPublisher();
+        adapter = new Zigbee2MqttAdapter(registry, publisher, signalQualityRegistry);
+        registerPowerSwitch("meter");
+        var replay = new MqttMessage("{\"power\":412.5}".getBytes());
+        replay.setRetained(true);
+        adapter.messageArrived("zigbee2mqtt/meter", replay);
+        assertTrue(publisher.events.isEmpty(), "replay must not publish");
+        assertEquals(412.5, registry.get("z2m-meter").attributes().get("power"));
+
+        deliver("zigbee2mqtt/meter", "{\"linkquality\":147}");
+        var snapshot = registry.get("z2m-meter").attributes();
+        assertEquals(147, snapshot.get("linkquality"));
+        assertEquals(412.5, snapshot.get("power"));
+        assertOptionalSnapshotPower(publisher, 412.5);
+
+        publisher.events.clear();
+        deliver("zigbee2mqtt/meter", "{\"power\":28.5}");
+        assertPublishedPower(publisher, 28.5);
+        assertEquals(28.5, registry.get("z2m-meter").attributes().get("power"));
+    }
+
+    @Test
+    void omittedPowerPreservesTheSnapshotButNullClearsItAndZeroPublishes() throws Exception {
+        var publisher = new CapturingPublisher();
+        adapter = new Zigbee2MqttAdapter(registry, publisher, signalQualityRegistry);
+        registerPowerSwitch("meter");
+        deliver("zigbee2mqtt/meter", "{\"power\":37.5}");
+        assertPublishedPower(publisher, 37.5);
+        publisher.events.clear();
+
+        deliver("zigbee2mqtt/meter", "{\"state\":\"ON\"}");
+        var snapshot = registry.get("z2m-meter").attributes();
+        assertEquals("ON", snapshot.get("state"));
+        assertEquals(37.5, snapshot.get("power"));
+        assertOptionalSnapshotPower(publisher, 37.5);
+        publisher.events.clear();
+
+        deliver("zigbee2mqtt/meter", "{\"power\":null,\"linkquality\":151}");
+        assertFalse(registry.get("z2m-meter").attributes().containsKey("power"));
+        deliver("zigbee2mqtt/meter", "{\"linkquality\":152}");
+        var cleared = registry.get("z2m-meter").attributes();
+        assertEquals(152, cleared.get("linkquality"));
+        assertFalse(cleared.containsKey("power"));
+        for (var event : publisher.events) {
+            assertNull(event.payload().get("power"), "cleared power must not reappear as old watts or zero");
+        }
+
+        publisher.events.clear();
+        deliver("zigbee2mqtt/meter", "{\"power\":0}");
+        assertPublishedPower(publisher, 0);
+    }
+
+    // A metadata-only update may be suppressed or omit cached watts. A repeated
+    // snapshot value alone cannot establish that a new power sample arrived.
+    private static void assertOptionalSnapshotPower(CapturingPublisher publisher, double cachedWatts) {
+        for (var event : publisher.events) {
+            assertEquals("z2m-meter", event.sourceDeviceId());
+            if (event.payload().containsKey("power")) {
+                assertEquals(cachedWatts, assertInstanceOf(Number.class, event.payload().get("power")).doubleValue());
+            }
+        }
+    }
+
+    private static void assertPublishedPower(CapturingPublisher publisher, double watts) {
+        var telemetry = publisher.events.stream().filter(e -> "TELEMETRY".equals(e.eventType())).toList();
+        assertEquals(1, telemetry.size());
+        var event = telemetry.getFirst();
+        assertEquals("z2m-meter", event.sourceDeviceId());
+        assertEquals(watts, assertInstanceOf(Number.class, event.payload().get("power")).doubleValue());
+    }
+
     // D16 (Reporting Topics IA), Cowork ratification 2026-09-05: before this,
     // motion/contact/leak devices never got a device_reporting_relationship
     // row for their own binary reading at all -- only numeric exposes were
