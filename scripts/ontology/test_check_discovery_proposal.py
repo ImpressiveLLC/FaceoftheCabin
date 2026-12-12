@@ -62,9 +62,12 @@ class ApprovedPair(unittest.TestCase):
 
     def test_indexing_canonical_voc_does_not_approve_or_apply_it(self):
         voc = "volatile_organic_compound_index"
-        bundle = copy.deepcopy(BUNDLE)
-        bundle["measurements"][voc] = {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None}
-        bundle["measurementsSha256"] = attention.index_sha256(bundle["measurements"])
+        ontology = yaml.safe_load(attention.lf_text(attention.ONTOLOGY))
+        element = next(e for e in ontology["elements"] if e["id"] == voc)
+        element.update(quantity_kind="relative_index", reported_as={
+            "measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None})
+        bundle = attention.build(yaml.safe_load(attention.lf_text(attention.SOURCE)), ontology)
+        self.assertIsNone(bundle["measurements"][voc]["unit"])
         case = Case()
         case.pair = check.approved_pair(bundle)
         self.assertEqual(case.pair, {"element": "humidity_percent", "measurementType": "humidity", "unit": "%"})

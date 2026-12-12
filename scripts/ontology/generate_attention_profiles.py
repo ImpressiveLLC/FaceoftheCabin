@@ -4,6 +4,9 @@
     python scripts/ontology/generate_attention_profiles.py --check  fail if the committed JSON differs
 
 Every profile is checked against docs/ontology.yaml before anything is written.
+W-229: physical reported_as rows require a nonblank unit. For a dimensionless
+D7 index, declare quantity_kind: relative_index beside reported_as and write
+unit: null inside it. This records the quantity only, without approving a pair.
 """
 import hashlib
 import json
@@ -27,6 +30,19 @@ INTERVAL = re.compile(rf"^([\[(])\s*(-inf|{NUMBER})\s*,\s*(inf|{NUMBER})\s*([\])
 
 class ProfileError(ValueError):
     pass
+
+
+class OntologyLoader(yaml.SafeLoader):
+    """Reject ambiguous declarations before YAML overwrites keys or defaults a blank to null."""
+
+    def construct_mapping(self, node, deep=False):
+        mapping = super().construct_mapping(node, deep)
+        if len(mapping) != len(node.value):
+            raise ProfileError(f"duplicate ontology key near line {node.start_mark.line + 1}")
+        for key, value in node.value:
+            if key.value == "unit" and value.value == "":
+                raise ProfileError(f"blank unit at line {key.start_mark.line + 1}")
+        return mapping
 
 
 def number(text):
@@ -92,24 +108,38 @@ def build_measurements(elements, profiles):
     known = json.loads(REPORTING_SCHEMA.read_text(encoding="utf-8"))["properties"]["measurement_type"]["enum"]
     index, claimed = {}, set()
     for element_id, element in sorted(elements.items()):
-        if "reported_as" not in element:
+        relative = "quantity_kind" in element
+        if relative and element["quantity_kind"] != "relative_index":
+            raise ProfileError(f"{element_id}: unknown quantity_kind {element['quantity_kind']!r}")
+        if not relative and "reported_as" not in element:
             continue
-        stated = element["reported_as"]
+        stated = element.get("reported_as")
         keys = ("measurement_type", "semantic_field", "unit")
         if not isinstance(stated, dict) or set(stated) != set(keys) or not all(
-                isinstance(stated[k], str) and stated[k] for k in keys):
+                isinstance(stated[k], str) and stated[k].strip() for k in keys[:2]):
             raise ProfileError(f"{element_id}: reported_as needs exactly {', '.join(keys)}")
-        if stated["measurement_type"] not in known:
-            raise ProfileError(f"{element_id}: unknown measurement type {stated['measurement_type']!r}")
+        measurement, field, unit = (stated[k] for k in keys)
+        if measurement not in known:
+            raise ProfileError(f"{element_id}: unknown measurement type {measurement!r}")
+        # Same D7 enum and index convention as check_discovery_proposal.INDEX_MEASUREMENTS.
+        if relative != measurement.endswith("_index"):
+            raise ProfileError(f"{element_id}: relative_index must correspond to a D7 index")
+        if relative:
+            # D7MeasurementTypes.toMeasurementType accepts snake_case and camelCase payload keys.
+            if re.sub(r"(?=[A-Z])", "_", field).lower() != measurement:
+                raise ProfileError(f"{element_id}: semantic_field does not match {measurement}")
+            if unit is not None:
+                raise ProfileError(f"{element_id}: relative_index requires unit: null")
+        elif not isinstance(unit, str) or not unit.strip():
+            raise ProfileError(f"{element_id}: reported_as requires a nonblank unit")
         for key in ("measurement_type", "semantic_field"):
             if (key, stated[key]) in claimed:
                 raise ProfileError(f"{element_id}: {key} {stated[key]!r} is already claimed by another element")
             claimed.add((key, stated[key]))
         for pid, profile in profiles.items():
-            if profile["element"] == element_id and profile["unit"] != stated["unit"]:
-                raise ProfileError(f"{element_id}: unit {stated['unit']!r} disagrees with profile {pid}")
-        index[element_id] = {"measurementType": stated["measurement_type"],
-                             "semanticField": stated["semantic_field"], "unit": stated["unit"]}
+            if profile["element"] == element_id and profile["unit"] != unit:
+                raise ProfileError(f"{element_id}: unit {unit!r} disagrees with profile {pid}")
+        index[element_id] = {"measurementType": measurement, "semanticField": field, "unit": unit}
     return index
 
 
@@ -120,7 +150,11 @@ def index_sha256(index):
 
 
 def build(source, ontology):
-    elements = {e["id"]: e for e in ontology["elements"]}
+    elements = {}
+    for element in ontology["elements"]:
+        if element["id"] in elements:
+            raise ProfileError(f"{element['id']}: declared twice")
+        elements[element["id"]] = element
     profiles = {}
     for raw in source["profiles"]:
         pid = raw["id"]
@@ -197,7 +231,8 @@ def render(data, source_text):
 
 def generate(source_path=SOURCE, ontology_path=ONTOLOGY):
     source_text = lf_text(source_path)
-    return render(build(yaml.safe_load(source_text), yaml.safe_load(lf_text(ontology_path))), source_text)
+    ontology = yaml.load(lf_text(ontology_path), Loader=OntologyLoader)
+    return render(build(yaml.safe_load(source_text), ontology), source_text)
 
 
 def main(argv):

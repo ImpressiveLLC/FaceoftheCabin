@@ -1,11 +1,91 @@
 import copy
 import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import yaml
 
 import generate_attention_profiles as ga
+
+
+class RelativeIndexContractTest(unittest.TestCase):
+    """Only an element-level opt-in can represent a dimensionless D7 index."""
+
+    @staticmethod
+    def element(measurement="voc_index", field="voc_index"):
+        return {"quantity_kind": "relative_index", "reported_as": {
+            "measurement_type": measurement, "semantic_field": field, "unit": None}}
+
+    def test_opt_in_is_independent_of_element_id(self):
+        for measurement, field in (("voc_index", "voc_index"), ("nox_index", "nox_index"),
+                                   ("air_quality_index", "airQualityIndex")):
+            with self.subTest(measurement=measurement):
+                row = self.element(measurement, field)
+                index = ga.build_measurements({"synthetic": row}, {})
+                self.assertEqual(index["synthetic"], {
+                    "measurementType": measurement, "semanticField": field, "unit": None})
+
+    def test_no_implicit_opt_in_or_null_physical_units(self):
+        for name, unit in (("voc_index", None), ("voc_index", "index"), ("humidity", None),
+                           ("temperature", None), ("temperature", "  ")):
+            with self.subTest(name=name, unit=unit):
+                row = self.element(name, name)
+                del row["quantity_kind"]
+                row["reported_as"]["unit"] = unit
+                with self.assertRaises(ga.ProfileError):
+                    ga.build_measurements({"synthetic": row}, {})
+
+    def test_bad_or_misplaced_kinds_are_refused(self):
+        for kind in (None, False, [], {}, "", "relative_index ", "unknown"):
+            with self.subTest(kind=kind):
+                row = self.element("humidity", "humidity")
+                row["reported_as"]["unit"] = "%"
+                row["quantity_kind"] = kind
+                with self.assertRaises(ga.ProfileError):
+                    ga.build_measurements({"synthetic": row}, {})
+        with self.assertRaises(ga.ProfileError):
+            ga.build_measurements({"synthetic": {"quantity_kind": "relative_index"}}, {})
+        row = self.element()
+        row["reported_as"]["quantity_kind"] = row.pop("quantity_kind")
+        with self.assertRaises(ga.ProfileError):
+            ga.build_measurements({"synthetic": row}, {})
+
+    def test_only_matching_d7_index_fields_qualify(self):
+        for name, field in (("humidity", "humidity"), ("invented_index", "invented_index"),
+                            ("voc_index", "airQualityIndex"), ("nox_index", "voc_index"),
+                            ("voc_index", "  ")):
+            with self.subTest(name=name, field=field), self.assertRaises(ga.ProfileError):
+                ga.build_measurements({"synthetic": self.element(name, field)}, {})
+
+    def test_duplicate_claim_and_element_id_are_refused(self):
+        with self.assertRaisesRegex(ga.ProfileError, "already claimed"):
+            ga.build_measurements({"a": self.element(), "b": self.element()}, {})
+        with self.assertRaisesRegex(ga.ProfileError, "declared twice"):
+            ga.build({"profiles": []}, {"elements": [{"id": "a"}, {"id": "a"}]})
+
+    def test_yaml_requires_explicit_null_and_unique_keys(self):
+        text = """elements:
+  - id: synthetic
+    quantity_kind: relative_index
+    reported_as:
+      measurement_type: voc_index
+      semantic_field: voc_index
+      unit: null
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            source, ontology = Path(tmp, "source.yaml"), Path(tmp, "ontology.yaml")
+            source.write_text("profiles: []", encoding="utf-8")
+            ontology.write_text(text, encoding="utf-8")
+            result = json.loads(ga.generate(source, ontology))
+            self.assertIsNone(result["measurements"]["synthetic"]["unit"])
+            for invalid in (text.replace("unit: null", "unit:"), text + "      unit: null\n",
+                            text + "    quantity_kind: relative_index\n",
+                            text + "    reported_as: {}\n"):
+                ontology.write_text(invalid, encoding="utf-8")
+                with self.subTest(invalid=invalid), self.assertRaises(ga.ProfileError):
+                    ga.generate(source, ontology)
 
 
 class AttentionProfileGeneratorTest(unittest.TestCase):
@@ -56,7 +136,7 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
     def test_synthetic_voc_preserves_explicit_null_and_hashes_the_full_index(self):
         voc = "volatile_organic_compound_index"
         row = {"measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None}
-        self.element(voc)["reported_as"] = row
+        self.element(voc).update(quantity_kind="relative_index", reported_as=row)
         expected = {
             "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"},
             voc: {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None},
@@ -74,30 +154,13 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
 
     def test_voc_requires_the_unit_key_and_rejects_unit_strings(self):
         row = {"measurement_type": "voc_index", "semantic_field": "voc_index"}
-        self.element("volatile_organic_compound_index")["reported_as"] = row
+        self.element("volatile_organic_compound_index").update(quantity_kind="relative_index", reported_as=row)
         self.assert_refused("reported_as")
-        for unit in ("", "  ", "index", "1", "ppm"):
+        for unit in ("", "  ", "index", "1", "ppm", 1, False):
             with self.subTest(unit=unit):
                 row["unit"] = unit
                 with self.assertRaises(ga.ProfileError):
                     ga.build(self.source, self.ontology)
-
-    def test_null_unit_is_not_a_general_index_or_physical_unit_exception(self):
-        for element, measurement, field in (
-            ("volatile_organic_compound_index", "voc_index", "airQualityIndex"),
-            ("volatile_organic_compound_index", "nox_index", "voc_index"),
-            ("contact_state", "voc_index", "voc_index"),
-            ("nitrogen_oxide_index", "nox_index", "nox_index"),
-            ("humidity_percent", "humidity", "humidity"),
-            ("temperature_celsius", "temperature", "temperature"),
-        ):
-            with self.subTest(element=element, measurement=measurement, field=field):
-                # Isolate validation from profile-unit conflicts and duplicate claims.
-                row = {"measurement_type": measurement, "semantic_field": field, "unit": None}
-                elements = {e["id"]: e for e in self.ontology["elements"]}
-                elements[element] = {**elements[element], "reported_as": row}
-                with self.assertRaises(ga.ProfileError):
-                    ga.build_measurements(elements, {})
 
     def test_the_index_hash_ignores_prose_and_follows_the_relationship(self):
         before = ga.build(self.source, self.ontology)["measurementsSha256"]
