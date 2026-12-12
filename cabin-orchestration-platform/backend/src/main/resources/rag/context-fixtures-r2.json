@@ -1319,6 +1319,48 @@
       "contextDocuments": []
     },
     {
+      "id": "fan_rule",
+      "description": "A request to run a fan when it gets hot: what a workflow can do, what the fan devices can do, and the execution boundary",
+      "keywordPatterns": [
+        "run my fan when",
+        "run the fan when",
+        "turn on my fan when",
+        "turn on the fan when",
+        "turn my fan on when",
+        "turn the fan on when",
+        "start my fan when",
+        "start the fan when"
+      ],
+      "requiresAny": [
+        "hot",
+        "warm",
+        "warmer",
+        "heat",
+        "temperature",
+        "degrees"
+      ],
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/workflows.md",
+          "section": "what-a-workflow-is-and-where-it-runs",
+          "audience": "household"
+        },
+        {
+          "path": "ai-assistant/user-guide/environmental-nodes.md",
+          "section": "what-the-devices-can-and-cannot-establish",
+          "audience": "household"
+        },
+        {
+          "path": "ai-assistant/user-guide/environmental-nodes.md",
+          "section": "ask-behavior-and-execution-boundary",
+          "audience": "administrator"
+        }
+      ]
+    },
+    {
       "id": "environmental_nodes",
       "description": "Doc 27 environmental project: planned sensor/relay nodes, SEN66/SHT45/SNZB-02P sensing, Midea Cube dehumidifier, S6 circulation fan; what is ordered vs commissioned, what the hardware can and cannot establish, and why none of it is an Ask execution target yet",
       "keywordPatterns": [
