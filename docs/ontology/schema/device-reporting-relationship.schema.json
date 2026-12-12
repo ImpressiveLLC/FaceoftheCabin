@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://cabin.unicornpingpong.com/schema/device-reporting-relationship.schema.json",
-  "title": "DeviceReportingRelationship",
+  "title":  "DeviceReportingRelationship",
   "description": "D7 (docs/ontology/DECISIONS.md), Option B: a device's primitive name (e.g. temp_mech_room) is its short identity -- primary measurement + location -- not an exhaustive list of what it reports. This schema is the explicit, separate fact Option B introduces: one row per measurement type a device actually reports, distinct from the device's own name/identity. Sprint 1 stub -- formalizes a relationship that already exists at runtime (CabinEventService.reportedFieldsByDevice(), shipped 2026-08-27) but is not yet a persisted, queryable entity; see DECISIONS.md's D7 status note for the production bug that motivated replacing a static per-type guess with this kind of explicit, provenanced fact.",
   "type": "object",
   "required": ["device_entity_id", "measurement_type", "semantic_field", "confirmation_source"],
@@ -13,7 +13,7 @@
     },
     "measurement_type": {
       "type": "string",
-      "enum": ["temperature", "humidity", "co2", "air_quality_index", "co", "pressure", "power", "battery", "energy", "current", "voltage", "occupancy", "contact", "water_leak", "pm2_5", "pm1", "pm4", "pm10", "voc_index", "nox_index", "synthetic_d7_drift"],
+      "enum": ["temperature", "humidity", "co2", "air_quality_index", "co", "pressure", "power", "battery", "energy", "current", "voltage", "occupancy", "contact", "water_leak", "pm2_5", "pm1", "pm4", "pm10", "voc_index", "nox_index"],
       "description": "The physical quantity this relationship describes. Deliberately closed today, not open -- extend only when a real new measurement type is onboarded (matching cabin-3rd-party-device-onboarding's own discipline), not speculatively. This enum is the single source: D7MeasurementTypes (backend) must list exactly these values, and D7MeasurementTypesTest fails if either list changes without the other (DL-2026-10-21-01)."
     },
     "semantic_field": {
