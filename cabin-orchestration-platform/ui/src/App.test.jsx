@@ -3530,10 +3530,10 @@ describe("DeviceDiscoveryOverlay", () => {
 
   const candidateDevice = { deviceId: "z2m-x", name: "Discovered", type: "CONTACT_SENSOR", location: "cabin", attributes: {} };
 
-  function mockDiscoveryFetch(result) {
+  function mockDiscoveryFetch(result, receipt = { runId: "run-1", deviceId: candidateDevice.deviceId }) {
     vi.stubGlobal("fetch", vi.fn((url, opts) => {
       if (String(url).endsWith("/discovery/run")) {
-        return Promise.resolve({ ok: true, json: async () => ({ runId: "run-1" }) });
+        return Promise.resolve({ ok: true, json: async () => receipt });
       }
       if (String(url).endsWith("/discovery/latest")) {
         return Promise.resolve({ ok: true, json: async () => result });
@@ -3571,6 +3571,82 @@ describe("DeviceDiscoveryOverlay", () => {
     render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={() => {}} />);
 
     expect(await screen.findByText(/no external sources were found/i)).toBeTruthy();
+  });
+
+  it.each([
+    ["new", "run-2", "z2m-x", false],
+    ["replace", "run-1", "other", false],
+    ["new", undefined, "z2m-x", false],
+    ["replace", "run-2", "z2m-x", true],
+  ])("rejects an unrelated %s result (%s, %s, pending %s)", async (mode, runId, deviceId, pending) => {
+    mockDiscoveryFetch({ runId, deviceId, pending, matches: [realMatch] });
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode={mode} onClose={() => {}} onApplied={() => {}} />);
+
+    expect(await screen.findByText(/start a new lookup/i)).toBeTruthy();
+    expect(screen.queryByText(realMatch.summary)).toBeNull();
+    expect(fetch.mock.calls.some(([url]) => url.endsWith("/discovery/apply"))).toBe(false);
+  });
+
+  it("does not poll without a valid start receipt", async () => {
+    mockDiscoveryFetch({}, { runId: " ", deviceId: candidateDevice.deviceId });
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={() => {}} />);
+    expect(await screen.findByText(/start a new lookup/i)).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores the previous device's poll after changing devices", async () => {
+    let resolveOld;
+    const response = body => ({ ok: true, json: async () => body });
+    const old = { runId: "old", deviceId: candidateDevice.deviceId };
+    const current = { runId: "new", deviceId: "z2m-y" };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(response(old))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+      .mockResolvedValueOnce(response(current))
+      .mockResolvedValueOnce(response({ ...current, pending: false, matches: [realMatch] })));
+    const overlay = device => <DeviceDiscoveryOverlay device={device} mode="new" onClose={() => {}} onApplied={() => {}} />;
+    const { rerender } = render(overlay(candidateDevice));
+    await waitFor(() => expect(resolveOld).toBeDefined());
+    rerender(overlay({ ...candidateDevice, deviceId: current.deviceId }));
+    expect(await screen.findByText(realMatch.summary)).toBeTruthy();
+    await act(async () => {
+      resolveOld(response({ ...old, pending: false, matches: [{ ...realMatch, summary: "Old result" }] }));
+    });
+    expect(screen.queryByText("Old result")).toBeNull();
+    expect(screen.getByText(realMatch.summary)).toBeTruthy();
+  });
+
+  it.each(["timeout", "completed", "pending"])("handles delayed results after %s", async scenario => {
+    vi.useFakeTimers();
+    try {
+      const polls = [];
+      const ids = { runId: "run-1", deviceId: candidateDevice.deviceId };
+      const response = body => ({ ok: true, json: async () => body });
+      vi.stubGlobal("fetch", vi.fn(url => url.endsWith("/run")
+        ? Promise.resolve(response(ids)) : new Promise(resolve => polls.push(resolve))));
+      render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={() => {}} />);
+      const advance = ms => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      const finish = (index, summary) => act(async () => {
+        polls[index](response({ ...ids, pending: !summary, matches: summary ? [{ ...realMatch, summary }] : [] }));
+      });
+      await advance(0);
+      if (scenario === "timeout") {
+        await advance(25000);
+        expect(screen.getByText(/respond in time/)).toBeTruthy();
+        await finish(0, "Late result");
+        expect(screen.getByText(/respond in time/)).toBeTruthy();
+      } else {
+        if (scenario === "pending") await finish(0, null);
+        await advance(2000);
+        await finish(1, "Current result");
+        expect(screen.getByText("Current result")).toBeTruthy();
+        if (scenario === "completed") await finish(0, "Late result");
+        expect(screen.getByText("Current result")).toBeTruthy();
+      }
+      expect(screen.queryByText("Late result")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Import applies only the checked fields and calls onApplied", async () => {

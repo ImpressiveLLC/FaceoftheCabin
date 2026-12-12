@@ -5631,7 +5631,12 @@ class DiscoveryRunError extends Error {}
 // Import/Replace after reviewing sources. First real full-screen overlay in
 // this file; repurposes the .modal-overlay/.modal CSS that existed but had
 // no consumer.
-export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth }) {
+export function DeviceDiscoveryOverlay(props) {
+  const { device, mode } = props;
+  return <DiscoverySession key={JSON.stringify([device.location, device.deviceId, mode])} {...props} />;
+}
+
+function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
   const apiBase = device.location === "home" ? LOCATIONS.home.apiBase : LOCATIONS.cabin.apiBase;
   const doFetch = auth?.authedFetch || fetch;
   const [status, setStatus] = useState("loading"); // loading | ok | error
@@ -5642,24 +5647,32 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState(null);
   const [applyOk, setApplyOk] = useState(false);
-  const pollRef = useRef(null);
-  const timeoutRef = useRef(null);
+  const receipt = useRef(null);
 
   useEffect(() => {
-    let cancelled = false;
-    const clearTimers = () => { clearInterval(pollRef.current); clearTimeout(timeoutRef.current); };
-
-    setStatus("loading");
-    setErrorMessage(null);
-    setResult(null);
-    setApplyOk(false);
-    setApplyError(null);
+    let finished = false;
+    let interval, timeout;
+    // Clearing timers alone cannot stop an already outstanding poll.
+    const finish = () => {
+      finished = true;
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+    const fail = message => {
+      finish();
+      setErrorMessage(message);
+      setStatus("error");
+    };
+    const retry = "Could not verify this result. Close and start a new lookup.";
 
     const poll = () => {
       doFetch(`${apiBase}/api/devices/${device.deviceId}/discovery/latest`)
-        .then(r => r.json())
+        .then(r => r.ok ? r.json() : Promise.reject())
         .then(body => {
-          if (cancelled || body.pending) return;
+          if (finished) return;
+          if (body?.runId !== receipt.current || body.deviceId !== device.deviceId) return fail(retry);
+          if (body.pending) return;
+          finish();
           setResult(body);
           setStatus("ok");
           const top = body.matches?.[0];
@@ -5669,7 +5682,6 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
             capabilities: false,
             enabled: false,
           });
-          clearTimers();
         })
         .catch(() => { /* transient error while polling -- keep retrying until the bounded timeout below */ });
     };
@@ -5679,18 +5691,14 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
         const body = await response.json().catch(() => ({}));
         if (body.error) throw new DiscoveryRunError(body.error);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      })
-      .then(() => {
-        if (cancelled) return;
-        poll(); // check right away -- no reason to wait a full interval if it's already done
-        pollRef.current = setInterval(poll, 2000);
-        // Bounded like CameraLiveView's connection timeout -- a slow or
-        // hung external lookup must degrade to a clear error, not spin
-        // forever with no explanation.
-        timeoutRef.current = setTimeout(() => {
-          clearTimers();
-          if (!cancelled) setStatus(current => current === "loading" ? "error" : current);
-        }, 25000);
+        if (finished) return;
+        if (typeof body.runId !== "string" || !body.runId.trim() || body.deviceId !== device.deviceId) {
+          return fail(retry);
+        }
+        receipt.current = body.runId;
+        poll();
+        interval = setInterval(poll, 2000);
+        timeout = setTimeout(() => fail(null), 25000);
       })
       // A rejected run (e.g. the rate-limit guard) must surface its own
       // message, not the generic timeout copy -- otherwise re-opening the
@@ -5699,12 +5707,10 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
       // never told why nothing new ran. Any other failure (bad HTTP status,
       // a raw network rejection) stays generic -- see DiscoveryRunError.
       .catch(error => {
-        if (cancelled) return;
-        setErrorMessage(error instanceof DiscoveryRunError ? error.message : null);
-        setStatus("error");
+        if (!finished) fail(error instanceof DiscoveryRunError ? error.message : null);
       });
 
-    return () => { cancelled = true; clearTimers(); };
+    return finish;
   }, [device.deviceId, apiBase, mode]);
 
   const match = result?.matches?.[matchIdx];
@@ -5712,7 +5718,7 @@ export function DeviceDiscoveryOverlay({ device, mode, onClose, onApplied, auth 
   const nothingSelected = !Object.values(selectedFields).some(Boolean);
 
   const apply = async () => {
-    if (!match) return;
+    if (!match || result.runId !== receipt.current || result.deviceId !== device.deviceId) return;
     setApplying(true);
     setApplyError(null);
     try {
