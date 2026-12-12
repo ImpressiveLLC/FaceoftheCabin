@@ -65,6 +65,12 @@ class PairDetection(unittest.TestCase):
 
 
 class MinimalPairsStayTogether(unittest.TestCase):
+    def test_mapped_pairs_still_require_review(self):
+        rows, families = pair_fixture("unreviewed")
+        rows[-1]["provenance"]["review_status"] = "pending"
+        with self.assertRaisesRegex(ValueError, "Missing human approval/provenance"):
+            split_rows(rows, [], families=families)
+
     def test_raw_groups_do_split_a_pair_which_is_why_binding_exists(self):
         # find two raw group names in different buckets, so the unbound split really separates the halves
         base = next(f"train-t-{n}" for n in range(1000) if bucket(f"train-t-{n}") == 0)
