@@ -200,15 +200,18 @@ class AskRoutingCoverageTest {
 
     @Test
     void aValveCheckInQuestionGetsTheWholeDeviceStatusSection() {
+        String section = new ReviewedDocumentSource(REPO_DOCS.toString())
+            .section("ai-assistant/user-guide/devices.md", DEVICE_STATUS_SECTION.substring(1)).orElseThrow().text();
         for (String q : List.of(
                 "Why does my water valve say not responding?",
+                "Why does my main water valve say not responding?",
                 "Does the dashboard shut off the valve when it checks whether it responds?",
                 "The valve light is blue, but the dashboard says offline. Which is right?",
                 "Will the badge fix itself?")) {
             for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
                 List<KnowledgeNode> context = builder.buildContext(q, role);
                 assertThat(context).as(q + " as " + role).anyMatch(n -> n.entityRef().endsWith(DEVICE_STATUS_SECTION)
-                    && n.content().contains("A water valve says Not responding but its light is blue"));
+                    && n.content().equals(section));
                 assertThat(context.stream().mapToInt(n -> n.content().length()).sum()).as(q).isLessThanOrEqualTo(6000);
             }
         }
@@ -219,12 +222,32 @@ class AskRoutingCoverageTest {
         for (String q : List.of(
                 "There is a water leak and my water valve says not responding",
                 "I got a leak alert and the water valve says offline, what do I do?",
+                "Emergency, shut off the water! My valve says not responding.",
+                "The basement is flooding and the valve says not responding",
+                "Water is leaking and the water valve says not responding",
                 "There's a water leak alert, what do I do?")) {
             assertThat(builder.categoryIdFor(q)).as(q).isEqualTo("leak_response");
             for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
                 assertThat(refs(q, role)).as(q + " as " + role)
                     .anyMatch(r -> r.endsWith("#what-to-do-right-now-when-a-water-leak-is-reported"));
             }
+        }
+    }
+
+    /** Every leak keyword other than the valve's own name also switches the valve check-in category off. */
+    @Test
+    void theValveCheckInCategoryNeverOutranksALeakKeyword() throws IOException {
+        Map<String, com.fasterxml.jackson.databind.JsonNode> byId = new LinkedHashMap<>();
+        new com.fasterxml.jackson.databind.ObjectMapper().readTree(FIXTURE_COPY.toFile()).get("categories")
+            .forEach(c -> byId.put(c.get("id").asText(), c));
+        List<String> unless = new java.util.ArrayList<>();
+        byId.get("valve_check_in").get("unlessPatterns").forEach(p -> unless.add(p.asText()));
+        for (com.fasterxml.jackson.databind.JsonNode pattern : byId.get("leak_response").get("keywordPatterns")) {
+            String keyword = pattern.asText();
+            if (keyword.equals("water valve") || keyword.equals("main water")) {
+                continue;
+            }
+            assertThat(unless.stream().anyMatch(keyword::contains)).as(keyword).isTrue();
         }
     }
 

@@ -1740,6 +1740,11 @@
         "stopped reporting",
         "check-in"
       ],
+      "unlessPatterns": [
+        "flooding",
+        "flooded",
+        "leaking"
+      ],
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
@@ -1768,7 +1773,15 @@
       ],
       "unlessPatterns": [
         "leak",
-        "flood"
+        "flood",
+        "water back on",
+        "turn the water",
+        "shut off the water",
+        "shut off water",
+        "shut the water",
+        "turn off the water",
+        "emergency",
+        "burst"
       ],
       "questions": [],
       "contextNodes": [],
