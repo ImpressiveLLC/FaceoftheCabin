@@ -8,7 +8,7 @@ frozen set, the refusal pack, keyed hashes or the key; the family export is ids 
 screen-train EXIST: until then this is tested on synthetic evidence only.
 
 Two #536 gates are not met yet, so a frozen-aware run from the command line is REFUSED (Codex HOLD 7059474381):
-- G8 (pair families bound to `group` before the split) has not landed; step 5 would check source groups, not families.
+- G8 binding is tested offline. Frozen-aware activation still requires its own approval.
 - The approved-input read boundary of #536 section 3.7 is only partly enforced: INPUT may not be an S6 file, and its
   bytes are hashed and checked against the freeze record's frozen-set hashes before they are parsed, but there is no
   approved-input list yet, so a path the caller passes is still opened. Cowork rules on whether that is enough.
@@ -229,7 +229,7 @@ def pair_relations(rows):
     The generator gives every template its own raw `group`, and an opposite-label minimal pair is two templates, so
     splitting on the raw group can put the two halves in different splits. These are the halves that must stay together.
     """
-    groups = {row["group"] for row in rows}
+    groups = {row["group"] for row in rows if row["group"]}
     return [(pair_base(g), g) for g in sorted(groups) if _PAIR_TOKEN.search(g) and pair_base(g) in groups]
 
 
@@ -294,16 +294,16 @@ def bind_families(rows, family_map):
 
 
 def split_rows(rows, gold, *, frozen=None, families=None):
-    """The train/validation/holdout splits. With frozen=None and families=None this is the gate as before (plus the G2
-    rename). `families` is a composed family map (S7 G8): rows are bound to their canonical family before anything else."""
+    """Split reviewed rows. A complete minimal pair requires a canonical family map before splitting."""
     return split_rows_with_report(rows, gold, frozen=frozen, families=families)[0]
 
 
 def split_rows_with_report(rows, gold, *, frozen=None, families=None):
     rows_in = len(rows)
-    pairs_bound = 0
+    pairs_bound = len(pair_relations(rows))  # count before binding or quarantine changes the groups
+    if pairs_bound and families is None:
+        raise FamilyBindingError("minimal pairs require --family-map before splitting")
     if families is not None:
-        pairs_bound = len(pair_relations(rows))  # counted on the raw groups, before binding replaces them
         rows = bind_families(rows, families)
     quarantined_ids = []
     if frozen is not None:
@@ -386,7 +386,7 @@ def main(argv=None, *, _synthetic_test_only=False):
     p.add_argument("--family-export", type=Path)
     p.add_argument("--screen-result", type=Path)
     p.add_argument("--family-map", type=Path, action="append", default=[],
-                   help="a family map; repeat to stack overlays, applied in order and replacing by canonical key")
+                   help="required for minimal pairs; repeat to stack overlays, applied in order and replacing by canonical key")
     p.add_argument("--dry-run-no-s6", action="store_true",
                    help="run the gates without S6 evidence; writes only report.json, never training files")
     args = p.parse_args(argv)

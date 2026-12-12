@@ -71,7 +71,8 @@ class MinimalPairsStayTogether(unittest.TestCase):
         pair = base + "-pair"
         self.assertNotEqual(bucket(base), bucket(pair))
         rows = reviewed_rows(100) + [row("x-0", base), row("x-1", pair)]
-        splits = split_of(split_rows(rows, gold_rows()))
+        # Exercise only the underlying hash rule as a negative control. The public split now refuses this input.
+        splits = split_of(prepare_sft._split_rows(rows, gold_rows()))
         self.assertNotEqual(splits["x-0"], splits["x-1"], "the unbound control must split the pair, else this test proves nothing")
 
     def test_halves_land_in_one_split_for_every_hash_bucket_and_both_orders(self):
@@ -253,6 +254,18 @@ class CommandLine(unittest.TestCase):
             with redirect_stdout(buffer):
                 report = prepare_sft.main(args)
             return report, (tmp / "out" / "report.json").exists(), sorted(p.name for p in (tmp / "out").iterdir())
+
+    def test_pairs_without_a_family_map_are_refused(self):
+        rows, _ = pair_fixture("unmapped")
+        data = reviewed_rows(100) + rows
+        with self.assertRaisesRegex(FamilyBindingError, "--family-map"):
+            split_rows(data, [])
+        with self.assertRaisesRegex(SystemExit, "--family-map"):
+            self.run_cli(data, [])
+
+    def test_pair_free_dry_run_still_accepts_no_map(self):
+        _, _, files = self.run_cli(reviewed_rows(100), [])
+        self.assertEqual(files, ["report.json"])
 
     def test_stacked_family_maps_bind_in_a_dry_run_and_write_only_the_report(self):
         filler = reviewed_rows(100)
