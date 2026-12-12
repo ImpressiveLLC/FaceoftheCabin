@@ -64,6 +64,18 @@ public class JdbcDeviceDiscoveryStore {
         return rows.stream().filter(Objects::nonNull).findFirst();
     }
 
+    /**
+     * True only for a finished run of this device: the row is keyed by this run and device, the stored
+     * result names the same two, and it has at least one match. A pending or unreadable row is false.
+     */
+    public boolean hasCompletedRun(String runId, String deviceId) {
+        List<DeviceDiscoveryResult> rows = jdbc.query("""
+            SELECT result::text AS result FROM device_discovery_result WHERE run_id = ? AND device_id = ?
+            """, (rs, rowNum) -> fromJson(rs.getString("result")), runId, deviceId);
+        return rows.stream().filter(Objects::nonNull).anyMatch(r -> runId.equals(r.runId())
+            && deviceId.equals(r.deviceId()) && r.matches() != null && r.matches().stream().anyMatch(Objects::nonNull));
+    }
+
     public void markApplied(String runId, Instant appliedAt) {
         // The `applied_at` SQL column and the JSONB `result` blob's own
         // appliedAt field must stay in sync -- latestFor() deserializes the
