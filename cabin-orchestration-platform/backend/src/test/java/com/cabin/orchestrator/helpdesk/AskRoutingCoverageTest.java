@@ -246,9 +246,30 @@ class AskRoutingCoverageTest {
                 assertThat(context.get(1).entityRef()).as(q).endsWith(DEVICE_STATUS_SECTION);
                 assertThat(context.get(1).content()).as(q).contains("| Not responding |", "A water valve says Not responding but its light is blue",
                     "Usual intervals:");
-                assertThat(context.stream().mapToInt(n -> n.content().split("\n\\[section truncated")[0].length()).sum()).as(q).isLessThanOrEqualTo(6000);
+                assertThat(context.get(1).content()).as(q).endsWith(
+                    "[section truncated to fit the context budget -- see " + context.get(1).entityRef().substring("doc:".length()) + "]");
+                assertThat(context.stream().mapToInt(n -> n.content().length()).sum())
+                    .as(q + " as " + role + " including the truncation notice").isLessThanOrEqualTo(6000);
             }
         }
+    }
+
+    @Test
+    void tightBudgetKeepsEmergencyStepsWholeAndCountsTheStatusNotice() {
+        ReviewedDocumentSource source = new ReviewedDocumentSource(REPO_DOCS.toString());
+        String leak = source.section("ai-assistant/user-guide/alerts-and-notifications.md",
+            LEAK_NOW_SECTION.substring(1)).orElseThrow().text();
+        int budget = 5300;
+        AskContextBuilder tight = new AskContextBuilder(new NoNodes(), source, new DefaultResourceLoader(),
+            "classpath:rag/context-fixtures-r2.json", budget);
+
+        List<KnowledgeNode> context = tight.buildContext("Emergency, shut off the water! My valve says not responding.");
+
+        assertThat(context).hasSize(2);
+        assertThat(context.get(0).content()).isEqualTo(leak);
+        assertThat(context.get(1).entityRef()).endsWith(DEVICE_STATUS_SECTION);
+        assertThat(context.get(1).content()).contains("| Not responding |", "[section truncated to fit the context budget");
+        assertThat(context.stream().mapToInt(n -> n.content().length()).sum()).isLessThanOrEqualTo(budget);
     }
 
     @Test

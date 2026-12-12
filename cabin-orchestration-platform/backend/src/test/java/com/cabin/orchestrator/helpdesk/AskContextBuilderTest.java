@@ -234,7 +234,7 @@ class AskContextBuilderTest {
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).content()).contains("[section truncated to fit the context budget");
-        assertThat(result.get(0).content().length()).isLessThan(500 + 200);
+        assertThat(result.get(0).content().length()).isLessThanOrEqualTo(500);
     }
 
     @Test

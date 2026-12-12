@@ -233,17 +233,18 @@ public class AskContextBuilder {
                         category.id(), key, remaining);
                     continue;
                 }
-                if (remaining < MIN_USEFUL_SECTION_CHARS) {
+                String notice = "\n[section truncated to fit the context budget -- see " + key + "]";
+                int contentLimit = remaining - notice.length();
+                if (remaining < MIN_USEFUL_SECTION_CHARS || contentLimit <= 0) {
                     log.warn("AskContextBuilder: category '{}' section {}#{} skipped, {} of {} chars of budget left",
                         category.id(), ref.path(), ref.section(), remaining, maxDocumentChars);
                     continue;
                 }
-                text = truncateAtParagraph(text, remaining)
-                    + "\n[section truncated to fit the context budget -- see " + ref.path() + "#" + ref.section() + "]";
+                text = truncateAtParagraph(text, contentLimit) + notice;
                 log.warn("AskContextBuilder: category '{}' section {}#{} truncated to {} chars",
-                    category.id(), ref.path(), ref.section(), remaining);
+                    category.id(), ref.path(), ref.section(), text.length());
             }
-            remaining -= Math.min(text.length(), remaining);
+            remaining -= text.length();
             seen.add(key);
             documents.add(new KnowledgeNode(DOCUMENT_REF_PREFIX + ref.path() + "#" + ref.section(),
                 KnowledgeChunkType.DESCRIPTION, text, KnowledgeSource.REVIEWED_DOCUMENT,
