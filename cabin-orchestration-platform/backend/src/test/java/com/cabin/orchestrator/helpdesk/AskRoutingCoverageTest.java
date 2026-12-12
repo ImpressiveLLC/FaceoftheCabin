@@ -217,38 +217,44 @@ class AskRoutingCoverageTest {
         }
     }
 
+    private static final String LEAK_NOW_SECTION = "#what-to-do-right-now-when-a-water-leak-is-reported";
+
+    /**
+     * A leak or emergency word together with a device status question gets both: the leak steps first, then the device
+     * status section. The wording is not judged, so current, past, negated and figurative uses are treated alike.
+     */
     @Test
-    void aLeakQuestionThatMentionsAnUnresponsiveValveKeepsTheLeakGuidance() {
+    void aLeakWordWithADeviceStatusQuestionGetsLeakStepsThenDeviceStatus() {
+        ReviewedDocumentSource source = new ReviewedDocumentSource(REPO_DOCS.toString());
+        String leak = source.section("ai-assistant/user-guide/alerts-and-notifications.md", LEAK_NOW_SECTION.substring(1)).orElseThrow().text();
         for (String q : List.of(
+                "Emergency, shut off the water! My valve says not responding.",
                 "There is a water leak and my water valve says not responding",
                 "I got a leak alert and the water valve says offline, what do I do?",
-                "Emergency, shut off the water! My valve says not responding.",
                 "The basement is flooding and the valve says not responding",
                 "Water is leaking and the water valve says not responding",
-                "There's a water leak alert, what do I do?")) {
-            assertThat(builder.categoryIdFor(q)).as(q).isEqualTo("leak_response");
-            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
-                assertThat(refs(q, role)).as(q + " as " + role)
-                    .anyMatch(r -> r.endsWith("#what-to-do-right-now-when-a-water-leak-is-reported"));
+                "My device is flooding the logs and says offline",
+                "The basement is not flooding. Why is my sensor not responding?",
+                "Why is my sensor not responding after the basement flooded last month?",
+                "My flood sensor says offline",
+                "The leak sensor is not responding")) {
+            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER, null}) {
+                List<KnowledgeNode> context = builder.buildContext(q, role);
+                assertThat(context).as(q + " as " + role).hasSize(2);
+                assertThat(context.get(0).entityRef()).as(q).endsWith(LEAK_NOW_SECTION);
+                assertThat(context.get(0).content()).as(q).isEqualTo(leak);
+                assertThat(context.get(1).entityRef()).as(q).endsWith(DEVICE_STATUS_SECTION);
+                assertThat(context.get(1).content()).as(q).contains("| Not responding |", "A water valve says Not responding but its light is blue",
+                    "Usual intervals:");
+                assertThat(context.stream().mapToInt(n -> n.content().split("\n\\[section truncated")[0].length()).sum()).as(q).isLessThanOrEqualTo(6000);
             }
         }
     }
 
-    /** Every leak keyword other than the valve's own name also switches the valve check-in category off. */
     @Test
-    void theValveCheckInCategoryNeverOutranksALeakKeyword() throws IOException {
-        Map<String, com.fasterxml.jackson.databind.JsonNode> byId = new LinkedHashMap<>();
-        new com.fasterxml.jackson.databind.ObjectMapper().readTree(FIXTURE_COPY.toFile()).get("categories")
-            .forEach(c -> byId.put(c.get("id").asText(), c));
-        List<String> unless = new java.util.ArrayList<>();
-        byId.get("valve_check_in").get("unlessPatterns").forEach(p -> unless.add(p.asText()));
-        for (com.fasterxml.jackson.databind.JsonNode pattern : byId.get("leak_response").get("keywordPatterns")) {
-            String keyword = pattern.asText();
-            if (keyword.equals("water valve") || keyword.equals("main water")) {
-                continue;
-            }
-            assertThat(unless.stream().anyMatch(keyword::contains)).as(keyword).isTrue();
-        }
+    void aLeakAlertWithNoStatusWordsKeepsItsOwnSections() {
+        List<String> admin = refs("There's a water leak alert, what do I do?", HouseholdRole.ADMINISTRATOR);
+        assertThat(admin).hasSize(2).noneMatch(r -> r.endsWith(DEVICE_STATUS_SECTION));
     }
 
     private List<String> refs(String question, HouseholdRole role) {

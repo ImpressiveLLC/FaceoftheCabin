@@ -89,7 +89,8 @@ public class AskContextBuilder {
     }
 
     public List<KnowledgeNode> buildContext(String question, HouseholdRole role) {
-        List<CompiledCategory> selected = select(question);
+        List<CompiledCategory> composed = safetyAndStatus(question);
+        List<CompiledCategory> selected = composed.isEmpty() ? select(question) : composed;
         if (selected.isEmpty()) {
             return List.of();
         }
@@ -107,7 +108,10 @@ public class AskContextBuilder {
             }
             // The first (declaration-order) category of a tie keeps the budget-truncation behavior;
             // the other tied categories only add sections that fit whole in what is left.
-            List<KnowledgeNode> added = resolveDocuments(category, role, remaining, seenDocuments, i == 0);
+            // Composed: the leak category gives its household steps only, and the status section takes what is left.
+            HouseholdRole audience = !composed.isEmpty() && i == 0 ? null : role;
+            List<KnowledgeNode> added = resolveDocuments(category, audience, remaining, seenDocuments,
+                i == 0 || !composed.isEmpty());
             documents.addAll(added);
             remaining -= added.stream().mapToInt(d -> d.content().length()).sum();
         }
@@ -122,7 +126,8 @@ public class AskContextBuilder {
 
     /** Which category a question routes to first (null if none) -- lets tests assert routing without fixture nodes. */
     String categoryIdFor(String question) {
-        List<CompiledCategory> selected = select(question);
+        List<CompiledCategory> composed = safetyAndStatus(question);
+        List<CompiledCategory> selected = composed.isEmpty() ? select(question) : composed;
         return selected.isEmpty() ? null : selected.get(0).category().id();
     }
 
@@ -151,6 +156,26 @@ public class AskContextBuilder {
             }
         }
         return best;
+    }
+
+    /**
+     * The leak category and the device status category to compose when a question carries a safety word and also asks
+     * about device status; empty otherwise. No judgement is made about the wording, so both are delivered.
+     */
+    private List<CompiledCategory> safetyAndStatus(String question) {
+        String normalized = question.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        CompiledCategory safety = categories.stream()
+            .filter(c -> c.isSafetyTriggered(normalized)).findFirst().orElse(null);
+        CompiledCategory status = null;
+        int bestScore = 0;
+        for (CompiledCategory candidate : categories) {
+            int score = Boolean.TRUE.equals(candidate.category().statusSection()) ? candidate.score(normalized) : 0;
+            if (score > bestScore) {
+                status = candidate;
+                bestScore = score;
+            }
+        }
+        return safety == null || status == null ? List.of() : List.of(safety, status);
     }
 
     private List<KnowledgeNode> resolveNodes(ContextCategory category) {
@@ -257,11 +282,13 @@ public class AskContextBuilder {
     private record FixtureFile(List<ContextCategory> categories) {}
 
     /**
-     * requiresAny and unlessPatterns are optional gates on the keyword match: with requiresAny, one of those words must also
-     * be in the question; with unlessPatterns, any of them drops the category, so it can never outrank e.g. a leak question.
+     * requiresAny is an optional gate on the keyword match: one of those words must also be in the question.
+     * safetyTriggers marks the category whose first section leads whenever one of those words appears in a question
+     * that also matched a statusSection category (see {@link #select}).
      */
     record ContextCategory(String id, List<String> keywordPatterns, Integer boost, List<String> requiresAny,
-                           List<String> unlessPatterns, List<ContextNodeRef> contextNodes,
+                           List<String> safetyTriggers,
+                           Boolean statusSection, List<ContextNodeRef> contextNodes,
                            List<ContextDocumentRef> contextDocuments) {}
 
     record ContextNodeRef(String entityRef, KnowledgeChunkType chunkType) {}
@@ -275,14 +302,14 @@ public class AskContextBuilder {
         private final List<Pattern> patterns;
         private final List<Integer> wordCounts;
         private final List<Pattern> requiresAny;
-        private final List<Pattern> unless;
+        private final List<Pattern> safety;
 
         CompiledCategory(ContextCategory category) {
             this.category = category;
             List<String> keywords = category.keywordPatterns() == null ? List.of() : category.keywordPatterns();
             this.patterns = compile(keywords);
             this.requiresAny = compile(category.requiresAny());
-            this.unless = compile(category.unlessPatterns());
+            this.safety = compile(category.safetyTriggers());
             this.wordCounts = keywords.stream().map(k -> k.strip().split("\\s+").length).toList();
         }
 
@@ -303,6 +330,10 @@ public class AskContextBuilder {
             return base;
         }
 
+        boolean isSafetyTriggered(String normalizedQuestion) {
+            return safety.stream().anyMatch(p -> p.matcher(normalizedQuestion).find());
+        }
+
         ContextCategory category() {
             return category;
         }
@@ -310,9 +341,6 @@ public class AskContextBuilder {
         /** Summed word count of the distinct patterns that matched, plus the category boost when any did. */
         int score(String normalizedQuestion) {
             if (!requiresAny.isEmpty() && requiresAny.stream().noneMatch(p -> p.matcher(normalizedQuestion).find())) {
-                return 0;
-            }
-            if (unless.stream().anyMatch(p -> p.matcher(normalizedQuestion).find())) {
                 return 0;
             }
             int score = 0;

@@ -329,6 +329,7 @@
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
+      "safetyTriggers": ["leak", "flood", "emergency", "burst", "shut off the water", "shut off water", "shut the water", "turn off the water", "water back on", "turn the water"],
       "contextDocuments": [
         {
           "path": "ai-assistant/user-guide/alerts-and-notifications.md",
@@ -1740,11 +1741,7 @@
         "stopped reporting",
         "check-in"
       ],
-      "unlessPatterns": [
-        "flooding",
-        "flooded",
-        "leaking"
-      ],
+      "statusSection": true,
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
@@ -1771,18 +1768,7 @@
         "valve",
         "badge"
       ],
-      "unlessPatterns": [
-        "leak",
-        "flood",
-        "water back on",
-        "turn the water",
-        "shut off the water",
-        "shut off water",
-        "shut the water",
-        "turn off the water",
-        "emergency",
-        "burst"
-      ],
+      "statusSection": true,
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
