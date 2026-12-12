@@ -256,8 +256,13 @@ public class AskContextBuilder {
 
     private record FixtureFile(List<ContextCategory> categories) {}
 
-    record ContextCategory(String id, List<String> keywordPatterns, Integer boost,
-                           List<ContextNodeRef> contextNodes, List<ContextDocumentRef> contextDocuments) {}
+    /**
+     * requiresAny and unlessPatterns are optional gates on the keyword match: with requiresAny, one of those words must also
+     * be in the question; with unlessPatterns, any of them drops the category, so it can never outrank e.g. a leak question.
+     */
+    record ContextCategory(String id, List<String> keywordPatterns, Integer boost, List<String> requiresAny,
+                           List<String> unlessPatterns, List<ContextNodeRef> contextNodes,
+                           List<ContextDocumentRef> contextDocuments) {}
 
     record ContextNodeRef(String entityRef, KnowledgeChunkType chunkType) {}
 
@@ -269,15 +274,23 @@ public class AskContextBuilder {
         private final ContextCategory category;
         private final List<Pattern> patterns;
         private final List<Integer> wordCounts;
+        private final List<Pattern> requiresAny;
+        private final List<Pattern> unless;
 
         CompiledCategory(ContextCategory category) {
             this.category = category;
             List<String> keywords = category.keywordPatterns() == null ? List.of() : category.keywordPatterns();
-            this.patterns = keywords.stream()
+            this.patterns = compile(keywords);
+            this.requiresAny = compile(category.requiresAny());
+            this.unless = compile(category.unlessPatterns());
+            this.wordCounts = keywords.stream().map(k -> k.strip().split("\\s+").length).toList();
+        }
+
+        private static List<Pattern> compile(List<String> keywords) {
+            return keywords == null ? List.of() : keywords.stream()
                 .map(k -> Pattern.compile("(?<![a-z0-9_])" + withEndings(k.toLowerCase(Locale.ROOT).strip())
                     + "(?![a-z0-9_])"))
                 .toList();
-            this.wordCounts = keywords.stream().map(k -> k.strip().split("\\s+").length).toList();
         }
 
         /** The keyword plus its allowed endings; a keyword ending in "e" also takes the e-dropping forms (-ing, -ation). */
@@ -296,6 +309,12 @@ public class AskContextBuilder {
 
         /** Summed word count of the distinct patterns that matched, plus the category boost when any did. */
         int score(String normalizedQuestion) {
+            if (!requiresAny.isEmpty() && requiresAny.stream().noneMatch(p -> p.matcher(normalizedQuestion).find())) {
+                return 0;
+            }
+            if (unless.stream().anyMatch(p -> p.matcher(normalizedQuestion).find())) {
+                return 0;
+            }
             int score = 0;
             boolean matched = false;
             // Two keywords that differ only by an ending (ignore, ignored) both match the same words once

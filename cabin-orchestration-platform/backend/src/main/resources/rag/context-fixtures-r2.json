@@ -1752,6 +1752,36 @@
       ]
     },
     {
+      "id": "valve_check_in",
+      "description": "A valve shown as not responding or offline (device status, not a leak)",
+      "keywordPatterns": [
+        "not responding",
+        "say offline",
+        "says offline",
+        "checks whether it respond",
+        "badge fix itself"
+      ],
+      "boost": 3,
+      "requiresAny": [
+        "valve",
+        "badge"
+      ],
+      "unlessPatterns": [
+        "leak",
+        "flood"
+      ],
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "why-a-device-says-not-responding-late-or-has-a-blank-card",
+          "audience": "household"
+        }
+      ]
+    },
+    {
       "id": "zigbee_duplicate",
       "description": "A Zigbee plug or sensor listed twice (W-88)",
       "keywordPatterns": [

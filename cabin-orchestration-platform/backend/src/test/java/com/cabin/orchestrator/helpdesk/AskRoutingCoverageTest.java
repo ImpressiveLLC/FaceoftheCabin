@@ -196,6 +196,38 @@ class AskRoutingCoverageTest {
         }
     }
 
+    private static final String DEVICE_STATUS_SECTION = "#why-a-device-says-not-responding-late-or-has-a-blank-card";
+
+    @Test
+    void aValveCheckInQuestionGetsTheWholeDeviceStatusSection() {
+        for (String q : List.of(
+                "Why does my water valve say not responding?",
+                "Does the dashboard shut off the valve when it checks whether it responds?",
+                "The valve light is blue, but the dashboard says offline. Which is right?",
+                "Will the badge fix itself?")) {
+            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
+                List<KnowledgeNode> context = builder.buildContext(q, role);
+                assertThat(context).as(q + " as " + role).anyMatch(n -> n.entityRef().endsWith(DEVICE_STATUS_SECTION)
+                    && n.content().contains("A water valve says Not responding but its light is blue"));
+                assertThat(context.stream().mapToInt(n -> n.content().length()).sum()).as(q).isLessThanOrEqualTo(6000);
+            }
+        }
+    }
+
+    @Test
+    void aLeakQuestionThatMentionsAnUnresponsiveValveKeepsTheLeakGuidance() {
+        for (String q : List.of(
+                "There is a water leak and my water valve says not responding",
+                "I got a leak alert and the water valve says offline, what do I do?",
+                "There's a water leak alert, what do I do?")) {
+            assertThat(builder.categoryIdFor(q)).as(q).isEqualTo("leak_response");
+            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
+                assertThat(refs(q, role)).as(q + " as " + role)
+                    .anyMatch(r -> r.endsWith("#what-to-do-right-now-when-a-water-leak-is-reported"));
+            }
+        }
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }
