@@ -1610,6 +1610,24 @@
       ]
     },
     {
+      "id": "device_discovery",
+      "description": "How device identification works and what changes only after confirmation",
+      "keywordPatterns": [
+        "re-check device info",
+        "identify an unknown device"
+      ],
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "what-candidates-available-assigned-saved-for-later-and-ignored-mean",
+          "audience": "household"
+        }
+      ]
+    },
+    {
       "id": "device_management",
       "description": "What the device states mean, removing, finding a device",
       "keywordPatterns": [
