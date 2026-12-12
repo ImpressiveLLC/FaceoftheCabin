@@ -57,6 +57,33 @@ class AskDeliveryHarnessTest {
     static final List<HouseholdRole> OTHER_ROLES = Arrays.asList(
         HouseholdRole.ADULT_HOUSEHOLD_MEMBER, HouseholdRole.CHILD, HouseholdRole.KIOSK_DISPLAY, HouseholdRole.SERVICE, null);
 
+    private static final String C2_SET_REL = "docs/ai-assistant/corpus/ask-coverage-c2-check-2026-11-18.json";
+    private static final Path C2_REPORT = Path.of("target/c2-coverage-report.json");
+    private static final String GUIDE = "ai-assistant/user-guide/";
+    /**
+     * The guide section each C2 question's expected category stands for, written here by hand so that expectation never
+     * comes from the matcher. The probe also requires the routing map to name exactly this one section for the category.
+     */
+    static final Map<String, String> C2_SECTIONS = Map.ofEntries(
+        Map.entry("config_env_blink_camera", GUIDE + "configuration.md#reference-blink-and-camera-settings"),
+        Map.entry("config_env_vaultwarden", GUIDE + "configuration.md#reference-vaultwarden-and-credential-settings"),
+        Map.entry("config_env_weather", GUIDE + "configuration.md#reference-weather-settings"),
+        Map.entry("config_env_addresses", GUIDE + "configuration.md#reference-home-assistant-mqtt-and-kafka-addresses"),
+        Map.entry("config_env_instance", GUIDE + "configuration.md#reference-instance-ports-and-image-settings"),
+        Map.entry("credential_inventory", GUIDE + "configuration.md#where-each-credential-lives-and-how-it-changes"),
+        Map.entry("credential_redaction", GUIDE + "configuration.md#credentials-and-access"),
+        Map.entry("recovery_restore", GUIDE + "operations-recovery-reference.md#restore-status-by-store"),
+        Map.entry("recovery_nodered", GUIDE + "operations-recovery-reference.md#node-red-login-recovery"),
+        Map.entry("recovery_grafana", GUIDE + "operations-recovery-reference.md#grafana-login-outside-the-embedded-panel"),
+        Map.entry("recovery_deadman", GUIDE + "operations-recovery-reference.md#external-dead-man-monitoring"),
+        Map.entry("recovery_checks", GUIDE + "operations-recovery-reference.md#recovery-checks-and-notices"),
+        Map.entry("recovery_prune", GUIDE + "operations-recovery-reference.md#storage-pruning-boundaries"),
+        Map.entry("recovery_key", GUIDE + "operations-recovery-reference.md#monitoring-key-access"),
+        Map.entry("identity_admin", GUIDE + "access-and-storage.md#how-someone-becomes-an-administrator"),
+        Map.entry("identity_sessions", GUIDE + "access-and-storage.md#sign-in-sessions-google-30-day-sessions-and-managed-sessions"),
+        Map.entry("identity_sign_in_link", GUIDE + "access-and-storage.md#why-the-sign-in-link-opens-without-signing-in"),
+        Map.entry("identity_guest_link_checks", GUIDE + "access-and-storage.md#what-the-server-checks-when-a-guest-link-is-made"));
+
     record Row(String id, String question, String expectedCategory, String expectedSection, String audience, String knownGap) {}
 
     @Test
@@ -199,6 +226,98 @@ class AskDeliveryHarnessTest {
         assertThat(leaks).as("administrator sections reaching another role").isEmpty();
         assertThat(regressions).as("baseline rows that stopped delivering their section whole").isEmpty();
         assertThat(gapNowDelivered).as("known gaps now delivered: clear their knownGap marker in the fixing change").isEmpty();
+    }
+
+    /**
+     * W-117 C2 coverage probe: the committed 20 plain-language configuration and maintenance questions, asked as an
+     * administrator against the current routing map and reviewed docs. Three measures are kept apart: first category,
+     * expected category in the selected set, and expected section delivered whole (exact text). The gates freeze what is
+     * measured today, so a change in either direction is seen; they are not a target, and this is never acceptance evidence.
+     */
+    @Test
+    void theC2QuestionsAreMeasuredInThreeSeparateWays() throws IOException {
+        Path set = REPO_ROOT.resolve(C2_SET_REL);
+        Path fixture = REPO_ROOT.resolve(FIXTURE_DOCS_REL);
+        assertThat(set).as("C2 question set is required").isRegularFile();
+        ObjectMapper json = new ObjectMapper();
+        JsonNode questions = json.readTree(set.toFile()).path("questions");
+        assertThat(questions.size()).as("C2 questions").isEqualTo(20);
+
+        Map<String, List<String>> mapped = new HashMap<>();
+        for (JsonNode category : json.readTree(fixture.toFile()).get("categories")) {
+            List<String> sections = new ArrayList<>();
+            for (JsonNode doc : category.path("contextDocuments")) sections.add(doc.get("path").asText() + "#" + doc.get("section").asText());
+            mapped.put(category.get("id").asText(), sections);
+        }
+        C2_SECTIONS.forEach((category, section) ->
+            assertThat(mapped.get(category)).as("routing map section for " + category).containsExactly(section));
+
+        ReviewedDocumentSource documents = new ReviewedDocumentSource(REPO_DOCS.toString());
+        AskContextBuilder builder = new AskContextBuilder(new NoNodes(), documents, new DefaultResourceLoader(),
+            "classpath:rag/context-fixtures-r2.json", BUDGET);
+        List<String> notFirst = new ArrayList<>();
+        List<String> notSelected = new ArrayList<>();
+        List<String> notDelivered = new ArrayList<>();
+        List<Map<String, Object>> results = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        Map<String, String> guides = new TreeMap<>();
+
+        for (JsonNode q : questions) {
+            String id = text(q, "id");
+            assertThat(ids.add(id)).as("duplicate id " + id).isTrue();
+            String question = text(q, "question", id);
+            String category = text(q, "expectedCategory", id);
+            String section = C2_SECTIONS.get(category);
+            assertThat(section).as("no expected section declared for " + category).isNotNull();
+            String[] parts = section.split("#", 2);
+            guides.put("docs/" + parts[0], sha256(REPO_DOCS.resolve(parts[0])));
+            String expectedText = documents.section(parts[0], parts[1]).map(ReviewedDocumentSource.DocumentSection::text).orElse(null);
+            assertThat(expectedText).as("expected section resolves: " + section).isNotNull();
+
+            String first = builder.categoryIdFor(question);
+            List<String> selected = builder.categoryIdsFor(question);
+            List<KnowledgeNode> nodes = builder.buildContext(question, HouseholdRole.ADMINISTRATOR);
+            assertThat(totalChars(nodes)).as("budget for " + id).isLessThanOrEqualTo(BUDGET);
+            boolean whole = nodes.stream().anyMatch(n -> sectionOf(n).equals(section) && deliveredWhole(n, expectedText));
+            if (!category.equals(first)) notFirst.add(id);
+            if (!selected.contains(category)) notSelected.add(id);
+            if (!whole) notDelivered.add(id);
+
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("id", id);
+            r.put("expectedCategory", category);
+            r.put("expectedSection", section);
+            r.put("firstCategory", first);
+            r.put("selectedCategories", selected);
+            r.put("deliveredSections", nodes.stream().map(AskDeliveryHarnessTest::sectionOf).toList());
+            r.put("expectedDeliveredWhole", whole);
+            results.add(r);
+        }
+
+        Map<String, Object> inputs = new LinkedHashMap<>();
+        inputs.put("measuredRevision", measuredRevision());
+        inputs.put(C2_SET_REL, sha256(set));
+        inputs.put(FIXTURE_DOCS_REL, sha256(fixture));
+        inputs.put("consumedGuides", guides);
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("budgetChars", BUDGET);
+        report.put("questions", ids.size());
+        report.put("firstCategoryAgrees", ids.size() - notFirst.size());
+        report.put("expectedInSelectedSet", ids.size() - notSelected.size());
+        report.put("expectedDeliveredWhole", ids.size() - notDelivered.size());
+        report.put("inputs", inputs);
+        report.put("results", results);
+        Files.createDirectories(C2_REPORT.toAbsolutePath().getParent());
+        new ObjectMapper().enable(SerializationFeature.INDENT_OUTPUT).writeValue(C2_REPORT.toFile(), report);
+        System.out.println("C2 coverage probe: notFirst=" + notFirst + " notSelected=" + notSelected + " notDelivered=" + notDelivered
+            + ", inputs=" + inputs);
+
+        // These seven now reach the expected section through another category that names the same section, so the
+        // fixture's 2026-11-18 category ids no longer describe the route taken. The expectation is left as committed.
+        List<String> otherCategory = List.of("C07", "M02", "M03", "M04", "M05", "I02", "I04");
+        assertThat(notFirst).as("questions whose first category is not the expected one").containsExactlyElementsOf(otherCategory);
+        assertThat(notSelected).as("questions whose expected category is not selected").containsExactlyElementsOf(otherCategory);
+        assertThat(notDelivered).as("questions whose expected section is not delivered whole").isEmpty();
     }
 
     // ---- gate logic, package-private so the checks below can exercise it directly ----
