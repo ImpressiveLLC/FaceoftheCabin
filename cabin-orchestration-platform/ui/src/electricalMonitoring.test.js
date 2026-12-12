@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from './electricalMonitoring';
+import { collapseDuplicateZigbeeServices } from './zigbeeServices';
+import { kpiTileFor } from './App';
+
 const parent = (id, location = 'cabin', energy = 48.32) => ({deviceId:id, name:id, type:'POWER_METER', location, attributes:{enabled:true, deviceLifecycle:'ASSIGNED', vendorReportedFields:['power','voltage', ...(energy == null ? [] : ['energy'])], power:0, voltage:122.3, ...(energy == null ? {} : {energy})}});
 const child = (id, pid, field, value, extra = {}) => ({deviceId:id, name:id, type:'POWER_METER', location:'cabin', attributes:{enabled:true, deviceLifecycle:'ASSIGNED', parentDeviceId:pid, entityId:`sensor.${id}`, sourceReportedFields:[field], [field]:value, ...extra}});
 describe('one physical smart-switch card', () => {
@@ -36,6 +39,64 @@ describe('one physical smart-switch card', () => {
     expect(switchService.attributes).not.toHaveProperty('mappedSwitchState');
     const conflicting={...switchService,deviceId:'other',attributes:{...switchService.attributes,state:'OFF'}};
     expect(electricalMonitoringDevices([parent('p'),switchService,conflicting])[0].attributes.mappedSwitchState).toBeUndefined();
+  });
+});
+
+describe('fallback readings from multiple Zigbee names for one switch', () => {
+  const meter = {deviceId:'z2m-primary', type:'POWER_METER', location:'cabin', attributes:{
+    canonicalPhysicalId:'z2m-primary', ieeeAddress:'0x1234567890abcdef', smartSwitch:true,
+    enabled:true, deviceLifecycle:'ASSIGNED'
+  }};
+  const alias = (deviceId, values) => ({...meter, deviceId, attributes:{
+    ...meter.attributes, enabled:false, deviceLifecycle:'AVAILABLE', ...values
+  }});
+  const first = alias('z2m-first', {power:0, state:'ON'});
+  const second = alias('z2m-second', {power:123, state:'OFF'});
+  const project = (...rows) => electricalMonitoringDevices([meter, ...rows])[0].attributes;
+
+  it.each([[first, second], [second, first]])('shows uncertainty despite a configuration switch (order %#)', (a, b) => {
+    const config = {deviceId:'ha-config', location:'cabin', type:'HOME_ASSISTANT_ENTITY',
+      attributes:{enabled:true, parentDeviceId:meter.deviceId, entityId:'switch.metering_only_mode', state:'OFF'}};
+    const rows = [meter, a, b, config];
+    const before = structuredClone(rows);
+    const [card] = collapseDuplicateZigbeeServices(electricalMonitoringDevices(rows));
+    expect(kpiTileFor(card, 'F')).toMatchObject({
+      deviceId:meter.deviceId, value:'Power unavailable · Energy unavailable · State unknown'
+    });
+    expect(card.attributes.measurementSources).not.toHaveProperty('power');
+    expect(rows).toEqual(before);
+  });
+
+  it('retains agreement field by field without inventing a unique source', () => {
+    const a = alias('z2m-a', {power:0, state:'ON', voltage:120, current:0.5});
+    const b = alias('z2m-b', {power:0, state:'OFF', voltage:121});
+    for (const attrs of [project(a, b), project(b, a)]) {
+      expect(electricalValue(attrs)).toBe('0 W · Energy unavailable · State unknown');
+      expect(attrs.voltage).toBeUndefined();
+      expect(attrs.current).toBe(0.5);
+      expect(attrs.measurementSources).toEqual({current:a.deviceId});
+    }
+    const other = alias('z2m-other', {power:123, state:'ON'});
+    expect(electricalValue(project(first, other))).toBe('Power unavailable · Energy unavailable · ON');
+  });
+
+  it('keeps a unique zero and its source despite a conflict in another location', () => {
+    const attrs = project({...second, location:'home'}, first);
+    expect(electricalValue(attrs)).toBe('0 W · Energy unavailable · ON');
+    expect(attrs.measurementSources.power).toBe(first.deviceId);
+  });
+
+  it('keeps parent values, native field ownership and a single measurement service ahead of aliases', () => {
+    const own = {...meter, attributes:{...meter.attributes, power:5, state:'ON', sourceReportedFields:['voltage']}};
+    const service = child('ha-current', meter.deviceId, 'current', 0.25);
+    const extra = alias('z2m-extra', {voltage:120, current:2});
+    const [card] = electricalMonitoringDevices([own, first, second, extra, service]);
+    expect(electricalValue(card.attributes)).toBe('5 W · Energy unavailable · ON');
+    expect(card.attributes.voltage).toBeUndefined();
+    expect(card.attributes.current).toBe(0.25);
+    expect(card.attributes.measurementSources).toEqual({
+      power:meter.deviceId, voltage:meter.deviceId, current:service.deviceId
+    });
   });
 });
 

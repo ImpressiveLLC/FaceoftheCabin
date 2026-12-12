@@ -36,15 +36,17 @@ export function electricalMonitoringDevices(devices) {
     for (const field of fields) {
       const matches = readings.filter(d => d.attributes.sourceReportedFields[0] === field);
       const native = active(parent) && (attrs.sourceReportedFields || attrs.vendorReportedFields || []).includes(field);
-      const alias = matches.length === 1 ? null : aliases.find(d => finite(d.attributes?.[field]));
       if (native || (active(parent) && finite(attrs[field]))) {
         attrs.measurementSources[field] = parent.deviceId;
       } else if (matches.length === 1) {
         attrs[field] = matches[0].attributes[field];
         attrs.measurementSources[field] = matches[0].deviceId;
-      } else if (alias) {
-        attrs[field] = alias.attributes[field];
-        attrs.measurementSources[field] = alias.deviceId;
+      } else {
+        // Aliases have no priority order. Agreement supports a value, but only one reporter identifies a source.
+        const reporters = aliases.filter(d => finite(d.attributes?.[field]));
+        const values = new Set(reporters.map(d => d.attributes[field]));
+        if (values.size === 1) [attrs[field]] = values;
+        if (reporters.length === 1) attrs.measurementSources[field] = reporters[0].deviceId;
       }
       // Ambiguous services remain visible separately; never silently choose one.
       if (native || matches.length === 1) matches.forEach(d => hidden.add(d.deviceId));
@@ -54,15 +56,11 @@ export function electricalMonitoringDevices(devices) {
     unresolved.forEach(d => hidden.add(d.deviceId));
     attrs.unresolvedServiceCount = unresolved.length;
     const switches = children.filter(d => d.attributes?.entityId?.startsWith('switch.'));
-    const childStates = switches.map(d => d.attributes.state);
-    // The device's own reported relay state, its alias's, then the mapped switch entities'.
-    // Never inferred from watts or from ONLINE: ON at 0 W is a real state (nothing drawing).
-    const ownState = ['ON','OFF'].includes(attrs.state) && active(parent) ? attrs.state
-      : aliases.map(d => d.attributes?.state).find(v => ['ON','OFF'].includes(v));
-    // The device's own report wins. Switch entities are only a fallback: HA also lists
-    // configuration switches (metering-only mode) under the same parent, and one of those
-    // saying OFF must not cancel the relay's own ON (breaker box, 2026-10-31).
-    const states = ownState ? [ownState] : childStates;
+    // Never infer relay state from watts or ONLINE. Conflicting alias reports must stay
+    // unknown, not fall through to an unrelated HA configuration switch (breaker box).
+    const aliasStates = aliases.map(d => d.attributes?.state).filter(s => ['ON','OFF'].includes(s));
+    const states = active(parent) && ['ON','OFF'].includes(attrs.state) ? [attrs.state]
+      : aliasStates.length ? aliasStates : switches.map(d => d.attributes.state);
     if (states.length && states.every(s => s === states[0] && ['ON','OFF'].includes(s))) {
       attrs.mappedSwitchState = states[0];
     }
