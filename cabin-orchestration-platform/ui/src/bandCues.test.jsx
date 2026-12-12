@@ -1,7 +1,7 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { bandBound, bandCue, reportTime } from "./bandCues";
+import { cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { bandBound, bandCue, reportTime, useBandCues } from "./bandCues";
 import { AppContext, MnSeeView } from "./App.jsx";
 import { ThemeProvider } from "./ThemeProvider.jsx";
 
@@ -135,6 +135,35 @@ describe("the Monitoring tile", () => {
     await waitFor(() => expect(urls(fetchMock).some((u) => u.includes("/checkin-details"))).toBe(true));
     expect(screen.getByText("Humidity not classified: sign in to check how recent it is")).toBeTruthy();
     expect(urls(fetchMock).some((u) => u.includes("/api/events?"))).toBe(false);
+  });
+
+  it("drops the previous session's report on sign-out even when check-in details stall", async () => {
+    const devices = [device(45)];
+    const fetcher = vi.fn(async (url) => ({
+      ok: true,
+      json: async () => url.includes("/checkin-details")
+        ? { [ID]: stated(60) }
+        : [row(45, new Date(Date.now() - 300000).toISOString())],
+    }));
+    const signedOut = vi.fn();
+    const { result, rerender } = renderHook(({ signedIn }) => {
+      const current = useBandCues(devices, "", fetcher, signedIn)[ID];
+      // Capture the first commit before a passive effect can clear the old report.
+      React.useLayoutEffect(() => { if (!signedIn) signedOut(current); }, [signedIn, current]);
+      return current;
+    }, { initialProps: { signedIn: true } });
+    await waitFor(() => expect(result.current).toMatchObject({ attn: "normal", age: "reported 5 min ago" }));
+
+    fetcher.mockImplementationOnce(() => new Promise(() => {}));
+    rerender({ signedIn: false });
+    expect(signedOut).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      text: "Humidity not classified: sign in to check how recent it is", attn: "unavailable", age: null,
+    }));
+    expect(urls(fetcher).filter((url) => url.includes("/api/events?"))).toHaveLength(1);
+
+    rerender({ signedIn: true });
+    expect(result.current).toMatchObject({ text: "Humidity not classified: freshness unknown", age: null });
+    await waitFor(() => expect(result.current.attn).toBe("normal"));
   });
 
   it("leaves an unbound sensor's tile and requests as they were", async () => {
