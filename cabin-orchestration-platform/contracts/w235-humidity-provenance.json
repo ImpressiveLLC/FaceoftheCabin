@@ -301,6 +301,37 @@
         "text": "Humidity reading is stale. Last known alert, high: High moisture; investigate"
       },
       "knownDefect": true
+    },
+    {
+      "id": "fraction-control",
+      "what": "control: a fractional value survives unrounded",
+      "messages": [
+        {
+          "payload": {
+            "humidity": 45.9,
+            "linkquality": 100
+          },
+          "retained": false,
+          "ageMinutes": 5
+        }
+      ],
+      "published": [
+        {
+          "humidity": 45.9,
+          "linkquality": 100,
+          "ageMinutes": 5
+        }
+      ],
+      "snapshotHumidity": 45.9,
+      "today": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "desired": {
+        "attn": "normal",
+        "text": "Humidity normal: Preferred moisture range"
+      },
+      "knownDefect": false
     }
   ]
 }

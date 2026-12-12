@@ -47,27 +47,43 @@ class Zigbee2MqttHumidityProvenanceTest {
                 [{"friendly_name":"%s","type":"EndDevice","definition":{
                   "model":"SNZB-02P","description":"climate","vendor":"SONOFF","exposes":[]}}]
                 """.formatted(name), false);
-            Instant started = Instant.now();
+            // Each delivery gets its own time window, strictly after the one before, so a future or reused stamp fails.
+            List<Instant[]> windows = new ArrayList<>();
             for (JsonNode message : testCase.get("messages")) {
+                int before = capture.events.size();
+                Instant from = tickPast(windows.isEmpty() ? Instant.MIN : windows.getLast()[1]);
                 deliver(adapter, "zigbee2mqtt/" + name, message.get("payload").toString(), message.get("retained").asBoolean());
+                Instant to = Instant.now();
+                windows.add(new Instant[] {from, to});
+                for (CabinEvent event : capture.events.subList(before, capture.events.size())) {
+                    assertFalse(event.timestamp().isBefore(from) || event.timestamp().isAfter(to),
+                        id + ": each publish is stamped during its own delivery, not " + event.timestamp());
+                }
             }
 
             JsonNode expected = testCase.get("published");
             assertEquals(expected.size(), capture.events.size(), id + " published events");
-            Instant previous = started;
             for (int i = 0; i < expected.size(); i++) {
                 CabinEvent event = capture.events.get(i);
                 assertEquals(deviceId, event.sourceDeviceId(), id);
                 assertEquals("TELEMETRY", event.eventType(), id);
-                assertFalse(event.timestamp().isBefore(previous), id + ": each publish is stamped with the current time");
-                previous = event.timestamp();
                 for (String key : List.of("humidity", "linkquality")) {
-                    assertEquals(expected.get(i).get(key).asInt(), ((Number) event.payload().get(key)).intValue(), id + " " + key);
+                    assertEquals(expected.get(i).get(key).asDouble(), ((Number) event.payload().get(key)).doubleValue(), id + " " + key);
                 }
             }
-            assertEquals(testCase.get("snapshotHumidity").asInt(),
-                ((Number) registry.get(deviceId).attributes().get("humidity")).intValue(), id + " snapshot");
+            assertEquals(testCase.get("snapshotHumidity").asDouble(),
+                ((Number) registry.get(deviceId).attributes().get("humidity")).doubleValue(), id + " snapshot");
         }
+    }
+
+    /** The first clock reading later than the given one; spins for at most one clock step, no fixed sleep. */
+    private static Instant tickPast(Instant previous) {
+        Instant now = Instant.now();
+        while (!now.isAfter(previous)) {
+            Thread.onSpinWait();
+            now = Instant.now();
+        }
+        return now;
     }
 
     private static void deliver(Zigbee2MqttAdapter adapter, String topic, String payload, boolean retained) throws IOException {
