@@ -1569,6 +1569,8 @@
         "pairing",
         "add a device",
         "add a new",
+        "add a fan",
+        "add another fan",
         "new zigbee",
         "new zigbee sensor",
         "scan for devices",
@@ -1606,6 +1608,30 @@
           "path": "ai-assistant/user-guide/devices.md",
           "section": "import-devices-from-smartthings-or-ring",
           "audience": "administrator"
+        }
+      ]
+    },
+    {
+      "id": "device_add_access",
+      "description": "Who may add a device or fan, and where (access explanation for every audience)",
+      "keywordPatterns": [
+        "add a device",
+        "add a fan",
+        "add another fan",
+        "add a new"
+      ],
+      "requiresAny": [
+        "device",
+        "fan"
+      ],
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "where-devices-are-managed",
+          "audience": "household"
         }
       ]
     },
