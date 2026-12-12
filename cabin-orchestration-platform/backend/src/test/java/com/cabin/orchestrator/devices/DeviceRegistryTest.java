@@ -403,6 +403,29 @@ class DeviceRegistryTest {
         assertEquals(DeviceLifecycleState.ASSIGNED, registry.lifecycleState("resync-target"));
     }
 
+    /** A person-approved change on an AVAILABLE device assigns it, as the manual edit does, and never enables it. */
+    @Test
+    void replaceConfigurationThatChangesAnAvailableDeviceAssignsItWithoutEnabling() {
+        registry.registerCandidate(descriptor(
+            "resync-available", "Before", DeviceType.MOTION_SENSOR,
+            Set.of(DeviceCapability.PRESENCE), "mqtt", "zigbee2mqtt/v", false, "cabin"), Map.of());
+        registry.applyLifecycleAction("resync-available", DeviceLifecycleAction.ACCEPT);
+        DeviceDescriptor proposed = descriptor(
+            "resync-available", "After", DeviceType.MOTION_SENSOR,
+            Set.of(DeviceCapability.PRESENCE), "mqtt", "zigbee2mqtt/v", true, "cabin");
+
+        assertFalse(registry.replaceConfiguration("resync-available", proposed, Set.of()).changed());
+        assertEquals(DeviceLifecycleState.AVAILABLE, registry.lifecycleState("resync-available"));
+
+        DeviceRegistry.ConfigurationSaveResult result =
+            registry.replaceConfiguration("resync-available", proposed, Set.of("name"));
+
+        assertTrue(result.changed());
+        assertEquals(DeviceLifecycleState.ASSIGNED, result.lifecycleState());
+        assertEquals(DeviceLifecycleState.ASSIGNED, registry.lifecycleState("resync-available"));
+        assertFalse(registry.descriptor("resync-available").orElseThrow().enabled());
+    }
+
     @Test
     void replaceConfigurationRefusesOnAnUnreviewedCandidate() {
         registry.registerCandidate(descriptor(
