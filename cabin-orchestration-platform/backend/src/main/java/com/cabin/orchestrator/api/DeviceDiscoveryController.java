@@ -27,6 +27,8 @@ import java.util.concurrent.Executors;
 @CrossOrigin
 public class DeviceDiscoveryController {
 
+    static final String UNKNOWN_RUN = "runId does not identify a completed discovery run for this device";
+
     private final DeviceRegistry registry;
     private final JdbcDeviceDiscoveryStore discoveryStore;
     private final DiscoveryServiceClient discoveryClient;
@@ -151,6 +153,10 @@ public class DeviceDiscoveryController {
      *                 already-configured device's re-sync
      *                 (DeviceRegistry.replaceConfiguration()).
      * Neither ever runs without this explicit call.
+     *
+     * A request that names a runId must name a completed run of this device, checked before anything is
+     * written (W-222); null, blank and non-string values are refused too. Leaving runId out stays a
+     * manual correction.
      */
     @PostMapping("/{deviceId}/discovery/apply")
     public Map<String, Object> applyDiscovery(@PathVariable String deviceId, @RequestBody Map<String, Object> body) {
@@ -163,13 +169,19 @@ public class DeviceDiscoveryController {
         if (existingOpt.isEmpty()) return Map.of("error", "not found");
         DeviceDescriptor existing = existingOpt.get();
 
+        // One message for every refusal, so a caller cannot learn which run ids exist.
+        if (body.containsKey("runId") && !(runId instanceof String id && !id.isBlank()
+                && discoveryStore.hasCompletedRun(id, deviceId))) {
+            return Map.of("error", UNKNOWN_RUN);
+        }
+
         try {
             DeviceRegistry.ConfigurationSaveResult saved = switch (mode) {
                 case "new" -> applyNew(deviceId, existing, fields);
                 case "replace" -> applyReplace(deviceId, existing, fields);
                 default -> throw new IllegalArgumentException("mode must be 'new' or 'replace'");
             };
-            if (runId != null) discoveryStore.markApplied(String.valueOf(runId), Instant.now());
+            if (runId != null) discoveryStore.markApplied((String) runId, Instant.now());
             return Map.of("deviceId", deviceId, "changed", saved.changed(), "deviceLifecycle", saved.lifecycleState());
         } catch (IllegalStateException | IllegalArgumentException e) {
             return Map.of("error", e.getMessage());

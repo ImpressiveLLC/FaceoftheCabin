@@ -7,10 +7,12 @@ import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.integrations.discovery.DiscoveryServiceClient;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -32,6 +34,11 @@ class DeviceDiscoveryApplyTest {
     private final DeviceDiscoveryController controller =
         new DeviceDiscoveryController(registry, store, mock(DiscoveryServiceClient.class));
 
+    @BeforeEach
+    void theRunIsACompletedRunOfThisDevice() {
+        when(store.hasCompletedRun("run-1", "test-1")).thenReturn(true);
+    }
+
     private void candidate(DeviceType type) {
         registry.registerCandidate(new DeviceDescriptor(
             "test-1", "Invented device", type, Set.of(DeviceCapability.TELEMETRY, DeviceCapability.ALARM),
@@ -47,6 +54,23 @@ class DeviceDiscoveryApplyTest {
         assertEquals(before, registry.descriptor("test-1").orElseThrow());
         assertEquals(DeviceLifecycleState.CANDIDATE, registry.lifecycleState("test-1"));
         verify(store, never()).markApplied(any(), any());
+    }
+
+    /** W-222: a runId that was supplied is never treated as left out, and nothing is written for a bad one. */
+    @Test
+    void aSuppliedRunIdThatIsNotACompletedRunIsRefusedBeforeAnyWrite() {
+        candidate(DeviceType.TEMPERATURE_SENSOR);
+        DeviceDescriptor before = registry.descriptor("test-1").orElseThrow();
+
+        for (Object runId : new Object[] {null, "", 7, "unknown"}) {
+            Map<String, Object> body = new HashMap<>(Map.of("mode", "new", "fields", Map.of("name", "After")));
+            body.put("runId", runId);
+
+            Map<String, Object> result = controller.applyDiscovery("test-1", body);
+
+            assertEquals(DeviceDiscoveryController.UNKNOWN_RUN, result.get("error"), String.valueOf(runId));
+            assertRejectedWithNothingChanged(result, before);
+        }
     }
 
     @Test
@@ -80,6 +104,8 @@ class DeviceDiscoveryApplyTest {
 
         Map<String, Object> result = applyNew(Map.of("name", "Renamed", "type", "TEMPERATURE_SENSOR", "enabled", true));
 
+        assertEquals("mode=new cannot change type or capabilities -- import the device first, then use mode=replace",
+            result.get("error"));
         assertRejectedWithNothingChanged(result, before);
     }
 
