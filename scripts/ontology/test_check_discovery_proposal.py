@@ -60,6 +60,18 @@ class ApprovedPair(unittest.TestCase):
         self.assertIsNone(check.approved_pair(other))
         self.assertIsNone(check.approved_pair({}))
 
+    def test_indexing_canonical_voc_does_not_approve_or_apply_it(self):
+        voc = "volatile_organic_compound_index"
+        bundle = copy.deepcopy(BUNDLE)
+        bundle["measurements"][voc] = {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None}
+        bundle["measurementsSha256"] = attention.index_sha256(bundle["measurements"])
+        case = Case()
+        case.pair = check.approved_pair(bundle)
+        self.assertEqual(case.pair, {"element": "humidity_percent", "measurementType": "humidity", "unit": "%"})
+        case.envelope["claims"] = [case.claim("relativeIndex", element=voc, measurementType="voc_index", unit=None)]
+        self.assertEqual(case.result()["claims"], [
+            {"status": "unproven", "reason": "unsupported-pair", "applyDestination": None}])
+
     def test_without_an_indexed_pair_nothing_is_reviewable(self):
         case = Case()
         case.pair = None

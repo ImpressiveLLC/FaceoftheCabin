@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import unittest
 
 import yaml
@@ -50,6 +52,52 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.assertEqual(data["measurements"], {
             "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"}})
         self.assertEqual(data["measurementsSha256"], ga.index_sha256(data["measurements"]))
+
+    def test_synthetic_voc_preserves_explicit_null_and_hashes_the_full_index(self):
+        voc = "volatile_organic_compound_index"
+        row = {"measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None}
+        self.element(voc)["reported_as"] = row
+        expected = {
+            "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"},
+            voc: {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None},
+        }
+        canonical = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        digest = hashlib.sha256(canonical).hexdigest()
+        self.assertEqual(ga.index_sha256(expected), digest)
+        self.assertEqual(ga.index_sha256(dict(reversed(list(expected.items())))), digest)
+        data = ga.build(self.source, self.ontology)
+        self.assertEqual(data["measurements"], expected)
+        self.assertEqual(data["measurementsSha256"], digest)
+        self.ontology["elements"].reverse()
+        self.element(voc)["reported_as"] = dict(reversed(list(row.items())))
+        self.assertEqual(ga.build(self.source, self.ontology)["measurementsSha256"], digest)
+
+    def test_voc_requires_the_unit_key_and_rejects_unit_strings(self):
+        row = {"measurement_type": "voc_index", "semantic_field": "voc_index"}
+        self.element("volatile_organic_compound_index")["reported_as"] = row
+        self.assert_refused("reported_as")
+        for unit in ("", "  ", "index", "1", "ppm"):
+            with self.subTest(unit=unit):
+                row["unit"] = unit
+                with self.assertRaises(ga.ProfileError):
+                    ga.build(self.source, self.ontology)
+
+    def test_null_unit_is_not_a_general_index_or_physical_unit_exception(self):
+        for element, measurement, field in (
+            ("volatile_organic_compound_index", "voc_index", "airQualityIndex"),
+            ("volatile_organic_compound_index", "nox_index", "voc_index"),
+            ("contact_state", "voc_index", "voc_index"),
+            ("nitrogen_oxide_index", "nox_index", "nox_index"),
+            ("humidity_percent", "humidity", "humidity"),
+            ("temperature_celsius", "temperature", "temperature"),
+        ):
+            with self.subTest(element=element, measurement=measurement, field=field):
+                # Isolate validation from profile-unit conflicts and duplicate claims.
+                row = {"measurement_type": measurement, "semantic_field": field, "unit": None}
+                elements = {e["id"]: e for e in self.ontology["elements"]}
+                elements[element] = {**elements[element], "reported_as": row}
+                with self.assertRaises(ga.ProfileError):
+                    ga.build_measurements(elements, {})
 
     def test_the_index_hash_ignores_prose_and_follows_the_relationship(self):
         before = ga.build(self.source, self.ontology)["measurementsSha256"]
