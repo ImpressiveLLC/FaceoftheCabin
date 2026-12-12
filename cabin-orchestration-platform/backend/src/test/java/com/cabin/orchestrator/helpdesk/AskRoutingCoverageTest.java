@@ -5,6 +5,8 @@ import com.cabin.orchestrator.devices.model.KnowledgeNode;
 import com.cabin.orchestrator.security.HouseholdRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.core.io.DefaultResourceLoader;
 
 import java.io.IOException;
@@ -194,6 +196,35 @@ class AskRoutingCoverageTest {
             assertThat(refs(question, HouseholdRole.ADULT_HOUSEHOLD_MEMBER)).as(question).isEmpty();
             assertThat(refs(question, HouseholdRole.ADMINISTRATOR)).as(question + " (administrator)").isNotEmpty();
         }
+    }
+
+    // C19 is outside the 120 historical pins. Check delivery against the reviewed guide for both audiences.
+    @ParameterizedTest
+    @CsvSource({
+        "ADMINISTRATOR, What does Re-check device info do?",
+        "ADULT_HOUSEHOLD_MEMBER, What does Re-check device info do?",
+        "ADMINISTRATOR, How do I identify an unknown device?",
+        "ADULT_HOUSEHOLD_MEMBER, How do I identify an unknown device?"
+    })
+    void discoveryQuestionsGetTheWholeCandidateSection(HouseholdRole role, String question) {
+        String path = "ai-assistant/user-guide/devices.md";
+        String section = "what-candidates-available-assigned-saved-for-later-and-ignored-mean";
+        String expected = new ReviewedDocumentSource(REPO_DOCS.toString()).section(path, section).orElseThrow().text();
+
+        List<KnowledgeNode> context = builder.buildContext(question, role);
+
+        assertThat(builder.categoryIdsFor(question)).containsExactly("device_discovery");
+        assertThat(context).extracting(KnowledgeNode::entityRef).containsExactly("doc:" + path + "#" + section);
+        assertThat(context.get(0).content()).isEqualTo(expected).hasSizeLessThanOrEqualTo(6000)
+            .contains("nothing changes until you confirm", "keeps the device's type and capabilities",
+                "import first, then use **Re-check device info**");
+    }
+
+    @Test
+    void discoveryDoesNotClaimGenericDeviceOrStatusQuestions() {
+        assertThat(builder.categoryIdFor("What is an unknown device?")).isNull();
+        assertThat(builder.categoryIdFor("Why is my unknown device offline?")).isEqualTo("device_health");
+        assertThat(builder.categoryIdFor("How do I rename a device?")).isEqualTo("device_settings");
     }
 
     private static final String DEVICE_STATUS_SECTION = "#why-a-device-says-not-responding-late-or-has-a-blank-card";
