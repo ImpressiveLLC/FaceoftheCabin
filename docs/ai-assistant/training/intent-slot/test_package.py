@@ -202,8 +202,8 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(json.loads((path / "report.json").read_text())["valid_output_rate"], 0)
 
     def test_review_required(self):
-        with self.assertRaises(ValueError):
-            split_rows(generate(ROOT / "synthesis-templates.json"), self.gold)
+        with self.assertRaisesRegex(ValueError, "Missing human approval/provenance"):
+            split_rows(generate(ROOT / "synthesis-templates.json")[:1], self.gold)
 
     def agent_row(self, rate=0.95, sample_n=10, audited_by="agent-auditor-a"):
         import hashlib

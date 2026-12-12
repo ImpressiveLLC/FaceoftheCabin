@@ -65,13 +65,20 @@ class PairDetection(unittest.TestCase):
 
 
 class MinimalPairsStayTogether(unittest.TestCase):
+    def test_mapped_pairs_still_require_review(self):
+        rows, families = pair_fixture("unreviewed")
+        rows[-1]["provenance"]["review_status"] = "pending"
+        with self.assertRaisesRegex(ValueError, "Missing human approval/provenance"):
+            split_rows(rows, [], families=families)
+
     def test_raw_groups_do_split_a_pair_which_is_why_binding_exists(self):
         # find two raw group names in different buckets, so the unbound split really separates the halves
         base = next(f"train-t-{n}" for n in range(1000) if bucket(f"train-t-{n}") == 0)
         pair = base + "-pair"
         self.assertNotEqual(bucket(base), bucket(pair))
         rows = reviewed_rows(100) + [row("x-0", base), row("x-1", pair)]
-        splits = split_of(split_rows(rows, gold_rows()))
+        # Exercise only the underlying hash rule as a negative control. The public split now refuses this input.
+        splits = split_of(prepare_sft._split_rows(rows, gold_rows()))
         self.assertNotEqual(splits["x-0"], splits["x-1"], "the unbound control must split the pair, else this test proves nothing")
 
     def test_halves_land_in_one_split_for_every_hash_bucket_and_both_orders(self):
@@ -253,6 +260,23 @@ class CommandLine(unittest.TestCase):
             with redirect_stdout(buffer):
                 report = prepare_sft.main(args)
             return report, (tmp / "out" / "report.json").exists(), sorted(p.name for p in (tmp / "out").iterdir())
+
+    def test_map_cannot_replace_a_missing_raw_group(self):
+        for group in (None, "", "   ", 42):
+            with self.subTest(group=group), self.assertRaisesRegex(FamilyBindingError, "raw group"):
+                bind_families([row("x", group)], {"family": ["x"]})
+
+    def test_pairs_without_a_family_map_are_refused(self):
+        rows, _ = pair_fixture("unmapped")
+        data = reviewed_rows(100) + rows
+        with self.assertRaisesRegex(FamilyBindingError, "--family-map"):
+            split_rows(data, [])
+        with self.assertRaisesRegex(SystemExit, "--family-map"):
+            self.run_cli(data, [])
+
+    def test_pair_free_dry_run_still_accepts_no_map(self):
+        _, _, files = self.run_cli(reviewed_rows(100), [])
+        self.assertEqual(files, ["report.json"])
 
     def test_stacked_family_maps_bind_in_a_dry_run_and_write_only_the_report(self):
         filler = reviewed_rows(100)
