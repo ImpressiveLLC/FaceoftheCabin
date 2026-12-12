@@ -185,6 +185,11 @@ class DeviceDiscoveryControllerTest {
         store.save(run("json-run-" + mode, device, true));
         store.save(run("json-device-" + mode, device, true));
         store.save(run("sql-device-" + mode, device, true));
+        store.save(run("sql-run-" + mode, device, true));
+        store.save(run("null-match-" + mode, device, true));
+        jdbc().update("UPDATE device_discovery_result SET run_id = ? WHERE run_id = ?", "moved-" + mode, "sql-run-" + mode);
+        jdbc().update("UPDATE device_discovery_result SET result = jsonb_set(result, '{matches}', '[null]') WHERE run_id = ?",
+            "null-match-" + mode);
         jdbc().update("UPDATE device_discovery_result SET result = jsonb_set(result, '{runId}', '\"else\"') WHERE run_id = ?",
             "json-run-" + mode);
         jdbc().update("UPDATE device_discovery_result SET result = jsonb_set(result, '{deviceId}', '\"else\"') WHERE run_id = ?",
@@ -199,7 +204,8 @@ class DeviceDiscoveryControllerTest {
         int appliedBefore = appliedRows();
 
         for (Object runId : new Object[] {null, "", "  ", 7, true, Map.of(), "unknown", "other-" + mode,
-                "pending-" + mode, "json-run-" + mode, "json-device-" + mode, "sql-device-" + mode}) {
+                "pending-" + mode, "json-run-" + mode, "json-device-" + mode, "sql-device-" + mode,
+                "sql-run-" + mode, "null-match-" + mode}) {
             assertEquals(Map.of("error", DeviceDiscoveryController.UNKNOWN_RUN), apply(controller, device, mode, runId),
                 String.valueOf(runId));
             assertEquals(before, registry.descriptor(device).orElseThrow(), String.valueOf(runId));
