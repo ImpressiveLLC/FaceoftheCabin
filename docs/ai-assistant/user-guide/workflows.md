@@ -16,7 +16,7 @@ The app is one of three places automations run, and they are separate:
 
 A rule you see in one of these is not proof it exists in another, and a workflow does not replace a Home Assistant or Node-RED safety automation. The **Backend Rules** card in the same panel (for example "Cabin Backend Rules") is read-only: it lists the backend's own built-in checks, not your workflows.
 
-What a workflow can do is short. It has four actions: **Shut off the main water valve**, **Open the main water valve**, **Send a critical notification** and **Log this event only**. There is no workflow action for lights, locks, heaters, plugs or thermostats. Turning a heater or plug on or off is done from that device in Devices (its **Turn on** and **Turn off** buttons, when the device offers them), not with a workflow.
+What a workflow can do is short. It has four default actions: **Shut off the main water valve**, **Open the main water valve**, **Send a critical notification** and **Log this event only**. An optional informational household notice is disabled by default. There is no workflow action for lights, locks, heaters, plugs or thermostats. There is no configurable temperature-above trigger and no fan or plug action. Turning a heater or plug on or off is done from that device in Devices (its **Turn on** and **Turn off** buttons, when the device offers them), not with a workflow.
 
 Evidence: `WorkflowRulesCard`, `BuiltinRules` and `DmPowerToggle` in `cabin-orchestration-platform/ui/src/App.jsx`; `SUPPORTED_ACTIONS` in `JdbcWorkflowVocabularyStore.java`; K05 and "Products and responsibility" in [operations.md](operations.md).
 
