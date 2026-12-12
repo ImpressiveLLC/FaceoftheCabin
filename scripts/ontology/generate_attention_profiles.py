@@ -141,9 +141,10 @@ def check_index_evidence(elements, element_id, measurement, field):
     # Catalog fields come from DeviceType.java. A shared field cannot identify the quantity.
     entries = json.loads(CATALOG.read_text(encoding="utf-8"))["entries"]
     matching = [e for e in entries if e["id"] == applies[0]]
+    # All applicable properties name the type. Only reports edges establish reporting exclusivity.
     if (len(matching) != 1 or matching[0]["status"] != "enum"
             or matching[0]["reported_fields"] != [field]
-            or matching[0]["triggers_naming_type"] != sorted([reporter_id, element_id])):
+            or not {reporter_id, element_id}.issubset(matching[0]["triggers_naming_type"])):
         raise ProfileError(f"{element_id}: index identity not corroborated by device catalog")
 
 

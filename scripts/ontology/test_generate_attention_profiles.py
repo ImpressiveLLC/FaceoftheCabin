@@ -4,10 +4,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
 import generate_attention_profiles as ga
+import generate_catalog as gc
 
 
 class RelativeIndexContractTest(unittest.TestCase):
@@ -75,6 +77,27 @@ class RelativeIndexContractTest(unittest.TestCase):
         del rows[self.VOC]
         with self.assertRaisesRegex(ga.ProfileError, "catalog"):
             ga.build_measurements(rows, {})
+
+    def test_unrelated_property_naming_the_device_is_not_another_report(self):
+        rows = self.elements.copy()
+        rows[self.VOC] = {**rows[self.VOC], **self.element()}
+        expected = ga.build_measurements(rows, {})
+        rows["maintenance_note"] = {"id": "maintenance_note", "entity_type": "owl:DatatypeProperty",
+                                    "applies_to_device_type": ["VOC_INDEX_SENSOR"]}
+        ontology = yaml.safe_dump({"elements": list(rows.values())}).encode("utf-8")
+        catalog = gc.build(ga.lf_text(gc.DEVICE_TYPE_JAVA), ontology, gc.lf_bytes(gc.SEED))
+        gc.validate_schema(catalog)
+        sensor = next(e for e in catalog["entries"] if e["id"] == "VOC_INDEX_SENSOR")
+        names = sensor["triggers_naming_type"]
+        self.assertIn("maintenance_note", names)
+        with patch.object(ga, "CATALOG") as path:
+            path.read_text.return_value = gc.render(catalog)
+            self.assertEqual(ga.build_measurements(rows, {}), expected)
+            for missing in (self.VOC, self.SENSOR):
+                sensor["triggers_naming_type"] = [name for name in names if name != missing]
+                path.read_text.return_value = gc.render(catalog)
+                with self.subTest(missing=missing), self.assertRaisesRegex(ga.ProfileError, "catalog"):
+                    ga.build_measurements(rows, {})
 
     def test_normalized_field_collision_in_either_order(self):
         for other in ("a", "z"):
