@@ -35,6 +35,14 @@ test('parseBacklog reads WSJF rows, ignores other tables, reports malformed rows
   assert.deepEqual(bad, ['W-3']);
 });
 
+test('parseBacklog reads bold WSJF scores without scoring placeholders', () => {
+  const cells = ['**6.3**', '**4.375** (proposed)', '**0**', '17.5', '**TBD**', 'pending', 'not scored'];
+  const md = HEAD + cells.map((cell, i) => row(`W-${i + 1}`, 'Work', 'proposed', cell)).join('\n');
+  const { rows, bad } = parseBacklog(md);
+  assert.deepEqual(bad, []);
+  assert.deepEqual(rows.map(r => r.wsjf), [6.3, 4.375, 0, 17.5, null, null, null]);
+});
+
 test('build injects rows safely and fills every placeholder', () => {
   const tpl = '<div>__SUB__</div>__NEEDS__|__PRS__|__PRFOOT__|__MEASURE__|const ROWS=__DATA__;';
   const md = HEAD + row('W-1', '**A </script> title.** AC', 'proposed');
