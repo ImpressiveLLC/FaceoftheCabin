@@ -386,6 +386,13 @@ public class DeviceRegistry {
         return saveConfiguration(deviceId, name, enabled, Map.of());
     }
 
+    /** Discovery must check the same name rule before it persists a separate ACCEPT. */
+    public static String configurationName(String name, String currentName) {
+        String nextName = name == null ? currentName : name.trim();
+        if (nextName.isBlank()) throw new IllegalArgumentException("Device name cannot be blank");
+        return nextName;
+    }
+
     /**
      * extraAttributes (added 2026-08-18, UX rework's room field) rides the
      * same DeviceLifecycleRecord slot saveConfiguration already persists
@@ -406,8 +413,7 @@ public class DeviceRegistry {
             if (current.isPreviouslyExposed()) {
                 throw new IllegalStateException("Review this previously exposed device before configuring it");
             }
-            String nextName = name == null ? existing.name() : name.trim();
-            if (nextName.isBlank()) throw new IllegalArgumentException("Device name cannot be blank");
+            String nextName = configurationName(name, existing.name());
             if (extraAttributes.containsKey("parentDeviceId")) {
                 validateParentDeviceId(deviceId, existing.location(), extraAttributes.get("parentDeviceId"));
             }

@@ -188,10 +188,11 @@ public class DeviceDiscoveryController {
             throw new IllegalArgumentException("mode=new cannot change type or capabilities -- "
                 + "import the device first, then use mode=replace");
         }
+        String name = DeviceRegistry.configurationName(
+            fields.containsKey("name") ? String.valueOf(fields.get("name")) : existing.name(), existing.name());
         if (current == DeviceLifecycleState.CANDIDATE) {
             registry.applyLifecycleAction(deviceId, DeviceLifecycleAction.ACCEPT);
         }
-        String name = fields.containsKey("name") ? String.valueOf(fields.get("name")) : existing.name();
         boolean enabled = Boolean.TRUE.equals(fields.get("enabled"));
         return registry.saveConfiguration(deviceId, name, enabled);
     }

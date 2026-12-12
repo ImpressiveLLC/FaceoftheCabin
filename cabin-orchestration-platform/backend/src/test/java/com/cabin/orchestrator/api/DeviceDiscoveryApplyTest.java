@@ -49,6 +49,29 @@ class DeviceDiscoveryApplyTest {
         verify(store, never()).markApplied(any(), any());
     }
 
+    @Test
+    void newModeRejectsBlankNameBeforeAcceptingCandidate() {
+        candidate(DeviceType.TEMPERATURE_SENSOR);
+        DeviceDescriptor before = registry.descriptor("test-1").orElseThrow();
+
+        Map<String, Object> result = applyNew(Map.of("name", "   "));
+
+        assertEquals("Device name cannot be blank", result.get("error"));
+        assertRejectedWithNothingChanged(result, before);
+    }
+
+    @Test
+    void manualImportWithoutChangesLeavesDisabledCandidateAvailable() {
+        candidate(DeviceType.TEMPERATURE_SENSOR);
+
+        Map<String, Object> result = controller.applyDiscovery("test-1", Map.of("mode", "new"));
+
+        assertNull(result.get("error"));
+        assertEquals(DeviceLifecycleState.AVAILABLE, registry.lifecycleState("test-1"));
+        assertFalse(registry.descriptor("test-1").orElseThrow().enabled());
+        verify(store, never()).markApplied(any(), any());
+    }
+
     @ParameterizedTest
     @EnumSource(value = DeviceType.class, names = {"WATER_LEAK_SENSOR", "WATER_VALVE", "LOCK", "CO_ALARM"})
     void newModeRejectsATypeChangeOnASafetyDeviceBeforeAcceptingIt(DeviceType type) {
@@ -76,11 +99,12 @@ class DeviceDiscoveryApplyTest {
         candidate(DeviceType.CO_ALARM);
 
         Map<String, Object> result = applyNew(Map.of(
-            "name", "Hall CO alarm", "type", "CO_ALARM", "capabilities", List.of("ALARM", "TELEMETRY"),
+            "name", "  Hall CO alarm  ", "type", "CO_ALARM", "capabilities", List.of("ALARM", "TELEMETRY"),
             "enabled", false));
 
         assertNull(result.get("error"));
         DeviceDescriptor after = registry.descriptor("test-1").orElseThrow();
+        assertEquals(DeviceLifecycleState.ASSIGNED, registry.lifecycleState("test-1"));
         assertEquals("Hall CO alarm", after.name());
         assertEquals(DeviceType.CO_ALARM, after.type());
         assertEquals(Set.of(DeviceCapability.TELEMETRY, DeviceCapability.ALARM), after.capabilities());
