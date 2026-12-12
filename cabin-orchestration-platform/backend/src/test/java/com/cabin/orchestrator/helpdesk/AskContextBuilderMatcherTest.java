@@ -151,5 +151,6 @@ class AskContextBuilderMatcherTest {
         assertThat(docs).isNotEmpty();
         assertThat(docs.get(0).entityRef()).isEqualTo(GUIDE + "alpha-part");
         assertThat(docs.get(0).content()).contains("[section truncated");
+        assertThat(docs.stream().mapToInt(d -> d.content().length()).sum()).isLessThanOrEqualTo(500);
     }
 }
