@@ -66,7 +66,7 @@ export function parseBacklog(md) {
     const c = splitRow(line);
     if (c.length !== 11) { bad.push(c[0] || line.slice(0, 20)); continue; }
     const [id, work, , , , owner, , size, wsjf, status, blocked] = c;
-    const score = Number.parseFloat(wsjf);
+    const score = Number.parseFloat(wsjf.replace(/^\*\*(\d+(?:\.\d+)?)\*\*(?=\s|$)/, '$1'));
     rows.push({
       id, title: titleOf(work), wsjf: Number.isFinite(score) ? score : null,
       size: size.replace('\u2014', ''), owner, status, blocked, cat: categorize(status),
