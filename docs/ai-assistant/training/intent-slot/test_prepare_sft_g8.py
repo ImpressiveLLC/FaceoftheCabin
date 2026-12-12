@@ -255,6 +255,11 @@ class CommandLine(unittest.TestCase):
                 report = prepare_sft.main(args)
             return report, (tmp / "out" / "report.json").exists(), sorted(p.name for p in (tmp / "out").iterdir())
 
+    def test_map_cannot_replace_a_missing_raw_group(self):
+        for group in (None, "", "   ", 42):
+            with self.subTest(group=group), self.assertRaisesRegex(FamilyBindingError, "raw group"):
+                bind_families([row("x", group)], {"family": ["x"]})
+
     def test_pairs_without_a_family_map_are_refused(self):
         rows, _ = pair_fixture("unmapped")
         data = reviewed_rows(100) + rows

@@ -229,7 +229,12 @@ def pair_relations(rows):
     The generator gives every template its own raw `group`, and an opposite-label minimal pair is two templates, so
     splitting on the raw group can put the two halves in different splits. These are the halves that must stay together.
     """
-    groups = {row["group"] for row in rows if row["group"]}
+    groups = set()
+    for row in rows:
+        group = row.get("group")
+        if not isinstance(group, str) or not group.strip():
+            raise FamilyBindingError("each row needs a nonempty raw group before family binding")
+        groups.add(group)
     return [(pair_base(g), g) for g in sorted(groups) if _PAIR_TOKEN.search(g) and pair_base(g) in groups]
 
 
@@ -267,6 +272,7 @@ def bind_families(rows, family_map):
     Every row must be in the map, ids must be unique, and the two halves of a minimal pair must share one family, so a
     pair can never be split by the hash-bucket rule. The input rows are not modified.
     """
+    pairs = pair_relations(rows)
     owner = {}
     for family, ids in sorted(family_map.items()):
         for rid in ids:
@@ -285,7 +291,7 @@ def bind_families(rows, family_map):
     families_of = {}
     for row in bound:
         families_of.setdefault(row["source_group"], set()).add(row["group"])
-    for base, pair in pair_relations(rows):
+    for base, pair in pairs:
         spread = families_of[base] | families_of[pair]
         if len(spread) != 1:
             raise FamilyBindingError(f"minimal pair {base} / {pair} is spread over {len(spread)} families; "
