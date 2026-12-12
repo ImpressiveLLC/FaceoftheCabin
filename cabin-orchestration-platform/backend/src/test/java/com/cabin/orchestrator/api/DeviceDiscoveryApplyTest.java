@@ -4,6 +4,7 @@ import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.cabin.orchestrator.devices.JdbcDeviceDiscoveryStore;
 import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
+import com.cabin.orchestrator.devices.model.DeviceLifecycleAction;
 import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.integrations.discovery.DiscoveryServiceClient;
@@ -71,6 +72,21 @@ class DeviceDiscoveryApplyTest {
             assertEquals(DeviceDiscoveryController.UNKNOWN_RUN, result.get("error"), String.valueOf(runId));
             assertRejectedWithNothingChanged(result, before);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeviceLifecycleAction.class, names = {"DEFER", "IGNORE"})
+    void newModeRefusesAPreviouslyExposedDeviceAndChangesNothing(DeviceLifecycleAction action) {
+        candidate(DeviceType.TEMPERATURE_SENSOR);
+        registry.applyLifecycleAction("test-1", action);
+        DeviceDescriptor before = registry.descriptor("test-1").orElseThrow();
+
+        Map<String, Object> result = applyNew(Map.of("name", "After", "enabled", true));
+
+        assertEquals("Review this previously exposed device before configuring it", result.get("error"));
+        assertEquals(before, registry.descriptor("test-1").orElseThrow());
+        assertEquals(action.targetState(), registry.lifecycleState("test-1"));
+        verify(store, never()).markApplied(any(), any());
     }
 
     @Test

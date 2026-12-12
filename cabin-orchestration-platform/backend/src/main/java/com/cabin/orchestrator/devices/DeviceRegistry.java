@@ -571,10 +571,13 @@ public class DeviceRegistry {
 
             if (updated.equals(existing)) return new ConfigurationSaveResult(false, current, existing);
 
-            DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, current, true);
+            // A real person-approved change takes an AVAILABLE device into use, as the manual edit does.
+            DeviceLifecycleState target = current == DeviceLifecycleState.AVAILABLE
+                ? DeviceLifecycleState.ASSIGNED : current;
+            DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, target, true);
             lifecycleStore.save(record);
             applyPersistedRecord(record);
-            return new ConfigurationSaveResult(true, current, updated);
+            return new ConfigurationSaveResult(true, target, updated);
         }
     }
 
