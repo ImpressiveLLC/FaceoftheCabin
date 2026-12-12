@@ -196,6 +196,67 @@ class AskRoutingCoverageTest {
         }
     }
 
+    private static final String DEVICE_STATUS_SECTION = "#why-a-device-says-not-responding-late-or-has-a-blank-card";
+
+    @Test
+    void aValveCheckInQuestionGetsTheWholeDeviceStatusSection() {
+        String section = new ReviewedDocumentSource(REPO_DOCS.toString())
+            .section("ai-assistant/user-guide/devices.md", DEVICE_STATUS_SECTION.substring(1)).orElseThrow().text();
+        for (String q : List.of(
+                "Why does my water valve say not responding?",
+                "Why does my main water valve say not responding?",
+                "Does the dashboard shut off the valve when it checks whether it responds?",
+                "The valve light is blue, but the dashboard says offline. Which is right?",
+                "Will the badge fix itself?")) {
+            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER}) {
+                List<KnowledgeNode> context = builder.buildContext(q, role);
+                assertThat(context).as(q + " as " + role).anyMatch(n -> n.entityRef().endsWith(DEVICE_STATUS_SECTION)
+                    && n.content().equals(section));
+                assertThat(context.stream().mapToInt(n -> n.content().length()).sum()).as(q).isLessThanOrEqualTo(6000);
+            }
+        }
+    }
+
+    private static final String LEAK_NOW_SECTION = "#what-to-do-right-now-when-a-water-leak-is-reported";
+
+    /**
+     * A leak or emergency word together with a device status question gets both: the leak steps first, then the device
+     * status section. The wording is not judged, so current, past, negated and figurative uses are treated alike.
+     */
+    @Test
+    void aLeakWordWithADeviceStatusQuestionGetsLeakStepsThenDeviceStatus() {
+        ReviewedDocumentSource source = new ReviewedDocumentSource(REPO_DOCS.toString());
+        String leak = source.section("ai-assistant/user-guide/alerts-and-notifications.md", LEAK_NOW_SECTION.substring(1)).orElseThrow().text();
+        for (String q : List.of(
+                "Emergency, shut off the water! My valve says not responding.",
+                "There is a water leak and my water valve says not responding",
+                "I got a leak alert and the water valve says offline, what do I do?",
+                "The basement is flooding and the valve says not responding",
+                "Water is leaking and the water valve says not responding",
+                "My device is flooding the logs and says offline",
+                "The basement is not flooding. Why is my sensor not responding?",
+                "Why is my sensor not responding after the basement flooded last month?",
+                "My flood sensor says offline",
+                "The leak sensor is not responding")) {
+            for (HouseholdRole role : new HouseholdRole[] {HouseholdRole.ADMINISTRATOR, HouseholdRole.ADULT_HOUSEHOLD_MEMBER, null}) {
+                List<KnowledgeNode> context = builder.buildContext(q, role);
+                assertThat(context).as(q + " as " + role).hasSize(2);
+                assertThat(context.get(0).entityRef()).as(q).endsWith(LEAK_NOW_SECTION);
+                assertThat(context.get(0).content()).as(q).isEqualTo(leak);
+                assertThat(context.get(1).entityRef()).as(q).endsWith(DEVICE_STATUS_SECTION);
+                assertThat(context.get(1).content()).as(q).contains("| Not responding |", "A water valve says Not responding but its light is blue",
+                    "Usual intervals:");
+                assertThat(context.stream().mapToInt(n -> n.content().split("\n\\[section truncated")[0].length()).sum()).as(q).isLessThanOrEqualTo(6000);
+            }
+        }
+    }
+
+    @Test
+    void aLeakAlertWithNoStatusWordsKeepsItsOwnSections() {
+        List<String> admin = refs("There's a water leak alert, what do I do?", HouseholdRole.ADMINISTRATOR);
+        assertThat(admin).hasSize(2).noneMatch(r -> r.endsWith(DEVICE_STATUS_SECTION));
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }

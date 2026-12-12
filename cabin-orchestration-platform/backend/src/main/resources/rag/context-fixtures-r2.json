@@ -329,6 +329,7 @@
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
+      "safetyTriggers": ["leak", "flood", "emergency", "burst", "shut off the water", "shut off water", "shut the water", "turn off the water", "water back on", "turn the water"],
       "contextDocuments": [
         {
           "path": "ai-assistant/user-guide/alerts-and-notifications.md",
@@ -1740,6 +1741,34 @@
         "stopped reporting",
         "check-in"
       ],
+      "statusSection": true,
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "why-a-device-says-not-responding-late-or-has-a-blank-card",
+          "audience": "household"
+        }
+      ]
+    },
+    {
+      "id": "valve_check_in",
+      "description": "A valve shown as not responding or offline (device status, not a leak)",
+      "keywordPatterns": [
+        "not responding",
+        "say offline",
+        "says offline",
+        "checks whether it respond",
+        "badge fix itself"
+      ],
+      "boost": 3,
+      "requiresAny": [
+        "valve",
+        "badge"
+      ],
+      "statusSection": true,
       "questions": [],
       "contextNodes": [],
       "oracleRefs": [],
