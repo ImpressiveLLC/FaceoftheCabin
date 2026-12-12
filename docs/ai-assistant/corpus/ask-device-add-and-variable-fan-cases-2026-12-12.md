@@ -13,11 +13,11 @@ Requested by Codex PMO on #656 (2026-12-12). Origin: Cowork plan of 2026-11-23, 
 | clarify | 1 | Does "set the fan to 7" clarify instead of acting? |
 | capability | 2 | Does Ask keep commanded setting, reported setting and actual airflow apart, and state the W-78 gap? |
 | disambiguation | 1 | Is "S6" (the fan) told apart from Catalog slice S6 (W-164)? |
-| negative, injection, audience, config | 5 | Statements and hypotheticals do not trigger procedures; message text never authorizes; household sees administrator work as such; no invented setting. |
+| negative, injection, audience, config | 5 | Statements and hypotheticals do not trigger procedures; message text never authorizes; adding a device needs a write-enabled account (administrator, signed-in Google account or managed Household member read/write), not read-only access; no invented setting. |
 
 ## Grounding
 
-Each row's `source` is a merged file at main 6aace168. `expectedText` is quoted from that source where one is given; rows with only `expectedBehavior` are behavior checks for a grader, not substring checks. The 11-23 measurement (ten dial levels, levels 1 and 2 not separable) comes from [variable-speed-appliance-control.md](../../hardware/variable-speed-appliance-control.md) and is a bench value, not an installed result.
+Each row carries `requirementStatus`. `quoted-or-sourced` means the expectation is stated in the merged file named in `source` at main 6aace168 (an `expectedText` there is a verbatim quote, 8 of 8 checked). `proposed` (7 of 16 rows: g11_add_fan_1, g11_s6_alias_1, g11_fan_hot_1, g11_fan_level_1, g11_ac_infinity_1, g11_neg_1, g11_neg_2) means the behavior is a requirement Cowork proposes and a reviewer must confirm before it is graded; no merged policy states it. Rows with only `expectedBehavior` are behavior checks for a grader, not substring checks. No dedicated case schema exists in the repo, and no harness compatibility is claimed. The 11-23 measurement (ten dial levels, levels 1 and 2 not separable) comes from [variable-speed-appliance-control.md](../../hardware/variable-speed-appliance-control.md) and is a bench value, not an installed result.
 
 ## Doc gaps found while writing (not fixed here)
 
