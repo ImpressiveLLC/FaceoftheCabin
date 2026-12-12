@@ -9,6 +9,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.DefaultResourceLoader;
 
 import java.io.IOException;
@@ -308,7 +310,45 @@ class AskContextBuilderTest {
 
     // ---- Doc 27 environmental guide (HO-2026-10-16-doc27-poc2, "Code / Ask") ----------------------
 
-    private static final String ENV_GUIDE = "doc:ai-assistant/user-guide/environmental-nodes.md#";
+    private static final String ENV_PATH = "ai-assistant/user-guide/environmental-nodes.md";
+    private static final String ENV_GUIDE = "doc:" + ENV_PATH + "#";
+
+    // G11: g11_config_gap_1 and g11_s6_level_read_1 share the household-safe capability section.
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "What setting do I change to configure the S6?",
+        "Can the system tell what level my S6 dial is on?"
+    })
+    void s6QuestionsDeliverTheWholeCapabilitySectionWithinBudget(String question) {
+        var docs = new ReviewedDocumentSource(REPO_DOCS.toString());
+        String capabilities = "what-the-devices-can-and-cannot-establish";
+        String boundary = "ask-behavior-and-execution-boundary";
+        String expected = docs.section(ENV_PATH, capabilities).orElseThrow().text();
+        assertThat(withDocs.categoryIdsFor(question)).containsExactly("environmental_nodes");
+        List<HouseholdRole> roles = new ArrayList<>(List.of(HouseholdRole.values()));
+        roles.add(null);
+        for (HouseholdRole role : roles) {
+            List<KnowledgeNode> nodes = withDocs.buildContext(question, role);
+            assertThat(nodes.stream().mapToInt(n -> n.content().length()).sum()).as("budget for %s", role)
+                .isLessThanOrEqualTo(6000);
+            assertThat(nodes).filteredOn(n -> n.entityRef().equals(ENV_GUIDE + capabilities))
+                .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
+            var restricted = nodes.stream().filter(n -> n.entityRef().equals(ENV_GUIDE + boundary))
+                .map(KnowledgeNode::content).toList();
+            if (role == HouseholdRole.ADMINISTRATOR) {
+                assertThat(restricted).containsExactly(docs.section(ENV_PATH, boundary).orElseThrow().text());
+            } else {
+                assertThat(restricted).as("execution boundary for %s", role).isEmpty();
+            }
+        }
+        assertThat(expected.replaceAll("\\s+", " ")).contains("Its supplied speed controller is manual",
+            "No `application.yml` property, Compose env var or UI setting exists for S6",
+            "own on/off control, but it cannot set the fan speed", "cannot read the S6 dial live or adjust it remotely",
+            "2026-11-23", "Home bench test", "S61SZBTPB", "ten dial positions",
+            "After calibration, current can help estimate the dial setting",
+            "levels 1 and 2 are indistinguishable", "Calibration after installation is unverified",
+            "cannot confirm the requested speed or measure actual airflow");
+    }
 
     @Test
     void doc27AcceptanceQuestionsRouteToTheEnvironmentalCategory() {
