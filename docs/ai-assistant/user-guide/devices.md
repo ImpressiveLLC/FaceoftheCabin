@@ -8,6 +8,8 @@ Audience: household. Open the **Devices** tab. The panel is called Device Manage
 
 Looking is open to anyone who can load the page. Changing a device (pairing, saving, enabling, removing, turning on or off) needs a signed-in account that may write: an administrator, any signed-in Google account, or a managed account set to "Household member (read/write)". Guest links, demo links and "Viewer (read-only)" accounts cannot change devices. Importing from SmartThings or Ring is administrator only.
 
+[Fan](environmental-nodes.md) — Model and controller? On/off or speed? A supported plug or relay switches power only. Neither supplies speed control. First verify motor-load rating, passed restart test and commissioning.
+
 Evidence: `PANELS` and `DM_VIEWS` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); [GoogleAuthInterceptor](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/security/GoogleAuthInterceptor.java) (device reads open, every other method needs a write credential); [PlatformImportController](../../../cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/api/PlatformImportController.java).
 
 ## What Candidates, Available, Assigned, Saved for later and Ignored mean
