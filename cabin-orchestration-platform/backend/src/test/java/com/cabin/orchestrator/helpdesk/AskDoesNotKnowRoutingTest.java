@@ -49,6 +49,25 @@ class AskDoesNotKnowRoutingTest {
     }
 
     @Test
+    void aQuestionThatAlsoAsksSomethingElseKeepsThatAnswer() {
+        for (String other : List.of("I have a water leak. What do I do?", "Is there a leak right now?",
+                "Why does my sensor say offline?", "How do I add a new Zigbee sensor?",
+                "The disk is almost full, what do I do?")) {
+            assertThat(builder.categoryIdsFor(other)).as(other).isNotEmpty();
+            for (String wording : List.of("Why does Ask say it doesn't know?", "Why does Ask say it doesn\u2019t know?",
+                    "Why does Ask say it does not know?")) {
+                for (String question : List.of(wording + " " + other, other + " " + wording)) {
+                    assertThat(builder.categoryIdsFor(question)).as(question).isEqualTo(builder.categoryIdsFor(other));
+                    for (HouseholdRole role : Arrays.asList(HouseholdRole.ADMINISTRATOR,
+                            HouseholdRole.ADULT_HOUSEHOLD_MEMBER, HouseholdRole.CHILD, null)) {
+                        assertThat(contents(question, role)).as(question + " " + role).isEqualTo(contents(other, role));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void notKnowingOnItsOwnAndUnrelatedStatusOrLeakQuestionsAreNotCaptured() {
         for (String question : List.of("Why doesn't the thermostat know the outside temperature?",
                 "My wife doesn't know the alarm code.", "The hub does not know about my new sensor.",
