@@ -32,6 +32,11 @@ class CabinEventWireCompatibilityTest {
         String newer = LEGACY.substring(0, LEGACY.lastIndexOf('}'))
             + ",\"provenance\":{\"version\":1,\"receivedKeys\":[\"humidity\"],\"retained\":false},\"later\":[1]}";
 
-        assertThat(mapper.readValue(newer, CabinEvent.class)).isEqualTo(mapper.readValue(LEGACY, CabinEvent.class));
+        CabinEvent event = mapper.readValue(newer, CabinEvent.class);
+
+        assertThat(event).usingRecursiveComparison().ignoringFields("provenance")
+            .isEqualTo(mapper.readValue(LEGACY, CabinEvent.class));
+        assertThat(event.provenance())
+            .isEqualTo(new CabinEvent.Provenance(1, java.util.List.of("humidity"), false));
     }
 }

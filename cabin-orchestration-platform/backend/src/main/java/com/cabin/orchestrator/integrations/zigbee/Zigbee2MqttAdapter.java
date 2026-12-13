@@ -604,7 +604,12 @@ public class Zigbee2MqttAdapter implements MqttCallback {
             // Z2M publishes null for a property the device has not reported yet (a new plug's
             // power, voltage, current and energy). Storing the text "null" over a real earlier
             // reading, or as a "reading" at all, is what showed "unknown" on the dashboard.
+            // "provenance" is the adapter's own word for what arrived (CabinEvent.Provenance); a device cannot set it.
+            attrs.remove("provenance");
+            List<String> receivedKeys = new ArrayList<>();
             node.fields().forEachRemaining(e -> {
+                if ("provenance".equals(e.getKey())) return;
+                if (!e.getValue().isNull()) receivedKeys.add(e.getKey());
                 if (!e.getValue().isNull()) attrs.put(e.getKey(), jsonNodeToValue(e.getValue()));
                 else if (Set.of("power", "energy", "voltage", "current").contains(e.getKey()))
                     attrs.remove(e.getKey());
@@ -638,7 +643,9 @@ public class Zigbee2MqttAdapter implements MqttCallback {
             Instant now = Instant.now();
             CabinEvent event = new CabinEvent(
                 UUID.randomUUID().toString(), deviceId, "TELEMETRY",
-                AlertSeverityClassifier.classify(attrs), now, attrs);
+                AlertSeverityClassifier.classify(attrs), now, attrs,
+                // A retained replay returned above, so whatever reaches here is a live message.
+                new CabinEvent.Provenance(1, List.copyOf(receivedKeys), false));
             eventPublisher.publish(event);
 
             // Z2M repeats the sensor's whole state -- occupancy included -- on
