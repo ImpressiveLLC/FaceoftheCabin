@@ -274,3 +274,28 @@ it.each([["Pair a Zigbee device","Open pairing window"],["Scan for devices","Sta
     expect(screen.getByText("Stop early")).toBeTruthy();
     expect(send.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(0);
   });
+
+it.each([["Pair a Zigbee device","Open pairing window"],["Scan for devices","Start scan"]])(
+  "ignores a previous %s poll that completes after a retry", async (flow, start) => {
+    vi.useFakeTimers();
+    const existing = Array.from({ length: 8 }, (_, i) => ({ deviceId: "old-" + i, location: "cabin" }));
+    let finish, reads = 0;
+    const send = vi.fn(async url => {
+      if (!url.endsWith("/api/devices")) return response({});
+      if (++reads === 1) return response([]);
+      if (reads === 2) return new Promise(resolve => { finish = resolve; });
+      return response(existing);
+    });
+    add(send);
+    fireEvent.click(screen.getByText(flow));
+    fireEvent.click(screen.getByText(start));
+    await advance(3100);
+    fireEvent.click(screen.getByText("Stop early"));
+    await advance(1);
+    fireEvent.click(screen.getByText("Try again"));
+    fireEvent.click(screen.getByText(start));
+    await advance(1);
+    await act(async () => finish(response(existing)));
+    await advance(3100);
+    expect(send.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(0);
+  });

@@ -4463,6 +4463,35 @@ async function onboardingInventory(send) {
   }
 }
 
+// A delayed response belongs only to the window that requested it.
+function useOnboardingPoll(send, setDevices) {
+  const generation = useRef(0);
+  const interval = useRef(null);
+  function stop() {
+    generation.current++;
+    clearInterval(interval.current);
+  }
+  useEffect(() => stop, []);
+  function begin() {
+    stop();
+    const id = generation.current;
+    return () => generation.current === id;
+  }
+  function watch(current, baseline) {
+    let busy = false;
+    interval.current = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      const all = await onboardingInventory(send);
+      busy = false;
+      if (!current() || !all) return;
+      const found = all.filter(d => !baseline.has(d.deviceId));
+      if (found.length) setDevices(found);
+    }, 3000);
+  }
+  return { begin, watch, stop };
+}
+
 export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for src/App.test.jsx
   const doFetch = auth?.authedFetch || fetch;
   const PAIR_DURATION = 254; // seconds (~4m14s)
@@ -4472,11 +4501,13 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
   const [afterChoice, setAfterChoice] = useState(null); // "another" | "configure" | "seeall"
   const [startError, setStartError] = useState(null);
   const timerRef = useRef(null);
-  const pollRef  = useRef(null);
+  const poll = useOnboardingPoll(doFetch, setNewDevices);
 
   const startPairing = async () => {
     setStartError(null);
+    const current = poll.begin();
     const snap = await onboardingInventory(doFetch);
+    if (!current()) return;
     if (!snap) {
       setStartError("Could not read the device list. Check the connection and try again.");
       return;
@@ -4494,6 +4525,7 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
       setStartError("The hub could not be reached, so no pairing window was opened. Check the connection, then try again.");
       return;
     }
+    if (!current()) return;
     if (!opened.ok) { setStartError(pairingRefusedMessage(opened.status)); return; }
     setPhase("pairing");
     setSeconds(PAIR_DURATION);
@@ -4501,23 +4533,18 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     // Countdown
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); clearInterval(pollRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); poll.stop(); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
     // Poll for new devices every 3s
-    pollRef.current = setInterval(async () => {
-      const all = await onboardingInventory(doFetch);
-      if (!all) return;
-      const found = all.filter(d => !prevIds.has(d.deviceId));
-      if (found.length > 0) setNewDevices(found);
-    }, 3000);
+    poll.watch(current, prevIds);
   };
 
   const stopPairing = async () => {
     clearInterval(timerRef.current);
-    clearInterval(pollRef.current);
+    poll.stop();
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/permit-join`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4526,7 +4553,7 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     setPhase("done");
   };
 
-  useEffect(() => () => { clearInterval(timerRef.current); clearInterval(pollRef.current); }, []);
+  useEffect(() => () => { clearInterval(timerRef.current); }, []);
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
@@ -4585,12 +4612,14 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
   const [secondsLeft, setSeconds] = useState(SCAN_DURATION);
   const [newDevices, setNewDevices] = useState([]);
   const timerRef = useRef(null);
-  const pollRef  = useRef(null);
+  const poll = useOnboardingPoll(doFetch, setNewDevices);
 
   const [startError, setStartError] = useState(null);
   const startScan = async () => {
     setStartError(null);
+    const current = poll.begin();
     const snap = await onboardingInventory(doFetch);
+    if (!current()) return;
     if (!snap) {
       setStartError("Could not read the device list. Check the connection and try again.");
       return;
@@ -4602,27 +4631,23 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enable: true, duration: SCAN_DURATION })
     });
+    if (!current()) return;
     setPhase("scanning");
     setSeconds(SCAN_DURATION);
 
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); clearInterval(pollRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); poll.stop(); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
-    pollRef.current = setInterval(async () => {
-      const all = await onboardingInventory(doFetch);
-      if (!all) return;
-      const found = all.filter(d => !prevIds.has(d.deviceId));
-      if (found.length > 0) setNewDevices(found);
-    }, 3000);
+    poll.watch(current, prevIds);
   };
 
   const stopScan = async () => {
     clearInterval(timerRef.current);
-    clearInterval(pollRef.current);
+    poll.stop();
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/network-scan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4631,7 +4656,7 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
     setPhase("done");
   };
 
-  useEffect(() => () => { clearInterval(timerRef.current); clearInterval(pollRef.current); }, []);
+  useEffect(() => () => { clearInterval(timerRef.current); }, []);
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
