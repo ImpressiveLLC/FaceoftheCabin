@@ -33,6 +33,8 @@ import java.util.function.Predicate;
 public class DeviceDiscoveryController {
 
     static final String UNKNOWN_RUN = "runId does not identify a completed discovery run for this device";
+    static final String ALREADY_APPLIED =
+        "This lookup was already applied. Check the device settings or look up again.";
 
     private final DeviceRegistry registry;
     private final JdbcDeviceDiscoveryStore discoveryStore;
@@ -229,8 +231,9 @@ public class DeviceDiscoveryController {
      * Neither ever runs without this explicit call.
      *
      * A request that names a runId must name a completed run of this device, checked before anything is
-     * written (W-222); null, blank and non-string values are refused too. Leaving runId out stays a
-     * manual correction.
+     * written (W-222); null, blank and non-string values are refused too. A run is applied once: a later
+     * request for it is refused. Concurrent requests are not guarded. Leaving runId out stays a manual
+     * correction.
      */
     @PostMapping("/{deviceId}/discovery/apply")
     public Map<String, Object> applyDiscovery(@PathVariable String deviceId, @RequestBody Map<String, Object> body) {
@@ -247,6 +250,11 @@ public class DeviceDiscoveryController {
         if (body.containsKey("runId") && !(runId instanceof String id && !id.isBlank()
                 && discoveryStore.hasCompletedRun(id, deviceId))) {
             return Map.of("error", UNKNOWN_RUN);
+        }
+        // Asked only once the run is known to be this device's. A used run writes nothing: what it applied is
+        // not stored, so matching current values would not show that this is the same request.
+        if (runId instanceof String id && discoveryStore.wasApplied(id)) {
+            return Map.of("error", ALREADY_APPLIED);
         }
 
         try {
