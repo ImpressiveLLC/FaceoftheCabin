@@ -5,6 +5,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# Cache independently of application changes. Tests use synthetic data offline.
+COPY app/ha_products.py app/ha_products.lock.json ./app/
+RUN python -m app.ha_products
 COPY app ./app
 
 EXPOSE 8000

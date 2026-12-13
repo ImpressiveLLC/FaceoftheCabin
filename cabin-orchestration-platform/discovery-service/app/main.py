@@ -16,6 +16,7 @@ import logging
 
 from fastapi import FastAPI
 
+from .ha_products import ProductQuery, lookup
 from .models import DiscoverRequest, DiscoverResponse
 from .vendor_spec import try_vendor_spec
 from .web_lookup import run_discovery
@@ -37,3 +38,9 @@ def discover(request: DiscoverRequest) -> DiscoverResponse:
         return DiscoverResponse(matches=[vendor_match])
     matches = run_discovery(request)
     return DiscoverResponse(matches=matches)
+
+
+@app.post("/ha-lookup")
+def ha_lookup(request: ProductQuery) -> dict:
+    """Read-only product context. Never participates in discovery/apply."""
+    return lookup(request)
