@@ -140,20 +140,24 @@ public class TelemetryArchivalService {
 
             List<Map<String, Object>> rows = jdbc.queryForList(
                 """
-                SELECT event_id, time, device_id, event_type, severity, payload FROM cabin_event
+                SELECT event_id, time, device_id, event_type, severity, payload, provenance FROM cabin_event
                 WHERE event_type = ? AND time > ? ORDER BY time
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(since));
 
             if (rows.isEmpty()) return;
 
+            // Built before the file is opened: a row that cannot be serialized must not leave earlier rows appended,
+            // to be appended again on every retry from the unmoved watermark.
+            StringBuilder lines = new StringBuilder();
+            for (Map<String, Object> row : rows) {
+                lines.append(mapper.writeValueAsString(rowToExportMap(row))).append('\n');
+            }
+
             Path file = dir.resolve("incremental-" + LocalDate.now(ZoneOffset.UTC) + ".jsonl");
             try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
-                for (Map<String, Object> row : rows) {
-                    writer.write(mapper.writeValueAsString(rowToExportMap(row)));
-                    writer.write("\n");
-                }
+                writer.append(lines);
             }
 
             Object lastTime = rows.get(rows.size() - 1).get("time");
@@ -208,7 +212,7 @@ public class TelemetryArchivalService {
 
             List<Map<String, Object>> rows = jdbc.queryForList(
                 """
-                SELECT event_id, time, device_id, event_type, severity, payload FROM cabin_event
+                SELECT event_id, time, device_id, event_type, severity, payload, provenance FROM cabin_event
                 WHERE event_type = ? AND time >= ? AND time < ? ORDER BY time
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(start), Timestamp.from(end));
@@ -255,8 +259,11 @@ public class TelemetryArchivalService {
      * device_id is nullable in the real schema, so this can't use Map.of()
      * (throws on a null value) -- same reasoning CabinEventService's own
      * row-mapping code already works around for the same column.
+     * <p>
+     * "provenance" is written as stored, whatever its version or shape, and left out for a row that has none: it is
+     * the only record of which payload values the message carried, and it is never worked out from the payload.
      */
-    private Map<String, Object> rowToExportMap(Map<String, Object> row) {
+    private Map<String, Object> rowToExportMap(Map<String, Object> row) throws IOException {
         Object time = row.get("time");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eventId", row.get("event_id"));
@@ -264,22 +271,18 @@ public class TelemetryArchivalService {
         out.put("deviceId", row.get("device_id"));
         out.put("eventType", row.get("event_type"));
         out.put("severity", row.get("severity"));
-        out.put("payload", parsePayload(row.get("payload")));
+        out.put("payload", parseJson(row.get("payload")));
+        if (row.get("provenance") != null) out.put("provenance", parseJson(row.get("provenance")));
         return out;
     }
 
-    // payload comes back from the JDBC driver as a PGobject (jsonb), not a
-    // String -- same quirk CabinEventService.parseJson() already handles.
-    // Parsed back into a real tree here (not left as an escaped string) so
-    // it nests as genuine JSON in the export, not double-encoded text.
-    private Object parsePayload(Object payload) {
-        if (payload == null) return Map.of();
-        String json = payload.toString();
-        if (json.isBlank()) return Map.of();
-        try {
-            return mapper.readTree(json);
-        } catch (Exception e) {
-            return Map.of();
-        }
+    // A jsonb column comes back from the JDBC driver as a PGobject, not a String -- same quirk
+    // CabinEventService.parseJson() already handles. Parsed back into a real tree here so it nests as genuine JSON.
+    // A value that cannot be read fails the export: writing an empty object in its place would count the row as
+    // exported, and the monthly job would then delete the only copy.
+    private Object parseJson(Object column) throws IOException {
+        if (column == null) return Map.of();
+        String json = column.toString();
+        return json.isBlank() ? Map.of() : mapper.readTree(json);
     }
 }
