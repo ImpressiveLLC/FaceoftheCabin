@@ -608,6 +608,11 @@ public class DeviceRegistry {
                 throw new IllegalStateException("Only previously exposed devices need to return to review");
             }
             if (current == target) return new LifecycleChangeResult(false, target);
+            // "Use this device" on one already in use is satisfied: a stale review screen must not unassign and
+            // disable it (W-235). Unassigning stays with DEFER and IGNORE.
+            if (action == DeviceLifecycleAction.ACCEPT && current == DeviceLifecycleState.ASSIGNED) {
+                return new LifecycleChangeResult(false, current);
+            }
 
             // None of the review dispositions grants active use. AVAILABLE is
             // accepted/in-scope but deliberately unassigned and disabled.
