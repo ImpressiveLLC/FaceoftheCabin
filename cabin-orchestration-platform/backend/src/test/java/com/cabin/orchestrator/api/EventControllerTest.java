@@ -86,22 +86,22 @@ class EventControllerTest {
         Instant now = Instant.now();
         for (int i = 0; i < 201; i++)
             service.save(new CabinEvent("page-" + i, "driveway", "AUTOMATION_ALERT", i == 200 ? "CRITICAL" : "WARN", now.minusSeconds(i), Map.of()));
-        assertEquals(200, controller.recentEvents(null, 200, 0, "24h", "AUTOMATION_ALERT", null).size());
-        var last = controller.recentEvents(null, 200, 200, "24h", "AUTOMATION_ALERT", null);
+        assertEquals(200, controller.recentEvents(null, 200, 0, "24h", "AUTOMATION_ALERT", null, null).size());
+        var last = controller.recentEvents(null, 200, 200, "24h", "AUTOMATION_ALERT", null, null);
         assertEquals(1, last.size());
         assertEquals("CRITICAL", last.getFirst().severity());
     }
 
     @Test
     void noLocationFilterReturnsEventsFromEveryLocation() {
-        List<CabinEvent> events = controller.recentEvents(null, 20, 0, "24h", null, null);
+        List<CabinEvent> events = controller.recentEvents(null, 20, 0, "24h", null, null, null);
 
         assertEquals(2, events.size());
     }
 
     @Test
     void locationFilterReturnsOnlyThatLocationsEvents() {
-        List<CabinEvent> homeEvents = controller.recentEvents(null, 20, 0, "24h", null, "home");
+        List<CabinEvent> homeEvents = controller.recentEvents(null, 20, 0, "24h", null, "home", null);
 
         assertEquals(1, homeEvents.size());
         assertEquals("home_aldrich_front", homeEvents.get(0).sourceDeviceId());
@@ -109,7 +109,7 @@ class EventControllerTest {
 
     @Test
     void locationFilterExcludesEventsFromOtherLocations() {
-        List<CabinEvent> cabinEvents = controller.recentEvents(null, 20, 0, "24h", null, "cabin");
+        List<CabinEvent> cabinEvents = controller.recentEvents(null, 20, 0, "24h", null, "cabin", null);
 
         assertEquals(1, cabinEvents.size());
         assertEquals("driveway", cabinEvents.get(0).sourceDeviceId());
@@ -123,7 +123,7 @@ class EventControllerTest {
         rawEventService.save(new CabinEvent("evt-orphan", "never-registered", "DETECTION_NEW",
             "INFO", Instant.now(), Map.of()));
 
-        List<CabinEvent> homeEvents = controller.recentEvents(null, 20, 0, "24h", null, "home");
+        List<CabinEvent> homeEvents = controller.recentEvents(null, 20, 0, "24h", null, "home", null);
 
         assertEquals(1, homeEvents.size(),
             "an event from a device never seen by this registry must not silently count toward any location");

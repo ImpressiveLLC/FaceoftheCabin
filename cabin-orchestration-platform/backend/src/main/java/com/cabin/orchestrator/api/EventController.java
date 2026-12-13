@@ -95,10 +95,15 @@ public class EventController {
             @RequestParam(name = "offset", required = false, defaultValue = "0") int offset,
             @RequestParam(name = "window", required = false, defaultValue = "24h") String window,
             @RequestParam(name = "eventTypePrefix", required = false) String eventTypePrefix,
-            @RequestParam(name = "location", required = false) String location) {
+            @RequestParam(name = "location", required = false) String location,
+            @RequestParam(name = "reportedField", required = false) String reportedField) {
         Instant since = Instant.now().minus(parseWindow(window));
         int cappedLimit = Math.min(Math.max(limit, 1), 200);
         int cappedOffset = Math.max(offset, 0);
+        if (reportedField != null) {
+            requireReportedQuery(reportedField, camera, window, eventTypePrefix, location);
+            return eventService.reported(camera, reportedField, cappedLimit, cappedOffset, since);
+        }
         List<String> prefixes = (eventTypePrefix == null || eventTypePrefix.isBlank())
             ? null
             : java.util.Arrays.stream(eventTypePrefix.split(","))
@@ -198,6 +203,23 @@ public class EventController {
     @GetMapping("/live")
     public SseEmitter liveEvents() {
         return streamBroadcaster.subscribe();
+    }
+
+    /**
+     * {@code reportedField} asks for the events of one device whose own message carried that reading, so that reports of
+     * other fields cannot push the last real one past the limit. Anything that would widen or blur that is refused
+     * rather than ignored. {@code camera} is this endpoint's name for the exact device id.
+     */
+    private void requireReportedQuery(String reportedField, String camera, String window, String eventTypePrefix,
+                                      String location) {
+        String refused =
+            !"humidity".equals(reportedField) ? "reportedField must be humidity"
+            : camera == null || camera.isBlank() ? "reportedField needs camera, the device id"
+            : location != null ? "reportedField cannot be combined with location"
+            : eventTypePrefix != null && !"TELEMETRY".equals(eventTypePrefix) ? "reportedField reads TELEMETRY only"
+            : parseWindow(window).compareTo(Duration.ofHours(48)) > 0 ? "reportedField allows a window of at most 48h"
+            : null;
+        if (refused != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, refused);
     }
 
     private Duration parseWindow(String window) {

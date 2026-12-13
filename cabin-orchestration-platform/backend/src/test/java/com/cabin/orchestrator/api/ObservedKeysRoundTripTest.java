@@ -56,7 +56,7 @@ class ObservedKeysRoundTripTest {
         deliver(adapter, "zigbee2mqtt/temp_kitchen", "{\"linkquality\":101}");
         published.forEach(store::save);
         answer = json.valueToTree(new EventController(store, registry, null)
-            .recentEvents("z2m-temp_kitchen", 5, 0, "48h", "TELEMETRY", null));
+            .recentEvents("z2m-temp_kitchen", 5, 0, "48h", "TELEMETRY", null, null));
     }
 
     @Test
