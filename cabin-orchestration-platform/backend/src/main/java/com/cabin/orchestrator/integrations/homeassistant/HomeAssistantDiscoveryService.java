@@ -75,6 +75,12 @@ public class HomeAssistantDiscoveryService {
     private static final Set<String> EXPOSED_BINARY_VALUES =
         Set.of("cabin|binary_sensor.aurora_visibility_visibility_alert");
 
+    // W-235: sensor classes whose names contain "temperature" or "humidity" but measure neither: a difference between
+    // two temperatures, and water mass per volume. Exact names only. Their raw value and unit are kept; they are never
+    // stored under an ambient key.
+    private static final Set<String> NOT_AMBIENT_CLASSES = Set.of("temperature_delta", "absolute_humidity");
+    private static final String UNSUPPORTED_CLASS = "unsupported_class";
+
     private final HomeAssistantAdapter adapter;
     private final DeviceRegistry registry;
     private final PresenceSignalRegistry presenceSignals;
@@ -263,6 +269,14 @@ public class HomeAssistantDiscoveryService {
             }
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), attrs);
             if (notAmbient) attrs.remove("temperature");
+            boolean unsupported = isNotAmbientClass(domain, entity.attributes());
+            if (unsupported) {
+                attrs.remove("temperature");
+                attrs.remove("humidity");
+                // Declares no quantity, so a record still typed as a temperature sensor offers no temperature trigger.
+                attrs.put("sourceReportedFields", List.of());
+                attrs.put("measurementStatus", UNSUPPORTED_CLASS);
+            }
             registry.registerCandidate(descriptor, attrs);
             DeviceStatus current = registry.get(id);
             if (current == null) continue; // device was removed concurrently
@@ -275,6 +289,18 @@ public class HomeAssistantDiscoveryService {
                 if (!attrs.containsKey(field)) merged.remove(field);
             }
             if (notAmbient) merged.remove("temperature");
+            if (UNSUPPORTED_CLASS.equals(merged.get("measurementStatus"))) {
+                // A poll with no class at all (an unavailable entity) says nothing new, so the block holds.
+                boolean classReturned = !unsupported
+                    && !String.valueOf(entity.attributes().getOrDefault("device_class", "")).isBlank();
+                if (classReturned) {
+                    merged.remove("measurementStatus");
+                    merged.remove("sourceReportedFields");
+                } else {
+                    merged.remove("temperature");
+                    merged.remove("humidity");
+                }
+            }
             // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
             exposeBinaryValue(location, entity, merged);
             boolean safetyAlarm = Set.of(DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM,
@@ -555,6 +581,11 @@ public class HomeAssistantDiscoveryService {
         return Set.of("home", "on", "present", "occupied").contains(state.toLowerCase(Locale.ROOT));
     }
 
+    private static boolean isNotAmbientClass(String domain, Map<String, Object> attributes) {
+        return "sensor".equals(domain) && NOT_AMBIENT_CLASSES.contains(
+            String.valueOf(attributes.getOrDefault("device_class", "")).toLowerCase(Locale.ROOT));
+    }
+
     private DeviceType inferType(String domain, Map<String, Object> attrs) {
         String deviceClass = String.valueOf(attrs.getOrDefault("device_class", "")).toLowerCase(Locale.ROOT);
         if ("lock".equals(domain)) return DeviceType.LOCK;
@@ -573,6 +604,9 @@ public class HomeAssistantDiscoveryService {
         if (deviceClass.contains("moisture")) return DeviceType.WATER_LEAK_SENSOR;
         if (deviceClass.contains("motion") || deviceClass.contains("occupancy")) return DeviceType.MOTION_SENSOR;
         if (deviceClass.contains("door") || deviceClass.contains("opening")) return DeviceType.CONTACT_SENSOR;
+        // Exact names before the substring rules below, which would otherwise take them.
+        if ("sensor".equals(domain) && deviceClass.equals("temperature_delta")) return DeviceType.HOME_ASSISTANT_ENTITY;
+        if ("sensor".equals(domain) && deviceClass.equals("absolute_humidity")) return DeviceType.HOME_ASSISTANT_ENTITY;
         if (deviceClass.contains("temperature")) return DeviceType.TEMPERATURE_SENSOR;
         if (deviceClass.contains("humidity")) return DeviceType.HUMIDITY_SENSOR;
         if ("sensor".equals(domain) && Set.of("power", "energy", "voltage", "current").contains(deviceClass)) return DeviceType.POWER_METER;
