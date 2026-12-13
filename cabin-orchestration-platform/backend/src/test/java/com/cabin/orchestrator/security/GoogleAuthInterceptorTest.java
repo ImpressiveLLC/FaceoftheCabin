@@ -63,6 +63,19 @@ class GoogleAuthInterceptorTest {
             com.cabin.orchestrator.security.demo.DemoAccessPolicy.classify("/api/events/status-checks"));
     }
 
+    @Test
+    void theReportedFieldEventQueryNeedsTheSameSessionAsTheEventCollection() throws Exception {
+        var anonymous = new MockHttpServletRequest("GET", "/api/events");
+        anonymous.setParameter("reportedField", "humidity");
+        anonymous.setParameter("camera", "sensor");
+        var response = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(anonymous, response, new Object()));
+        assertEquals(401, response.getStatus());
+
+        anonymous.addHeader("Authorization", "ManagedSession " + issueManagedSessionToken(ManagedUserRole.VIEWER));
+        assertTrue(interceptor.preHandle(anonymous, new MockHttpServletResponse(), new Object()));
+    }
+
     /** Real end-to-end create -> invite -> click -> consume, same path a real managed user goes through, returning the resulting session's bearer token. */
     private String issueManagedSessionToken(ManagedUserRole role) {
         ManagedUser user = managedUsers.create("member@example.com", "Household Member", role, "nate@example.com");

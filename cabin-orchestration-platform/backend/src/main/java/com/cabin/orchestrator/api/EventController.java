@@ -15,6 +15,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
@@ -95,10 +98,15 @@ public class EventController {
             @RequestParam(name = "offset", required = false, defaultValue = "0") int offset,
             @RequestParam(name = "window", required = false, defaultValue = "24h") String window,
             @RequestParam(name = "eventTypePrefix", required = false) String eventTypePrefix,
-            @RequestParam(name = "location", required = false) String location) {
-        Instant since = Instant.now().minus(parseWindow(window));
+            @RequestParam(name = "location", required = false) String location,
+            @RequestParam(name = "reportedField", required = false) String reportedField) {
         int cappedLimit = Math.min(Math.max(limit, 1), 200);
         int cappedOffset = Math.max(offset, 0);
+        if (reportedField != null) {
+            Duration span = requireReportedQuery(reportedField, camera, window, eventTypePrefix, location);
+            return eventService.reported(camera, reportedField, cappedLimit, cappedOffset, Instant.now().minus(span));
+        }
+        Instant since = Instant.now().minus(parseWindow(window));
         List<String> prefixes = (eventTypePrefix == null || eventTypePrefix.isBlank())
             ? null
             : java.util.Arrays.stream(eventTypePrefix.split(","))
@@ -198,6 +206,44 @@ public class EventController {
     @GetMapping("/live")
     public SseEmitter liveEvents() {
         return streamBroadcaster.subscribe();
+    }
+
+    /**
+     * {@code reportedField} asks for the events of one device whose own message carried that reading, so that reports of
+     * other fields cannot push the last real one past the limit. Anything that would widen or blur that is refused
+     * rather than ignored. {@code camera} is this endpoint's name for the exact device id. Returns the window.
+     */
+    private Duration requireReportedQuery(String reportedField, String camera, String window, String eventTypePrefix,
+                                      String location) {
+        Duration span = boundedWindow(window);
+        String refused =
+            !"humidity".equals(reportedField) ? "reportedField must be humidity"
+            : camera == null || camera.isBlank() ? "reportedField needs camera, the device id"
+            : location != null ? "reportedField cannot be combined with location"
+            : eventTypePrefix != null && !"TELEMETRY".equals(eventTypePrefix) ? "reportedField reads TELEMETRY only"
+            : span == null ? "reportedField needs a window from 1s to 48h, such as 24h"
+            : null;
+        if (refused != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, refused);
+        return span;
+    }
+
+    private static final Pattern WINDOW = Pattern.compile("([0-9]+)([smhd])");
+
+    /** A positive window of at most 48h, or null. The bound is tested on the number, before any Duration arithmetic. */
+    private static Duration boundedWindow(String window) {
+        Matcher m = WINDOW.matcher(window);
+        if (!m.matches()) return null;
+        ChronoUnit unit = switch (m.group(2)) {
+            case "s" -> ChronoUnit.SECONDS;
+            case "m" -> ChronoUnit.MINUTES;
+            case "h" -> ChronoUnit.HOURS;
+            default -> ChronoUnit.DAYS;
+        };
+        long value;
+        try { value = Long.parseLong(m.group(1)); }
+        catch (NumberFormatException tooLong) { return null; }
+        boolean inRange = value >= 1 && value <= Duration.ofHours(48).toSeconds() / unit.getDuration().toSeconds();
+        return inRange ? Duration.of(value, unit) : null;
     }
 
     private Duration parseWindow(String window) {
