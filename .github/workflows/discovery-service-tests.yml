@@ -2,7 +2,7 @@ name: Discovery service tests
 
 # W-226. Runs the discovery-service pytest suite on pull requests, on a GitHub-hosted runner. Before this, the suite ran
 # only inside deploy-cabin-discovery.yml, after merge. It uses the same test image (test/Dockerfile) as that job, so the
-# two runs cannot drift. The image build uses the package network; the test container runs with no network at all, so a
+# two runs cannot drift. The image build uses package and pinned catalog downloads; the test container runs with no network at all, so a
 # test that reaches for a live service fails here. No secrets, no host access, nothing deployed. The deploy-time test
 # step stays as it is.
 
@@ -46,3 +46,23 @@ jobs:
             tail -n 15 "$RUNNER_TEMP/discovery-tests.txt" || echo "no test output"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  ha-catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image and check W-222 product evidence offline
+        working-directory: cabin-orchestration-platform/discovery-service
+        run: |
+          docker build -t cabin-discovery:pr .
+          docker run --rm -i --network none cabin-discovery:pr python - <<'PY'
+          from app.ha_products import ProductQuery, lookup
+          for model, status, count in [
+              ("3RSP02028BZ", "exact", 1),
+              ("3RVS01031Z", "ambiguous", 2),
+              ("nonexistent-test-device", "none", 0),
+          ]:
+              result = lookup(ProductQuery(vendor="Third Reality", model=model))
+              assert (result["status"], len(result["products"])) == (status, count), result
+          PY
