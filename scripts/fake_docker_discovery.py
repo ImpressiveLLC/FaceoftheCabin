@@ -84,6 +84,21 @@ def hold():
     sys.exit(1)
 
 
+def build_contexts(path):
+    """{service: build context} of one compose file, for the block form the helper and the test write."""
+    found, service, building = {}, None, False
+    with open(path) as f:
+        for line in f:
+            text, indent = line.strip(), len(line) - len(line.lstrip(" "))
+            if indent == 2 and text.endswith(":"):
+                service, building = text[:-1], False
+            elif indent == 4:
+                building = text == "build:"
+            elif indent == 6 and building and text.startswith("context:"):
+                found[service] = text[len("context:"):].strip().strip('"')
+    return found
+
+
 def resolve(ref):
     if ref in tags:
         return tags[ref]
@@ -138,6 +153,19 @@ if a[0] == "compose":
     verb = next(x for x in a if x in ("build", "up"))
     ref = "cabin-discovery:" + (os.environ.get("IMAGE_TAG") or "latest")
     if verb == "build":
+        # Read the files now, while the override still exists. A later file wins, as in compose.
+        files = [a[i + 1] for i, x in enumerate(a) if x == "-f"]
+        missing = [f for f in files if not os.path.exists(f)]
+        if missing:
+            done(1, err="no such compose file: " + missing[0])
+        parsed = [build_contexts(f) for f in files]
+        context = None
+        for contexts in parsed:
+            context = contexts.get("cabin-discovery", context)
+        if context and not os.path.isabs(context):
+            context = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(files[0])), context))
+        S["log"][-1].update(context=context, services=a[a.index("build") + 1:],
+                            overrides=sorted(s for c in parsed[2:] for s in c))
         if F.get("build"):
             done(1, err="build failed")
         tags[ref] = "sha256:new"

@@ -10,6 +10,9 @@ REAL_TIMEOUT=$(command -v timeout) || { echo "FAIL: needs timeout"; exit 1; }
 PASS=0; FAIL=0
 T=$(mktemp -d); trap 'rm -rf -- "${T:?}"' EXIT
 mkdir -p "$T/bin" "$T/infra" "$T/src/cabin-orchestration-platform/discovery-service"; echo "exit 0" >"$T/ok.sh"
+printf 'services:\n  cabin-discovery:\n    build:\n      context: ../discovery-service\n' >"$T/infra/docker-compose.yml"
+printf 'services:\n' >"$T/infra/docker-compose.m920q.yml"
+native() { cygpath -m "$1" 2>/dev/null || printf %s "$1"; }
 printf '#!/usr/bin/env bash\nexec "%s" "%s" "$@"\n' "$PY" "$FAKE" >"$T/bin/docker"
 # The `timeout` shim hands the requested bound to the fake, then runs the command with no limit, so that slow
 # process start-up cannot fail a case. A simulated timeout is a status the fake returns.
@@ -31,15 +34,22 @@ is() { [ "$(q "$1")" = True ]; }
 # Every docker call carries the bound for its operation: build 88, up 77, anything else 30. None is unbounded.
 UNBOUNDED='[(" ".join(c["args"][:2]), c["limit"]) for c in L if c["limit"] != ("88" if c in B else "77" if c in U else "30")]'
 bounds() { local bad; bad=$(q "$UNBOUNDED"); [ "$bad" = "[]" ] || fail "docker call without its bound: $(cut -c1-160 <<<"$bad")"; }
+# Every build reads the pinned discovery directory, through an override naming that service only, for that
+# service only, under the release tag.
+sources() {
+  local want bad; want=$(native "${1:-$T/src}/cabin-orchestration-platform/discovery-service")
+  bad=$(WANT=$want q '[(c.get("context"), c.get("services"), c.get("overrides"), c["tag"]) for c in B if (c.get("context"), c.get("services"), c.get("overrides"), c["tag"]) != (__import__("os").environ["WANT"], ["cabin-discovery"], ["cabin-discovery"], "abc1234")]')
+  [ "$bad" = "[]" ] || fail "build did not use the pinned source: $(cut -c1-160 <<<"$bad")"
+}
 settle() { "$PY" "$FAKE" --settle "$T/state.json" || fail "a fake docker call is still running"; }
 ENVS() { export PATH="$T/bin:$PATH" STATE="$T/state.json" HEALTH_TRIES=3 HEALTH_SLEEP=0 UP_LIMIT=77 BUILD_LIMIT=88 PENDING_FILE="$T/pending" BUILD_SOURCE="$T/src" PIN_CHECK="$T/ok.sh"; unset TIMEOUT_LIMIT; }
 run() { # EXTRA overrides settings; the watchdog ends a genuine hang, and is a failure unless WATCHDOG was set
   local start=$SECONDS
-  ( ENVS; [ -z "${EXTRA:-}" ] || export ${EXTRA}; "$REAL_TIMEOUT" "${WATCHDOG:-300}" bash "$TARGET" "$T/infra" abc1234 ) >"$T/out" 2>&1; RC=$?
+  ( ENVS; [ -z "${EXTRA:-}" ] || export ${EXTRA}; "$REAL_TIMEOUT" "${WATCHDOG:-300}" bash "$TARGET" "$T/infra" "${RELEASE_TAG:-abc1234}" ) >"$T/out" 2>&1; RC=$?
   ELAPSED=$((SECONDS-start))
   [ "$RC" -ne 124 ] || [ -n "${WATCHDOG:-}" ] || fail "unexpected watchdog after ${ELAPSED}s"
   [ -z "${WATCHDOG:-}" ] || : >"$T/state.json.release"
-  settle; bounds
+  settle; bounds; sources "${SOURCE:-}"
 }
 # every up: discovery alone, all three flags, and the release tag or the recovery tag only
 SCOPED='all(c["args"][c["args"].index("up")+1:]==["-d","--no-deps","--no-build","cabin-discovery"] and c["tag"] in ("abc1234","lkg") for c in U)'
@@ -134,7 +144,7 @@ cancel() { # cancel <signal> <faults> <phase>: signal only once the fake reports
   kill -"$1" "$pid" 2>/dev/null; : >"$T/state.json.release"
   for ((i = 0; i < 600; i++)); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
   if kill -0 "$pid" 2>/dev/null; then fail "unexpected watchdog: still running 60 s after SIG$1"; kill -KILL "$pid"; fi
-  wait "$pid" 2>/dev/null; RC=$?; ELAPSED=$((SECONDS-start)); settle; bounds
+  wait "$pid" 2>/dev/null; RC=$?; ELAPSED=$((SECONDS-start)); settle; bounds; sources
 }
 next_run_refuses() { # <label>
   cp "$T/pending" "$T/pending.keep"; : >"$T/out"
@@ -158,6 +168,12 @@ next_run_refuses "failed promotion"
 state '{"swap_at_promote":true}'; run
 check "latest on another image: marker kept" "red && [ -s $T/pending ]"
 
+echo "reserved tags"
+for reserved in latest lkg; do
+  state '{}'; RELEASE_TAG=$reserved run
+  check "tag $reserved: refused before any docker call, tags unchanged" "red && grep -q reserved $T/out && is 'L==[] and T=={\"cabin-discovery:latest\":\"sha256:old\"}' && [ ! -e $T/pending ]"
+done
+
 echo "mandatory inputs"
 for bad in 'BUILD_SOURCE=' 'PIN_CHECK=' "BUILD_SOURCE=$T/nowhere" "PIN_CHECK=$T/nowhere" 'PENDING_FILE=relative/pending'; do
   state '{}'; EXTRA="$bad" run; EXTRA=
@@ -175,11 +191,13 @@ publish v1; C1=$(git -C "$T/author" rev-parse HEAD)
 git clone -q "$T/origin.git" "$T/deploy"; git -C "$T/deploy" checkout -q -b deploy-main
 bash "$HERE/pin-build-source.sh" "$T/deploy" "$C1" "$T/pinned-source" "$D" >"$T/pin.out" 2>&1; pinned=$?
 PINNED="BUILD_SOURCE=$T/pinned-source PIN_CHECK=$T/pin-check.sh"
+SOURCE="$T/pinned-source"
 state '{}'; EXTRA="$PINNED" run; EXTRA=
 check "pinned and unchanged: released" "[ $pinned -eq 0 ] && [ $RC -eq 0 ] && is 'len(U)==1'"
 publish v2; git -C "$T/deploy" pull -q --ff-only origin main
 state '{}'; EXTRA="$PINNED" run; EXTRA=
 check "input moved after pinning: built, then refused before up" "red && grep -q 'changed during this run' $T/out && is 'len(B)==1 and not U and $KEPT' && [ ! -e $T/pending ]"
+SOURCE=
 
 errors=$(grep -v -E 'Killed|Terminated|Interrupt' "$T/harness.err")
 [ -z "$errors" ] || fail "harness errors: $(head -5 <<<"$errors")"

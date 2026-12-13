@@ -21,6 +21,9 @@ PLATFORM=                   # set only for the containerd image store
 
 die() { echo "::error::$*" >&2; exit 1; }
 
+# These two tags name the last release and the recovery target. Building under either would overwrite it.
+case $TAG in latest | lkg) die "the image tag '$TAG' is reserved. Nothing was built or replaced." ;; esac
+
 # The second form is git on a Windows test machine.
 [[ $PENDING = /* || $PENDING = [A-Za-z]:/* ]] || die "PENDING_FILE must be an absolute path: $PENDING"
 SRC=${BUILD_SOURCE:?pinned export of the requested commit}/cabin-orchestration-platform/discovery-service
