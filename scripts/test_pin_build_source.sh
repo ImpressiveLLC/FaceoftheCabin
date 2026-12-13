@@ -100,6 +100,42 @@ check "a failed fetch stops before anything moves" "! pin $C1 && [ \$(head_of) =
 fresh; C1=$(commit svc/app.txt v1); mkdir -p "$W/deploy/svc/node_modules"; echo x >"$W/deploy/svc/node_modules/m"
 check "an ignored file under an input is named and left out" "pin $C1 && grep -q '::warning::ignored file not in the build source: svc/node_modules/' $W/out && [ ! -e $OUT/svc/node_modules ]"
 
+# W-230: the inputs a cabin-discovery release reads. docs/ is left out, so a docs publication alone does not
+# supersede it; the validator still judges the whole exported commit. No workflow is pinned to these yet.
+echo "pin: the discovery input set and validator outcomes"
+D=cabin-orchestration-platform/discovery-service
+DI=cabin-orchestration-platform/infra
+disc() { pin "$1" "$D" "$DI/docker-compose.yml" "$DI/docker-compose.m920q.yml"; }
+vdisc() { : >"$W/ran"; RAN="$W/ran" PIN_VALIDATE=scripts/validate.sh disc "$1"; }
+ran_once() { [ "$(wc -l <"$W/ran")" -eq 1 ] && grep -qx "$OUT" "$W/ran"; }
+VALIDATOR='echo "$1" >>"$RAN"; if grep -q INVALID "$1/docs/ontology.yaml"; then echo "invalid publication" >&2; exit 1; fi'
+dfresh() { # deploy checkout at BASE: valid docs, a validator, discovery v0 and both compose files
+  fresh
+  commit docs/ontology.yaml valid >/dev/null
+  commit scripts/validate.sh "$VALIDATOR" >/dev/null
+  commit "$D/app.py" v0 >/dev/null
+  commit "$DI/docker-compose.yml" v0 >/dev/null
+  BASE=$(commit "$DI/docker-compose.m920q.yml" v0)
+  git -C "$W/deploy" pull -q --ff-only origin main
+}
+docs_are() { [ "$(cat "$W/deploy/docs/ontology.yaml")" = "$1" ]; }
+ahead() { git -C "$W/deploy" pull -q --ff-only origin main; } # another run already moved the checkout to the tip
+
+dfresh; C1=$(commit "$D/app.py" v1); C2=$(commit docs/ontology.yaml INVALID)
+check "valid request, invalid tip: the validator runs on the export and the tip is not published" "vdisc $C1 && ran_once && [ \$(head_of) = $C1 ] && docs_are valid"
+dfresh; C1=$(commit docs/ontology.yaml INVALID)
+check "invalid content: the validator says so and nothing moves" "! vdisc $C1 && ran_once && grep -qx 'invalid publication' $W/out && ! grep -q 'command not found' $W/out && [ \$(head_of) = $BASE ] && docs_are valid"
+dfresh; C1=$(commit scripts/validate.sh 'echo "$1" >>"$RAN"; docker-that-is-not-installed build .')
+check "validator tool unavailable: reported as such, not as invalid content, and nothing moves" "! vdisc $C1 && ran_once && grep -q 'command not found' $W/out && ! grep -q 'invalid publication' $W/out && [ \$(head_of) = $BASE ] && docs_are valid"
+dfresh; git -C "$W/author" rm -q scripts/validate.sh; C1=$(commit "$D/app.py" v1)
+check "validator script missing: refused without running anything, and nothing moves" "! vdisc $C1 && [ ! -s $W/ran ] && grep -q 'validate.sh: No such file' $W/out && [ \$(head_of) = $BASE ] && docs_are valid"
+dfresh; C1=$(commit "$D/app.py" v1); C2=$(commit docs/ontology.yaml valid2); ahead
+check "docs-only advance already in the checkout: the discovery release continues" "vdisc $C1 && ran_once && [ \$(head_of) = $C2 ] && [ \$(cat $OUT/docs/ontology.yaml) = valid ]"
+for changed in "$D/app.py" "$DI/docker-compose.yml" "$DI/docker-compose.m920q.yml"; do
+  dfresh; C1=$(commit docs/ontology.yaml valid2); C2=$(commit "$changed" v2); ahead
+  check "$changed changed ahead of the request: superseded before validation" "! vdisc $C1 && [ ! -s $W/ran ] && grep -q superseded $W/out && [ \$(head_of) = $C2 ] && [ ! -e $OUT ]"
+done
+
 echo "workflows: parsed as YAML, steps run as written"
 "$PY" -c 'import yaml' 2>/dev/null || { echo "FAIL: needs PyYAML"; exit 1; }
 cat >"$W/wf.py" <<'EOF'
