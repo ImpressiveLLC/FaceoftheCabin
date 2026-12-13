@@ -267,6 +267,7 @@ public class DeviceRegistry {
             // don't populate them just leave metadata unchanged, not nulled.
             if (discoveryAttributes != null) {
                 upsertMetadataIfPresent(desc.deviceId(), discoveryAttributes);
+                fillHomeAssistantManufacturer(desc, discoveryAttributes);
             }
             return firstSeen;
         }
@@ -309,6 +310,7 @@ public class DeviceRegistry {
             lifecycleStore.save(record);
             applyPersistedRecord(record);
             upsertMetadataIfPresent(desc.deviceId(), attributes);
+            fillHomeAssistantManufacturer(desc, attributes);
         }
     }
 
@@ -319,6 +321,20 @@ public class DeviceRegistry {
         if (manufacturer != null || model != null) {
             deviceRepository.upsert(deviceId, new DeviceMetadata(
                 manufacturer, model, null, Instant.now(), null, null, "system", null, 0));
+        }
+    }
+
+    /**
+     * Home Assistant names the maker "manufacturer". It is weaker than "vendor": used only when vendor is absent or
+     * blank, and only to fill an empty column. The adapter comes from the descriptor, not from the attributes.
+     */
+    private void fillHomeAssistantManufacturer(DeviceDescriptor desc, Map<String, Object> attrs) {
+        if (!"ha_rest".equals(desc.protocolAdapter())) return;
+        Object vendor = attrs.get("vendor");
+        if (vendor != null && !(vendor instanceof String text && text.isBlank())) return;
+        if (attrs.get("manufacturer") instanceof String name && !name.isBlank() && name.length() <= 256
+                && name.chars().noneMatch(Character::isISOControl)) {
+            deviceRepository.fillManufacturer(desc.deviceId(), name.strip());
         }
     }
 

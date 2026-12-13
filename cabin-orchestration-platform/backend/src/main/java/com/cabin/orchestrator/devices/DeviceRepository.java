@@ -16,6 +16,11 @@ import java.util.Optional;
  */
 public interface DeviceRepository {
     void upsert(String deviceId, DeviceMetadata metadata);
+    /**
+     * Writes the manufacturer only where the stored one is absent or blank, in one step, so that a weaker source cannot
+     * replace a value already there. Stores that keep no metadata have nothing to fill.
+     */
+    default void fillManufacturer(String deviceId, String manufacturer) {}
     Optional<DeviceMetadata> find(String deviceId);
     Map<String, DeviceMetadata> loadAll();
 }
