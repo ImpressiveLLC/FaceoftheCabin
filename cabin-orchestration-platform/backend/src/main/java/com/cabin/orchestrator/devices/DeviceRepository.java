@@ -17,6 +17,11 @@ import java.util.Optional;
 public interface DeviceRepository {
     void upsert(String deviceId, DeviceMetadata metadata);
     /**
+     * upsert() for a discovery pass, which repeats: when it would change no value, the row, its last modifier and its
+     * version stay as they are.
+     */
+    default void upsertDiscovered(String deviceId, DeviceMetadata metadata) { upsert(deviceId, metadata); }
+    /**
      * Writes the manufacturer only where the stored one is absent or blank, in one step, so that a weaker source cannot
      * replace a value already there. Stores that keep no metadata have nothing to fill.
      */

@@ -77,6 +77,32 @@ public class JdbcDeviceRepository implements DeviceRepository {
     }
 
     @Override
+    public void upsertDiscovered(String deviceId, DeviceMetadata metadata) {
+        String manufacturer = blankToNull(metadata.manufacturer());
+        String model = blankToNull(metadata.model());
+        // One statement: the change test reads the row it updates. A null never changes a stored value, and
+        // paired_at counts only while it is still empty, the same as the SET clause.
+        jdbc.update("""
+            UPDATE device SET
+              manufacturer = COALESCE(?, manufacturer),
+              model        = COALESCE(?, model),
+              paired_at    = COALESCE(paired_at, ?),
+              modified_by  = 'system',
+              updated_at   = now(),
+              version      = version + 1
+            WHERE device_id = ?
+              AND (manufacturer IS DISTINCT FROM COALESCE(?, manufacturer)
+                OR model IS DISTINCT FROM COALESCE(?, model)
+                OR (paired_at IS NULL AND ?::timestamptz IS NOT NULL))
+            """,
+            manufacturer, model, pairedAt(metadata), deviceId, manufacturer, model, pairedAt(metadata));
+    }
+
+    private static OffsetDateTime pairedAt(DeviceMetadata metadata) {
+        return metadata.pairedAt() == null ? null : metadata.pairedAt().atOffset(ZoneOffset.UTC);
+    }
+
+    @Override
     public Optional<DeviceMetadata> find(String deviceId) {
         List<DeviceMetadata> rows = jdbc.query("""
             SELECT manufacturer, model, area, paired_at, created_by, created_at,
