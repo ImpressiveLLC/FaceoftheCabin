@@ -115,7 +115,7 @@ class HomeAssistantLifecycleSequenceTest {
         poll();
         registry.saveConfiguration(ID, null, true);
         registry.setDiscoveredParent(ID, PARENT);
-        publishedForAChange();
+        assertThat(publishedForAChange()).as("the first poll after assignment is the baseline").isFalse();
 
         expect(DeviceLifecycleState.ASSIGNED, true, true);
         assertThat(listed(PARENT).attributes()).containsEntry("enabled", false);
@@ -141,13 +141,20 @@ class HomeAssistantLifecycleSequenceTest {
         discovery.discoverLocation("cabin");
     }
 
-    /** Report a new value and say whether it was published for this device. */
+    /**
+     * Report a new value. A refused or baseline poll must publish nothing for this device at all, and a publishing
+     * poll exactly one event carrying the new value, so a replayed or extra event fails either way.
+     */
     private boolean publishedForAChange() {
         int before = events.published.size();
         reading++;
         poll();
-        return events.published.subList(before, events.published.size()).stream()
-            .anyMatch(e -> ID.equals(e.sourceDeviceId()) && e.payload().get("humidity").equals((double) reading));
+        List<CabinEvent> mine = events.published.subList(before, events.published.size()).stream()
+            .filter(e -> ID.equals(e.sourceDeviceId())).toList();
+        if (mine.isEmpty()) return false;
+        assertThat(mine).singleElement()
+            .satisfies(e -> assertThat(e.payload()).containsEntry("humidity", (double) reading));
+        return true;
     }
 
     private DeviceStatus listed(String id) {
