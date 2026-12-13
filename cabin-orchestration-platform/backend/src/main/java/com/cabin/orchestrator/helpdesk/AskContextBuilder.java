@@ -139,7 +139,8 @@ public class AskContextBuilder {
     /**
      * Highest score wins; categories that tie for it are all kept, in declaration order, so a tie no
      * longer drops the right section just because another category was declared first. No matching
-     * pattern selects nothing.
+     * pattern selects nothing, and only then are the fallback patterns tried: they can answer a question that would
+     * otherwise get no section, never take one from a question that already reaches one.
      */
     private List<CompiledCategory> select(String question) {
         String normalized = question.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
@@ -155,7 +156,9 @@ public class AskContextBuilder {
                 best.add(candidate);
             }
         }
-        return best;
+        return best.isEmpty()
+            ? categories.stream().filter(c -> c.isFallbackFor(normalized)).toList()
+            : best;
     }
 
     /**
@@ -286,9 +289,11 @@ public class AskContextBuilder {
      * requiresAny is an optional gate on the keyword match: one of those words must also be in the question.
      * safetyTriggers marks the category whose first section leads whenever one of those words appears in a question
      * that also matched a statusSection category (see {@link #select}).
+     * fallbackPatterns select the category only for a question that no category's keywords match.
      */
     record ContextCategory(String id, List<String> keywordPatterns, Integer boost, List<String> requiresAny,
                            List<String> safetyTriggers,
+                           List<String> fallbackPatterns,
                            Boolean statusSection, List<ContextNodeRef> contextNodes,
                            List<ContextDocumentRef> contextDocuments) {}
 
@@ -304,6 +309,7 @@ public class AskContextBuilder {
         private final List<Integer> wordCounts;
         private final List<Pattern> requiresAny;
         private final List<Pattern> safety;
+        private final List<Pattern> fallback;
 
         CompiledCategory(ContextCategory category) {
             this.category = category;
@@ -311,6 +317,7 @@ public class AskContextBuilder {
             this.patterns = compile(keywords);
             this.requiresAny = compile(category.requiresAny());
             this.safety = compile(category.safetyTriggers());
+            this.fallback = compile(category.fallbackPatterns());
             this.wordCounts = keywords.stream().map(k -> k.strip().split("\\s+").length).toList();
         }
 
@@ -333,6 +340,10 @@ public class AskContextBuilder {
 
         boolean isSafetyTriggered(String normalizedQuestion) {
             return safety.stream().anyMatch(p -> p.matcher(normalizedQuestion).find());
+        }
+
+        boolean isFallbackFor(String normalizedQuestion) {
+            return fallback.stream().anyMatch(p -> p.matcher(normalizedQuestion).find());
         }
 
         ContextCategory category() {
