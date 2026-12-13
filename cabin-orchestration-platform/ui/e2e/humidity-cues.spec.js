@@ -38,9 +38,11 @@ async function mount(page, theme, humidity, minutes) {
       return route.fulfill({ json: { [id]: { source: 'declared', freshnessMinutes: 60 } } });
     }
     if (pathname === '/api/events' && searchParams.get('camera') === id &&
-        searchParams.get('eventTypePrefix') === 'TELEMETRY') {
+        searchParams.get('reportedField') === 'humidity') {
       return route.fulfill({ json: minutes === null ? [] : [{
-        sourceDeviceId: id, timestamp: new Date(now - minutes * 60000).toISOString(), payload: { humidity },
+        sourceDeviceId: id, eventType: 'TELEMETRY',
+        provenance: { version: 1, receivedKeys: ['humidity'], retained: false },
+        timestamp: new Date(now - minutes * 60000).toISOString(), payload: { humidity },
       }] });
     }
     return pathname.startsWith('/api/') ? route.fulfill({ json: {} }) : route.abort();
@@ -54,7 +56,7 @@ async function mount(page, theme, humidity, minutes) {
   const events = page.waitForResponse(r => {
     const url = new URL(r.url());
     return url.pathname === '/api/events' && url.searchParams.get('camera') === id &&
-      url.searchParams.get('eventTypePrefix') === 'TELEMETRY';
+      url.searchParams.get('reportedField') === 'humidity';
   });
   await page.addScriptTag({ type: 'module', content: script });
   const response = await events;

@@ -1,17 +1,17 @@
-// W-235 characterization. The rows are what Zigbee2MqttHumidityProvenanceTest shows the adapter publishing for the same
-// messages; the database and /api/events projection between them is stood in for, not exercised.
+// W-235. Apply the v1 report contract to the shared adapter fixture. Exercise the
+// consumer with complete, unfiltered histories independently of the server query.
 import { describe, expect, it } from "vitest";
 import { bandBound, bandCue, reportTime } from "./bandCues";
 import profiles from "./attentionProfiles.json";
 import fixture from "../../contracts/w235-humidity-provenance.json";
 
+import { publishedReports } from "./testSupport/humidityReports";
+
 const NOW = Date.parse("2026-11-30T18:00:00Z");
-const at = (minutes) => new Date(NOW - minutes * 60000).toISOString();
 
 function shown(testCase) {
-  // newest first, as the events endpoint returns them
-  const rows = [...testCase.published].reverse().map(({ ageMinutes, ...payload }) =>
-    ({ sourceDeviceId: fixture.deviceId, timestamp: at(ageMinutes), payload }));
+  expect(testCase.messages.filter((m) => !m.retained)).toHaveLength(testCase.published.length);
+  const rows = publishedReports(testCase, fixture.deviceId, NOW);
   const device = { deviceId: fixture.deviceId, attributes: { humidity: testCase.snapshotHumidity } };
   const { text, attn } = bandCue({
     device,
@@ -31,15 +31,14 @@ describe("W-235 humidity provenance", () => {
     expect(fixture.unit).toBe("%");
   });
 
-  it.each(fixture.cases)("$id: shows today's cue", (testCase) => {
-    expect(shown(testCase)).toEqual(testCase.today);
+  it.each(fixture.cases)("$id: shows the desired cue", (testCase) => {
+    expect(shown(testCase)).toEqual(testCase.desired);
   });
 
-  // Known defect, pinned so a repair has to flip it: a cached value is shown as a current observation.
-  it("marks exactly the cached-value cases as wrong today", () => {
+  it("corrects the four cached-value cases and preserves all controls", () => {
     const wrong = fixture.cases.filter((c) => c.knownDefect);
     expect(wrong.map((c) => c.id)).toEqual(["omitted", "explicit-null", "retained-then-metadata", "stale-high"]);
-    for (const c of wrong) expect(shown(c)).not.toEqual(c.desired);
+    for (const c of wrong) expect(shown(c)).not.toEqual(c.today);
     for (const c of fixture.cases.filter((c) => !c.knownDefect)) expect(c.today).toEqual(c.desired);
   });
 });

@@ -1,6 +1,7 @@
 // W-235. Simulate the optional server projection before pagination. No database or broker here.
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { publishedReports } from "./testSupport/humidityReports";
 import fixture from "../../contracts/w235-humidity-provenance.json";
 import { bandBound, reportTime, useBandCues } from "./bandCues";
 
@@ -28,14 +29,7 @@ const minutes = {
   "old-only": 2000, "old-high-only": 2000, "genuine-repeat": 5, omitted: 2000, "explicit-null": 2000,
   "retained-only": null, "retained-then-metadata": null, "stale-high": 2000, "fraction-control": 5,
 };
-const cases = fixture.cases.map((c) => {
-  const messages = c.messages.filter((m) => !m.retained);
-  const rows = c.published.map(({ ageMinutes, ...payload }, i) => {
-    const incoming = messages[i].payload;
-    return row(ageMinutes, payload, Object.keys(incoming).filter((k) => incoming[k] != null));
-  }).reverse();
-  return [c.id, c.snapshotHumidity, rows, c.desired, minutes[c.id]];
-});
+const cases = fixture.cases.map((c) => [c.id, c.snapshotHumidity, publishedReports(c, id, now), c.desired, minutes[c.id]]);
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -98,6 +92,7 @@ describe("reportTime when a server returns unfiltered rows", () => {
 
   it("requires numeric telemetry and a timestamp on the Zigbee report", () => {
     expect(reportTime([reading(5, "45")], id, 45)).toBeNull();
+    expect(reportTime([valid], id, "45")).toBeNull();
     expect(reportTime([{ ...valid, eventType: "STATE" }], id, 45)).toBeNull();
     expect(reportTime([{ ...valid, timestamp: 1000 }], id, 45)).toBeNull();
     expect(reportTime([{ ...valid, timestamp: "invalid" }], id, 45)).toBeNull();
@@ -117,5 +112,6 @@ describe("reportTime when a server returns unfiltered rows", () => {
   it.each(["ha-cabin-sensor-humidity", "mqtt-synthetic"])("preserves unbound producer %s", (sourceDeviceId) => {
     expect(bandBound(sourceDeviceId)).toBe(false);
     expect(reportTime([{ ...legacy(45), sourceDeviceId }], sourceDeviceId, 45)).toBe(at(5));
+    expect(reportTime([{ ...legacy("45"), sourceDeviceId }], sourceDeviceId, "45")).toBe(at(5));
   });
 });
