@@ -3709,6 +3709,7 @@ export function DeviceManagerPanel({ auth }) {
           mode={discoveryTarget.mode}
           onClose={() => setDiscoveryTarget(null)}
           onApplied={() => { refreshManagerDevices(); setDiscoveryTarget(null); }}
+          onRefresh={refreshManagerDevices}
           auth={auth}
         />
       )}
@@ -5651,7 +5652,7 @@ export function DeviceDiscoveryOverlay(props) {
   return <DiscoverySession key={JSON.stringify([device.location, device.deviceId, mode])} {...props} />;
 }
 
-function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
+function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth }) {
   const apiBase = device.location === "home" ? LOCATIONS.home.apiBase : LOCATIONS.cabin.apiBase;
   const doFetch = auth?.authedFetch || fetch;
   const [status, setStatus] = useState("loading"); // loading | ok | error
@@ -5662,6 +5663,8 @@ function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
   const [applying, setApplying] = useState(false);
   const [applyError, setApplyError] = useState(null);
   const [applyOk, setApplyOk] = useState(false);
+  // Saved, but the hub could not record that this lookup was used: the dialog stays, and does not send it again.
+  const [unrecorded, setUnrecorded] = useState(null);
   const receipt = useRef(null);
 
   useEffect(() => {
@@ -5750,6 +5753,12 @@ function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
       });
       const body = await response.json().catch(() => ({}));
       if (!response.ok || body.error) throw new Error(body.error || `HTTP ${response.status}`);
+      if (body.receiptUnconfirmed) {
+        const lead = body.changed ? "Changes saved." : "Nothing needed to change.";
+        setUnrecorded(`${lead} We couldn\u2019t confirm the lookup history. Run a new lookup before applying again.`);
+        onRefresh?.();
+        return;
+      }
       setApplyOk(true);
       onApplied();
     } catch (error) {
@@ -5863,10 +5872,11 @@ function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
 
             {applyError && <p className="action-result action-error">Not applied: {applyError}</p>}
             {applyOk && <p className="action-result action-ok"><CheckCircle size={13}/> Applied.</p>}
+            {unrecorded && <p className="action-result action-error" role="alert">{unrecorded}</p>}
 
             <div className="modal-actions">
               <button className="btn-ghost" onClick={onClose}>Close</button>
-              <button className="btn-primary" onClick={apply} disabled={applying || applyOk || nothingSelected}>
+              <button className="btn-primary" onClick={apply} disabled={applying || applyOk || !!unrecorded || nothingSelected}>
                 {applying ? "Applying…" : mode === "replace" ? "Replace device settings with new definitions" : "Import this device"}
               </button>
             </div>

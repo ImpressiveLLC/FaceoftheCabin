@@ -84,9 +84,12 @@ public class JdbcDeviceDiscoveryStore {
             """, runId).isEmpty();
     }
 
-    /** Records the first application only; a run that already has a mark keeps it. */
-    public void markApplied(String runId, Instant appliedAt) {
-        if (wasApplied(runId)) return;
+    /**
+     * Records the first application only; a run that already has a mark keeps it. False when there is no readable run
+     * to mark, so nothing records that it was used.
+     */
+    public boolean markApplied(String runId, Instant appliedAt) {
+        if (wasApplied(runId)) return true;
         // The `applied_at` SQL column and the JSONB `result` blob's own
         // appliedAt field must stay in sync -- latestFor() deserializes the
         // blob, not the column, so a raw column-only UPDATE here would
@@ -95,9 +98,11 @@ public class JdbcDeviceDiscoveryStore {
         List<DeviceDiscoveryResult> rows = jdbc.query("""
             SELECT result::text AS result FROM device_discovery_result WHERE run_id = ?
             """, (rs, rowNum) -> fromJson(rs.getString("result")), runId);
-        rows.stream().filter(Objects::nonNull).findFirst().ifPresent(existing ->
+        Optional<DeviceDiscoveryResult> found = rows.stream().filter(Objects::nonNull).findFirst();
+        found.ifPresent(existing ->
             save(new DeviceDiscoveryResult(existing.runId(), existing.deviceId(),
                 existing.requestedAt(), appliedAt, existing.matches())));
+        return found.isPresent();
     }
 
     private String toJson(DeviceDiscoveryResult result) {

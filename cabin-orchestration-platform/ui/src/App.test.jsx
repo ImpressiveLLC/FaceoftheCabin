@@ -3664,6 +3664,32 @@ describe("DeviceDiscoveryOverlay", () => {
     expect(body.fields.name).toBe("SONOFF SNZB-04P Contact Sensor");
   });
 
+  it.each([
+    [true, "Changes saved."],
+    [false, "Nothing needed to change."],
+  ])("an unrecorded lookup (changed=%s) stays open with a warning, refreshes, and cannot be applied again", async (changed, lead) => {
+    mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch, { ...realMatch, summary: "Second match." }] });
+    const base = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url, opts) => String(url).endsWith("/discovery/apply")
+      ? Promise.resolve({ ok: true, json: async () => ({ deviceId: "z2m-x", changed, deviceLifecycle: "ASSIGNED", receiptUnconfirmed: true }) })
+      : base(url, opts)));
+    const onApplied = vi.fn();
+    const onRefresh = vi.fn();
+    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="new" onClose={() => {}} onApplied={onApplied} onRefresh={onRefresh} />);
+
+    const button = await screen.findByRole("button", { name: "Import this device" });
+    fireEvent.click(button);
+
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent",
+      `${lead} We couldn’t confirm the lookup history. Run a new lookup before applying again.`);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onApplied).not.toHaveBeenCalled();
+    expect(screen.queryByText(/not applied/i)).toBeNull();
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/discovery/apply"))).toHaveLength(1);
+  });
+
   it("new mode does not offer type or capabilities, says how to change them, and does not send them (W-178)", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [{ ...realMatch, suggestedType: "WATER_LEAK_SENSOR" }] });
     const onApplied = vi.fn();
