@@ -239,6 +239,9 @@ public class DeviceDiscoveryController {
      */
     @PostMapping("/{deviceId}/discovery/apply")
     public Map<String, Object> applyDiscovery(@PathVariable String deviceId, @RequestBody Map<String, Object> body) {
+        // An unknown id is refused first: asking for its lock would keep one for every id ever sent. The read that
+        // decides anything about a known device is the one inside the lock.
+        if (registry.descriptor(deviceId).isEmpty()) return Map.of("error", "not found");
         return registry.withDeviceLock(deviceId, () -> applyWhileLocked(deviceId, body));
     }
 

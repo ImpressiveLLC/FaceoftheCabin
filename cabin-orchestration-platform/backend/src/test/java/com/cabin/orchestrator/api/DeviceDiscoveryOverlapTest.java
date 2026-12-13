@@ -33,11 +33,14 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 /**
  * W-222: two requests for one device that overlap. The first is held between reading the device and writing it;
@@ -143,6 +146,13 @@ class DeviceDiscoveryOverlapTest {
         assertNull(second.result().get("error"));
         release.countDown();
         assertNull(first.result().get("error"));
+    }
+
+    @Test
+    void anUnknownDeviceIsRefusedWithoutTakingALock() {
+        assertEquals("not found", apply("never-registered", null, "new", NAMED).get("error"));
+
+        verify(registry, never()).withDeviceLock(anyString(), any());
     }
 
     @Test
