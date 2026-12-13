@@ -58,6 +58,18 @@ class DeviceControllerTest {
     }
 
     @Test
+    void acceptOnAnAssignedDeviceAnswersUnchangedWithItsRealState() {
+        DeviceRegistry registry = registryWithAssignedDevice("z2m-in-use");
+
+        Map<String, Object> result = newController(registry)
+            .updateLifecycle("z2m-in-use", Map.of("action", "ACCEPT"));
+
+        assertEquals(false, result.get("changed"));
+        assertEquals(com.cabin.orchestrator.devices.model.DeviceLifecycleState.ASSIGNED, result.get("deviceLifecycle"));
+        assertTrue(registry.descriptor("z2m-in-use").orElseThrow().enabled());
+    }
+
+    @Test
     void removeDeviceIgnoresRatherThanDeletes() {
         DeviceRegistry registry = registryWithAssignedDevice("z2m-old-sensor");
         DeviceController controller = newController(registry);
