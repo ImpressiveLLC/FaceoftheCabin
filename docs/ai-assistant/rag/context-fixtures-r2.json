@@ -1142,10 +1142,12 @@
     {
       "id": "ask_helpdesk_behavior",
       "description": "Ask endpoint actual behavior; KnowledgeNode loading; Markdown ingestion not installed; sources contract",
-      "keywordPatterns": [
+      "fallbackPatterns": [
         "ask say it doesn't know",
         "ask say it doesn’t know",
-        "ask say it does not know",
+        "ask say it does not know"
+      ],
+      "keywordPatterns": [
         "ask endpoint",
         "markdown",
         "know them",
@@ -3000,6 +3002,6 @@
     "2026-11-18 W-117 C1 acceptance gap (#512): isolated zero-boost the installation acceptance phrase (definite noun wording, preserving the older acceptance-record verb question) ties installation at 3. Together with the reviewed 56-character duplicate-clause condensation, the existing minimum inputs, clean-host limitations and acceptance record arrive whole at 5990 characters. Credential guidance remains first on credential ties. No matcher, budget, existing category or baseline expectation change.",
     "2026-11-18 C2 tail M04: zero-boost category recovery_external_deadman ('external dead-man', two words, qualified to the external host monitor) reuses the existing administrator external dead-man monitoring section. For an external dead-man question it scores 2 against self_healing_recovery's 1 ('dead-man'), so the dead-man section is delivered whole instead of being skipped behind the 4648-character self-healing section. Blink and other dead-man wordings are unaffected; credential wording (3) stays ahead. Per Cowork's ruling on #513. No guide, boost, matcher or budget change.",
     "2026-11-18 W-117 C1 plan gap (#516): one zero-boost installation plan for category ties installation at 3. Together with the approved two-paragraph condensation, the full setup-plus-plan bundle is 5960 characters. Credential guidance and role boundaries remain intact. Cowork ruling 6991093994 accepts the mixed guest-link wording losing sharing context as a pinned known limitation, not a preservation negative. No matcher, budget, existing category or frozen expectation change.",
-    "2026-12-13 W-117 E15-2: three phrases for why Ask says it does not know added to ask_helpdesk_behavior. Sections unchanged; offline routing and delivery checks only."
+    "2026-12-13 W-117 E15-2: three phrases for why Ask says it does not know added to ask_helpdesk_behavior as fallbackPatterns, tried only when no category keyword matches, so a leak or status question asked with them keeps its own sections. Sections unchanged; offline routing and delivery checks only."
   ]
 }
