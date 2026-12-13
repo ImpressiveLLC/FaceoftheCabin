@@ -126,6 +126,23 @@ class ReportedFieldQueryTest {
                 e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
     }
 
+    @ParameterizedTest
+    @CsvSource({"''", "garbage", "h", "24", "24w", "-1h", "+1h", "0h", "0s", "1.5h", "172801s", "2881m", "49h", "3d",
+        "9223372036854775807s", "9223372036854775807d", "92233720368547758070h"})
+    void aWindowThatIsNotAPositiveDurationUpTo48hIsRefused(String window) {
+        assertThatThrownBy(() -> controller.recentEvents("sensor", 5, 0, window, null, null, "humidity"))
+            .isInstanceOfSatisfying(ResponseStatusException.class,
+                e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"172800s", "2880m", "48h", "2d"})
+    void theLargestWindowInEachUnitIsAccepted(String window) {
+        row("real", "sensor", "TELEMETRY", Duration.ofHours(47).toSeconds(), NUMBER, GOOD);
+
+        assertThat(ids(controller.recentEvents("sensor", 5, 0, window, null, null, "humidity"))).containsExactly("real");
+    }
+
     @Test
     void theDefaultQueryStillReturnsEveryType() {
         row("state", "sensor", "STATE_CHANGE", 30, NUMBER, null);
