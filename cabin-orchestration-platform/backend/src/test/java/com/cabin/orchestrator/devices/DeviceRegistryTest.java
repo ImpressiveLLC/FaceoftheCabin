@@ -74,6 +74,19 @@ class DeviceRegistryTest {
     }
 
     @Test
+    void aHomeAssistantManufacturerCountsWhenThereIsNoVendor() {
+        assertEquals("Acme", registeredManufacturer("ha_rest", Map.of("manufacturer", "Acme", "model", "M1")));
+    }
+
+    private String registeredManufacturer(String adapter, Map<String, Object> attributes) {
+        RecordingDeviceRepository deviceRepository = new RecordingDeviceRepository();
+        new DeviceRegistry(List.of(), store, deviceRepository).registerCandidate(descriptor(
+            "ha-meter", "Meter", DeviceType.HOME_ASSISTANT_ENTITY, Set.of(DeviceCapability.TELEMETRY),
+            adapter, "sensor.meter", false, "cabin"), attributes);
+        return deviceRepository.find("ha-meter").map(DeviceMetadata::manufacturer).orElse(null);
+    }
+
+    @Test
     void registerCandidateDoesNotUpsertWhenDiscoveryHasNeitherVendorNorModel() {
         RecordingDeviceRepository deviceRepository = new RecordingDeviceRepository();
         DeviceRegistry withMetadata = new DeviceRegistry(List.of(), store, deviceRepository);
