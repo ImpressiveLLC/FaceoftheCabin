@@ -310,6 +310,53 @@ class TelemetryArchivalServiceTest {
         assertFalse(Files.exists(tempDir.resolve("incremental").resolve(".watermark")));
     }
 
+    // Compared as jsonb text by PostgreSQL, not by the JSON library under test: jsonb keeps every digit and the
+    // difference between 1 and 1.0, while jsonb equality and a double parser would not.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void bothExportsKeepEveryDigitAndTheKindOfEveryNumber(boolean incremental, @TempDir Path tempDir) throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        List<String> values = List.of(
+            "{\"version\":7,\"ratio\":0.1234567890123456789}",
+            "{\"version\":1.0,\"receivedKeys\":[\"power\"],\"retained\":false}",
+            "{\"version\":1,\"big\":12345678901234567890123,\"trailing\":2.500}");
+        for (int i = 0; i < values.size(); i++) {
+            insertEvent(jdbc, "e" + i, "2026-05-10T08:0" + i + ":00Z", "z2m-heater", "TELEMETRY", values.get(i));
+            jdbc.update("UPDATE cabin_event SET provenance = ?::jsonb WHERE event_id = ?", values.get(i), "e" + i);
+        }
+        List<Map<String, Object>> stored = jdbc.queryForList(
+            "SELECT payload::text AS payload, provenance::text AS provenance FROM cabin_event ORDER BY time");
+
+        List<String> lines = export(jdbc, tempDir, incremental);
+
+        assertEquals(stored.size(), lines.size());
+        for (int i = 0; i < lines.size(); i++) {
+            for (String column : List.of("payload", "provenance")) {
+                assertEquals(stored.get(i).get(column),
+                    jdbc.queryForObject("SELECT (?::jsonb -> ?)::text", String.class, lines.get(i), column), column);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aFailedExportKeepsEarlierOutputAndLeavesNoStagingFile(boolean incremental, @TempDir Path tempDir)
+            throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        insertEvent(jdbc, "earlier", "2026-04-10T08:00:00Z", "z2m-heater", "TELEMETRY", "{\"power\":0}");
+        if (incremental) export(jdbc, tempDir, true);
+        List<String> before = incremental ? export(jdbc, tempDir, true) : List.of();
+        insertEvent(jdbc, "good", "2026-05-10T08:00:00Z", "z2m-heater", "TELEMETRY", "{\"power\":0}");
+        insertEvent(jdbc, "bad", "2026-05-10T09:00:00Z", "z2m-heater", "TELEMETRY",
+            "{\"power\":" + "9".repeat(1100) + "}");
+
+        assertEquals(before, export(jdbc, tempDir, incremental));
+
+        try (var files = Files.walk(tempDir)) {
+            assertEquals(List.of(), files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".tmp")).toList());
+        }
+    }
+
     @Test
     void theExportReadsAnArchiveThatCarriesProvenance(@TempDir Path tempDir) throws Exception {
         JdbcTemplate jdbc = jdbc();
