@@ -319,7 +319,7 @@ public class DeviceRegistry {
         String manufacturer = stringAttr(attrs, "vendor");
         String model = stringAttr(attrs, "model");
         if (manufacturer != null || model != null) {
-            deviceRepository.upsert(deviceId, new DeviceMetadata(
+            deviceRepository.upsertDiscovered(deviceId, new DeviceMetadata(
                 manufacturer, model, null, Instant.now(), null, null, "system", null, 0));
         }
     }
