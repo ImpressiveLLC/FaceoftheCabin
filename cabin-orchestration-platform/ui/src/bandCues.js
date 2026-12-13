@@ -12,12 +12,34 @@ const REFRESH_MS = 60000;
 
 export const bandBound = (deviceId) => data.profiles[PROFILE_ID].bindings.includes(deviceId);
 
+const isZigbee = (id) => typeof id === "string" && id.startsWith("z2m-");
+
+function reportUrl(apiBase, id) {
+  const url = `${apiBase}/api/events?camera=${encodeURIComponent(id)}`;
+  return isZigbee(id)
+    ? `${url}&reportedField=${encodeURIComponent(FIELD)}&window=${LOOKBACK}&limit=1`
+    : `${url}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=5`;
+}
+
+// Zigbee snapshots include cached attributes. Only the adapter's top-level metadata
+// can attest that this report carried the field, including on an unchanged repeat.
+function reportedField(row) {
+  const p = row.provenance;
+  return row.eventType === "TELEMETRY" && Number.isFinite(row.payload?.[FIELD]) &&
+    p?.version === 1 && p.retained === false && Array.isArray(p.receivedKeys) &&
+    p.receivedKeys.every((key) => typeof key === "string") && p.receivedKeys.includes(FIELD);
+}
+
 // The time of the report that carried the value on screen, or null when no report is known to carry it.
 export function reportTime(rows, deviceId, shown) {
-  const value = readingNumber(shown);
+  const zigbee = isZigbee(deviceId);
+  const value = zigbee ? shown : readingNumber(shown);
+  if (!Number.isFinite(value)) return null;
   const row = Array.isArray(rows) && rows.find((r) =>
-    r?.sourceDeviceId === deviceId && readingNumber(r.payload?.[FIELD]) !== null);
-  return row && value !== null && readingNumber(row.payload[FIELD]) === value ? row.timestamp : null;
+    r?.sourceDeviceId === deviceId && (zigbee ? reportedField(r) : readingNumber(r.payload?.[FIELD]) !== null));
+  // Never search older reports for a match when the newest value disagrees with the tile.
+  if (zigbee && (typeof row?.timestamp !== "string" || !Number.isFinite(Date.parse(row.timestamp)))) return null;
+  return row && readingNumber(row.payload[FIELD]) === value ? row.timestamp : null;
 }
 
 function age(observedAt, now) {
@@ -74,8 +96,7 @@ export function useBandCues(devices, apiBase, authedFetch, signedIn) {
       if (cancelled) return;
       setWindows(details || {});
       if (!signedIn) return;
-      const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(
-        `${apiBase}/api/events?camera=${encodeURIComponent(id)}&eventTypePrefix=TELEMETRY&window=${LOOKBACK}&limit=5`)]));
+      const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(reportUrl(apiBase, id))]));
       if (!cancelled) setReports(Object.fromEntries(rows));
     };
     load();

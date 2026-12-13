@@ -13,7 +13,10 @@ const device = (humidity, deviceId = ID) => ({
   deviceId, name: "Synthetic Humidity", type: "TEMPERATURE_SENSOR", state: "ONLINE", location: "cabin",
   attributes: { enabled: true, temperature: 20, humidity },
 });
-const row = (humidity, timestamp = AT, sourceDeviceId = ID) => ({ sourceDeviceId, timestamp, payload: { humidity } });
+const row = (humidity, timestamp = AT, sourceDeviceId = ID) => ({
+  sourceDeviceId, timestamp, eventType: "TELEMETRY", payload: { humidity },
+  provenance: { version: 1, receivedKeys: ["humidity"], retained: false },
+});
 const stated = (minutes) => ({ source: "adapter", freshnessMinutes: minutes });
 const cue = (humidity, extra = {}) =>
   bandCue({ device: device(humidity), observedAt: AT, interval: stated(1560), now: NOW, signedIn: true, ...extra });
@@ -126,7 +129,7 @@ describe("the Monitoring tile", () => {
 
     expect(await screen.findByText("Humidity normal: Preferred moisture range")).toBeTruthy();
     expect(screen.getByText("reported 1 h ago")).toBeTruthy();
-    expect(urls(fetchMock).some((u) => u.includes(`/api/events?camera=${ID}&eventTypePrefix=TELEMETRY`))).toBe(true);
+    expect(urls(fetchMock).some((u) => u.includes(`/api/events?camera=${ID}&reportedField=humidity`))).toBe(true);
   });
 
   it("reads no events signed out, and does not say Normal", async () => {
