@@ -32,6 +32,7 @@ import java.util.function.Predicate;
 @CrossOrigin
 public class DeviceDiscoveryController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DeviceDiscoveryController.class);
     static final String UNKNOWN_RUN = "runId does not identify a completed discovery run for this device";
     static final String ALREADY_APPLIED =
         "This lookup was already applied. Check the device settings or look up again.";
@@ -235,7 +236,8 @@ public class DeviceDiscoveryController {
      * request for it is refused. Leaving runId out stays a manual correction.
      *
      * The whole read, check, save and mark sequence holds the device's lock, so overlapping requests for one device
-     * run one after the other. A mark that fails after a save is still not recovered.
+     * run one after the other. A mark that fails after a save is reported as receiptUnconfirmed and not recovered:
+     * the run stays unmarked, so a lost response or a direct second request can still apply it again.
      */
     @PostMapping("/{deviceId}/discovery/apply")
     public Map<String, Object> applyDiscovery(@PathVariable String deviceId, @RequestBody Map<String, Object> body) {
@@ -272,11 +274,30 @@ public class DeviceDiscoveryController {
                 case "replace" -> applyReplace(deviceId, existing, fields);
                 default -> throw new IllegalArgumentException("mode must be 'new' or 'replace'");
             };
-            if (runId != null) discoveryStore.markApplied((String) runId, Instant.now());
-            return Map.of("deviceId", deviceId, "changed", saved.changed(), "deviceLifecycle", saved.lifecycleState());
+            boolean recorded = runId == null || recordApplication((String) runId);
+            Map<String, Object> answer = new LinkedHashMap<>();
+            answer.put("deviceId", deviceId);
+            answer.put("changed", saved.changed());
+            answer.put("deviceLifecycle", saved.lifecycleState());
+            if (!recorded) answer.put("receiptUnconfirmed", true);
+            return answer;
         } catch (IllegalStateException | IllegalArgumentException e) {
             return Map.of("error", e.getMessage());
         }
+    }
+
+    /**
+     * The device is already saved when this runs, so a failure here is not a failure to apply. It is logged and the
+     * caller says the history is unconfirmed; the exception text stays on the server.
+     */
+    private boolean recordApplication(String runId) {
+        try {
+            if (discoveryStore.markApplied(runId, Instant.now())) return true;
+            log.warn("Lookup {} was applied but no readable run could be marked", runId);
+        } catch (RuntimeException e) {
+            log.warn("Lookup {} was applied but marking it failed", runId, e);
+        }
+        return false;
     }
 
     private DeviceRegistry.ConfigurationSaveResult applyNew(String deviceId, DeviceDescriptor existing,
