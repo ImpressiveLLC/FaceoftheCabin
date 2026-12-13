@@ -1,6 +1,7 @@
 package com.cabin.orchestrator.events;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.util.RawValue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -140,20 +141,31 @@ public class TelemetryArchivalService {
 
             List<Map<String, Object>> rows = jdbc.queryForList(
                 """
-                SELECT event_id, time, device_id, event_type, severity, payload FROM cabin_event
+                SELECT event_id, time, device_id, event_type, severity, payload, provenance FROM cabin_event
                 WHERE event_type = ? AND time > ? ORDER BY time
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(since));
 
             if (rows.isEmpty()) return;
 
+            // Serialized to a staging file first and appended only when every row succeeded: a row that cannot be
+            // serialized must not leave earlier rows appended, to be appended again on every retry from the unmoved
+            // watermark. A file, not memory, because a missing watermark exports the whole history at once.
             Path file = dir.resolve("incremental-" + LocalDate.now(ZoneOffset.UTC) + ".jsonl");
-            try (var writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
-                for (Map<String, Object> row : rows) {
-                    writer.write(mapper.writeValueAsString(rowToExportMap(row)));
-                    writer.write("\n");
+            Path staged = dir.resolve(".incremental.tmp");
+            try {
+                try (var writer = Files.newBufferedWriter(staged, StandardCharsets.UTF_8)) {
+                    for (Map<String, Object> row : rows) {
+                        writer.write(mapper.writeValueAsString(rowToExportMap(row)));
+                        writer.write("\n");
+                    }
                 }
+                try (var out = Files.newOutputStream(file,
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND)) {
+                    Files.copy(staged, out);
+                }
+            } finally {
+                Files.deleteIfExists(staged);
             }
 
             Object lastTime = rows.get(rows.size() - 1).get("time");
@@ -208,7 +220,7 @@ public class TelemetryArchivalService {
 
             List<Map<String, Object>> rows = jdbc.queryForList(
                 """
-                SELECT event_id, time, device_id, event_type, severity, payload FROM cabin_event
+                SELECT event_id, time, device_id, event_type, severity, payload, provenance FROM cabin_event
                 WHERE event_type = ? AND time >= ? AND time < ? ORDER BY time
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(start), Timestamp.from(end));
@@ -240,23 +252,30 @@ public class TelemetryArchivalService {
      */
     private void writeGzippedJsonl(Path file, List<Map<String, Object>> rows) throws IOException {
         Path tmp = file.resolveSibling(file.getFileName().toString() + ".tmp");
-        try (var out = Files.newOutputStream(tmp);
-             var gzip = new GZIPOutputStream(out);
-             Writer writer = new OutputStreamWriter(gzip, StandardCharsets.UTF_8)) {
-            for (Map<String, Object> row : rows) {
-                writer.write(mapper.writeValueAsString(rowToExportMap(row)));
-                writer.write("\n");
+        try {
+            try (var out = Files.newOutputStream(tmp);
+                 var gzip = new GZIPOutputStream(out);
+                 Writer writer = new OutputStreamWriter(gzip, StandardCharsets.UTF_8)) {
+                for (Map<String, Object> row : rows) {
+                    writer.write(mapper.writeValueAsString(rowToExportMap(row)));
+                    writer.write("\n");
+                }
             }
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
         }
-        Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
     }
 
     /**
      * device_id is nullable in the real schema, so this can't use Map.of()
      * (throws on a null value) -- same reasoning CabinEventService's own
      * row-mapping code already works around for the same column.
+     * <p>
+     * "provenance" is written as stored, whatever its version or shape, and left out for a row that has none: it is
+     * the only record of which payload values the message carried, and it is never worked out from the payload.
      */
-    private Map<String, Object> rowToExportMap(Map<String, Object> row) {
+    private Map<String, Object> rowToExportMap(Map<String, Object> row) throws IOException {
         Object time = row.get("time");
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eventId", row.get("event_id"));
@@ -264,22 +283,20 @@ public class TelemetryArchivalService {
         out.put("deviceId", row.get("device_id"));
         out.put("eventType", row.get("event_type"));
         out.put("severity", row.get("severity"));
-        out.put("payload", parsePayload(row.get("payload")));
+        out.put("payload", storedJson(row.get("payload")));
+        if (row.get("provenance") != null) out.put("provenance", storedJson(row.get("provenance")));
         return out;
     }
 
-    // payload comes back from the JDBC driver as a PGobject (jsonb), not a
-    // String -- same quirk CabinEventService.parseJson() already handles.
-    // Parsed back into a real tree here (not left as an escaped string) so
-    // it nests as genuine JSON in the export, not double-encoded text.
-    private Object parsePayload(Object payload) {
-        if (payload == null) return Map.of();
-        String json = payload.toString();
+    // A jsonb column comes back from the JDBC driver as a PGobject whose text is the stored value. That text is
+    // written as it is, so no number passes through a double: every digit survives and 1.0 never becomes 1. It is
+    // parsed only to check it can be read back; a value that cannot fails the export, because writing an empty
+    // object in its place would count the row as exported and the monthly job would then delete the only copy.
+    private Object storedJson(Object column) throws IOException {
+        if (column == null) return Map.of();
+        String json = column.toString();
         if (json.isBlank()) return Map.of();
-        try {
-            return mapper.readTree(json);
-        } catch (Exception e) {
-            return Map.of();
-        }
+        mapper.readTree(json);
+        return new RawValue(json);
     }
 }
