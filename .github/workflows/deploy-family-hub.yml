@@ -54,6 +54,7 @@ jobs:
             family-hub \
             cabin-orchestration-platform/ui \
             cabin-orchestration-platform/contracts \
+            docs/governance/verification/measurement-attention/oracle-cases.json \
             cabin-orchestration-platform/infra/docker-compose.yml \
             cabin-orchestration-platform/infra/docker-compose.m920q.yml \
             scripts/deploy-ui.sh
