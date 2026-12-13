@@ -302,6 +302,12 @@ class SafetyGuard(unittest.TestCase):
 
 
 class SeedRules(unittest.TestCase):
+    def test_exact_exclusions_take_precedence_over_the_substring_rules(self):
+        ids = [rule["id"] for rule in yaml.safe_load(SEED)["match_rules"]]
+        for exact in ("ha-18-temperature-delta", "ha-19-absolute-humidity"):
+            for substring in ("ha-09-temperature", "ha-10-humidity"):
+                self.assertLess(ids.index(exact), ids.index(substring))
+
     def test_every_inferType_site_is_present_with_unique_rule_ids(self):
         rules = yaml.safe_load(SEED)["match_rules"]
         by_site = {}

@@ -270,9 +270,18 @@ public class HomeAssistantDiscoveryService {
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), attrs);
             if (notAmbient) attrs.remove("temperature");
             boolean unsupported = isNotAmbientClass(domain, entity.attributes());
-            if (unsupported) {
+            // A poll with no class, or a null one (an unavailable entity), says nothing new, so an earlier block holds.
+            boolean classAbsent = entity.attributes().get("device_class") == null
+                || String.valueOf(entity.attributes().get("device_class")).isBlank();
+            DeviceStatus before = registry.get(id);
+            boolean blocked = unsupported || classAbsent && before != null
+                && UNSUPPORTED_CLASS.equals(before.attributes().get("measurementStatus"));
+            // Removed from this poll's attributes too: they are what gets published.
+            if (blocked) {
                 attrs.remove("temperature");
                 attrs.remove("humidity");
+            }
+            if (unsupported) {
                 // Declares no quantity, so a record still typed as a temperature sensor offers no temperature trigger.
                 attrs.put("sourceReportedFields", List.of());
                 attrs.put("measurementStatus", UNSUPPORTED_CLASS);
@@ -289,17 +298,13 @@ public class HomeAssistantDiscoveryService {
                 if (!attrs.containsKey(field)) merged.remove(field);
             }
             if (notAmbient) merged.remove("temperature");
-            if (UNSUPPORTED_CLASS.equals(merged.get("measurementStatus"))) {
-                // A poll with no class at all (an unavailable entity) says nothing new, so the block holds.
-                boolean classReturned = !unsupported
-                    && !String.valueOf(entity.attributes().getOrDefault("device_class", "")).isBlank();
-                if (classReturned) {
-                    merged.remove("measurementStatus");
-                    merged.remove("sourceReportedFields");
-                } else {
-                    merged.remove("temperature");
-                    merged.remove("humidity");
-                }
+            if (blocked) {
+                merged.remove("temperature");
+                merged.remove("humidity");
+            } else if (UNSUPPORTED_CLASS.equals(merged.get("measurementStatus"))) {
+                // Another class is reported again: withdraw the empty declaration.
+                merged.remove("measurementStatus");
+                merged.remove("sourceReportedFields");
             }
             // Written to the registry only, not to `attrs`: no event payload or workflow input changes.
             exposeBinaryValue(location, entity, merged);

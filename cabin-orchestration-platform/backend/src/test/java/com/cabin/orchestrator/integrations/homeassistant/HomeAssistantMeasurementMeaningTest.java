@@ -114,7 +114,18 @@ class HomeAssistantMeasurementMeaningTest {
             report(entity, c[2], c[3], "9");
             assertThat(registry.get(id).type()).as("no automatic retyping").isEqualTo(stored);
             assertNoAmbient(id);
-            // An unavailable poll may carry no class or unit at all: the block must hold.
+            // A poll may carry no class or an explicit null, and still an attribute with an ambient name: the block
+            // must hold in the published event as well as in the registry.
+            Map<String, Object> nullClass = new HashMap<>();
+            nullClass.put("device_class", null);
+            nullClass.put(c[4], 11);
+            report(entity, Map.of(c[4], 9), "unavailable");
+            assertNoAmbient(id);
+            report(entity, Map.of(c[4], 10), "10");
+            assertNoAmbient(id);
+            report(entity, nullClass, "11");
+            assertNoAmbient(id);
+            assertThat(events.published.getLast().payload()).containsEntry("value", "11");
             report(entity, Map.of(), "unavailable");
             assertNoAmbient(id);
             report(entity, c[2], c[3], "unavailable");
