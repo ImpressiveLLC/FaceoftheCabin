@@ -8,6 +8,7 @@ import com.cabin.orchestrator.devices.model.DeviceLifecycleAction;
 import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.integrations.discovery.DiscoveryServiceClient;
+import com.cabin.orchestrator.integrations.homeassistant.HomeAssistantAdapter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -33,7 +34,7 @@ class DeviceDiscoveryApplyTest {
     private final DeviceRegistry registry = new DeviceRegistry(List.of());
     private final JdbcDeviceDiscoveryStore store = mock(JdbcDeviceDiscoveryStore.class);
     private final DeviceDiscoveryController controller =
-        new DeviceDiscoveryController(registry, store, mock(DiscoveryServiceClient.class));
+        new DeviceDiscoveryController(registry, store, mock(DiscoveryServiceClient.class), new HomeAssistantAdapter());
 
     @BeforeEach
     void theRunIsACompletedRunOfThisDevice() {

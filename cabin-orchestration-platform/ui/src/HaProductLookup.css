@@ -1,0 +1,60 @@
+.ha-product {
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  color: var(--text-muted);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ha-product h4, .ha-product a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  margin: 0;
+}
+.ha-product > button { justify-self: start; min-height: 36px; }
+.ha-product h4 { font-size: 14px; }
+.ha-product h4 svg { flex: none; color: var(--accent-hover); }
+.ha-product form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px;
+}
+.ha-product form label { display: grid; gap: 4px; font-size: 12px; min-width: 0; }
+.ha-product form input {
+  min-width: 0;
+  width: 100%;
+  background: var(--control-surface);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 8px;
+  font-size: 16px;
+}
+.ha-product form :is(button, input) { min-height: 38px; }
+.ha-product :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.ha-product [role="status"] { color: var(--text); }
+.ha-product [role="status"]:empty { margin-top: -8px; }
+.ha-product ul { list-style: none; margin: 0; padding: 0; max-height: min(18rem, 40vh); overflow-y: auto; }
+.ha-product li { display: grid; gap: 2px; border-top: 1px solid var(--border); padding: 8px 0; }
+.ha-product li b { color: var(--text); }
+.ha-product li a { justify-self: start; text-underline-offset: 3px; min-height: 28px; }
+.ha-product small { font-size: 12px; }
+.ha-found-list, .ha-found-device { width: 100%; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.ha-found-device .pairing-found-row { flex-wrap: wrap; }
+.ha-disclosure summary { font-size: 13px; cursor: pointer; padding: 8px 0; }
+.ha-disclosure summary:focus-visible { outline: 2px solid var(--border-focus); }
+@container (max-width: 390px) {
+  .ha-product form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ha-product form button { grid-column: 1 / -1; justify-content: center; }
+  .ha-product form :is(button, input) { min-height: 44px; }
+}

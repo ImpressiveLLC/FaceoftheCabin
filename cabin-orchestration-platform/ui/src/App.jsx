@@ -3,6 +3,7 @@ import UnicornPongEntry from "./UnicornPongEntry.jsx";
 import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
 import { cameraDisplayName, cameraEventLabel } from "./cameraEventPresentation";
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
+import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
 import "./releaseIdentity";
@@ -4363,7 +4364,7 @@ function DmChangeView({ groups, deviceFilter, searchActive, selected, onSelect, 
 }
 
 // ── L2/L3: Add ──
-function DmAddView({ onDone, auth }) {
+export function DmAddView({ onDone, auth }) {
   const [mode, setMode] = useState(null); // null | "zigbee" | "netscan" | "manual" | "platform"
   return (
     <div className="dm-add-root">
@@ -4410,6 +4411,87 @@ export function pairingRefusedMessage(status) {
   return `The hub refused to open the pairing window (HTTP ${status}). Nothing is pairing.`;
 }
 
+// Keep each lookup mounted across discovery polls and the transition to the results screen.
+function OnboardingResults({ devices, auth, done, countdown, pairing, onStop, onAgain, onDone }) {
+  const count = devices.length;
+  const noun = count === 1 ? "device" : "devices";
+  return (
+    <div className="pairing-container">
+      <div className={done ? "pairing-card" : "pairing-card pairing-active"}>
+        {done ? <>
+          <CheckCircle size={36} className="pairing-icon pairing-success"/>
+          <h3>{pairing ? "Paired" : "Found"} {count} {noun}!</h3>
+        </> : <>
+          <div className="pairing-countdown">{countdown}</div>
+          <p className="pairing-status">{pairing ? "Pairing window open \u2014 put device into pairing mode now" : "Scanning this network for devices\u2026"}</p>
+        </>}
+        {count > 0 && (
+          <div className={done ? "ha-found-list" : "pairing-found"}>
+            {!done && <strong>New {noun} found:</strong>}
+            {devices.map(d => (
+              <div className="ha-found-device" key={JSON.stringify([d.location, d.deviceId])}>
+                <div className="pairing-found-row">
+                  <CheckCircle size={done ? 13 : 14} className="found-check"/> {d.name}{!done && " (" + d.deviceId + ")"}
+                </div>
+                <HaProductLookup auth={auth} deviceId={d.deviceId} location={d.location} compact
+                  apiBase={d.location === "home" ? LOCATIONS.home.apiBase : LOCATIONS.cabin.apiBase} />
+              </div>
+            ))}
+          </div>
+        )}
+        {done ? (
+          <div className="pairing-choices">
+            <button className="btn-secondary" onClick={onAgain}>{pairing ? "Add another" : "Scan again"}</button>
+            <button className="btn-primary" onClick={onDone}>See all devices</button>
+          </div>
+        ) : <button className="btn-ghost" onClick={onStop}>Stop early</button>}
+      </div>
+    </div>
+  );
+}
+
+// An unavailable baseline must never make every existing device appear newly added.
+async function onboardingInventory(send) {
+  try {
+    const response = await send(`${LOCATIONS.cabin.apiBase}/api/devices`);
+    if (!response.ok) return null;
+    const devices = await response.json();
+    return Array.isArray(devices) && devices.every(d => typeof d?.deviceId === "string" && d.deviceId.trim())
+      ? devices : null;
+  } catch {
+    return null;
+  }
+}
+
+// A delayed response belongs only to the window that requested it.
+function useOnboardingPoll(send, setDevices) {
+  const generation = useRef(0);
+  const interval = useRef(null);
+  function stop() {
+    generation.current++;
+    clearInterval(interval.current);
+  }
+  useEffect(() => stop, []);
+  function begin() {
+    stop();
+    const id = generation.current;
+    return () => generation.current === id;
+  }
+  function watch(current, baseline) {
+    let busy = false;
+    interval.current = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      const all = await onboardingInventory(send);
+      busy = false;
+      if (!current() || !all) return;
+      const found = all.filter(d => !baseline.has(d.deviceId));
+      if (found.length) setDevices(found);
+    }, 3000);
+  }
+  return { begin, watch, stop };
+}
+
 export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for src/App.test.jsx
   const doFetch = auth?.authedFetch || fetch;
   const PAIR_DURATION = 254; // seconds (~4m14s)
@@ -4419,15 +4501,18 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
   const [afterChoice, setAfterChoice] = useState(null); // "another" | "configure" | "seeall"
   const [startError, setStartError] = useState(null);
   const timerRef = useRef(null);
-  const pollRef  = useRef(null);
-  const prevIds  = useRef(null);
+  const poll = useOnboardingPoll(doFetch, setNewDevices);
 
   const startPairing = async () => {
     setStartError(null);
-    // Snapshot current device IDs before opening window
-    const snap = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-      .then(r => r.json()).catch(() => []);
-    prevIds.current = new Set(snap.map(d => d.deviceId));
+    const current = poll.begin();
+    const snap = await onboardingInventory(doFetch);
+    if (!current()) return;
+    if (!snap) {
+      setStartError("Could not read the device list. Check the connection and try again.");
+      return;
+    }
+    const prevIds = new Set(snap.map(d => d.deviceId));
 
     let opened;
     try {
@@ -4440,6 +4525,7 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
       setStartError("The hub could not be reached, so no pairing window was opened. Check the connection, then try again.");
       return;
     }
+    if (!current()) return;
     if (!opened.ok) { setStartError(pairingRefusedMessage(opened.status)); return; }
     setPhase("pairing");
     setSeconds(PAIR_DURATION);
@@ -4447,23 +4533,18 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     // Countdown
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); poll.stop(); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
     // Poll for new devices every 3s
-    pollRef.current = setInterval(async () => {
-      const all = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-        .then(r => r.json()).catch(() => []);
-      const found = all.filter(d => !prevIds.current.has(d.deviceId));
-      if (found.length > 0) setNewDevices(found);
-    }, 3000);
+    poll.watch(current, prevIds);
   };
 
   const stopPairing = async () => {
     clearInterval(timerRef.current);
-    clearInterval(pollRef.current);
+    poll.stop();
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/permit-join`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4472,7 +4553,7 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     setPhase("done");
   };
 
-  useEffect(() => () => { clearInterval(timerRef.current); clearInterval(pollRef.current); }, []);
+  useEffect(() => () => { clearInterval(timerRef.current); }, []);
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
@@ -4493,57 +4574,22 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     </div>
   );
 
-  if (phase === "pairing") return (
-    <div className="pairing-container">
-      <div className="pairing-card pairing-active">
-        <div className="pairing-countdown">{mins}:{secs}</div>
-        <p className="pairing-status">Pairing window open — put device into pairing mode now</p>
-        {newDevices.length > 0 && (
-          <div className="pairing-found">
-            <strong>New device{newDevices.length > 1 ? "s" : ""} found:</strong>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={14} className="found-check"/> {d.name} ({d.deviceId})
-              </div>
-            ))}
-          </div>
-        )}
-        <button className="btn-ghost" onClick={stopPairing}>Stop early</button>
-      </div>
-    </div>
+  if (phase === "pairing" || newDevices.length > 0) return (
+    <OnboardingResults pairing devices={newDevices} auth={auth} done={phase === "done"}
+      countdown={mins + ":" + secs} onStop={stopPairing} onDone={onDone}
+      onAgain={() => { setPhase("idle"); setNewDevices([]); }} />
   );
 
-  // phase === "done"
   return (
     <div className="pairing-container">
       <div className="pairing-card">
-        {newDevices.length > 0 ? (
-          <>
-            <CheckCircle size={36} className="pairing-icon pairing-success"/>
-            <h3>Paired {newDevices.length} device{newDevices.length > 1 ? "s" : ""}!</h3>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={13} className="found-check"/> {d.name}
-              </div>
-            ))}
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => { setPhase("idle"); setNewDevices([]); }}>
-                Add another
-              </button>
-              <button className="btn-primary" onClick={onDone}>See all devices</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Clock size={36} className="pairing-icon"/>
-            <h3>Pairing window closed</h3>
-            <p className="config-hint">No new devices were found. Make sure the device is in pairing mode before opening the window.</p>
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
-              <button className="btn-ghost" onClick={onBack}>Back</button>
-            </div>
-          </>
-        )}
+        <Clock size={36} className="pairing-icon"/>
+        <h3>Pairing window closed</h3>
+        <p className="config-hint">No new devices were found. Make sure the device is in pairing mode before opening the window.</p>
+        <div className="pairing-choices">
+          <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
+          <button className="btn-ghost" onClick={onBack}>Back</button>
+        </div>
       </div>
     </div>
   );
@@ -4566,40 +4612,42 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
   const [secondsLeft, setSeconds] = useState(SCAN_DURATION);
   const [newDevices, setNewDevices] = useState([]);
   const timerRef = useRef(null);
-  const pollRef  = useRef(null);
-  const prevIds  = useRef(null);
+  const poll = useOnboardingPoll(doFetch, setNewDevices);
 
+  const [startError, setStartError] = useState(null);
   const startScan = async () => {
-    const snap = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-      .then(r => r.json()).catch(() => []);
-    prevIds.current = new Set(snap.map(d => d.deviceId));
+    setStartError(null);
+    const current = poll.begin();
+    const snap = await onboardingInventory(doFetch);
+    if (!current()) return;
+    if (!snap) {
+      setStartError("Could not read the device list. Check the connection and try again.");
+      return;
+    }
+    const prevIds = new Set(snap.map(d => d.deviceId));
 
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/network-scan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enable: true, duration: SCAN_DURATION })
     });
+    if (!current()) return;
     setPhase("scanning");
     setSeconds(SCAN_DURATION);
 
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); poll.stop(); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
-    pollRef.current = setInterval(async () => {
-      const all = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-        .then(r => r.json()).catch(() => []);
-      const found = all.filter(d => !prevIds.current.has(d.deviceId));
-      if (found.length > 0) setNewDevices(found);
-    }, 3000);
+    poll.watch(current, prevIds);
   };
 
   const stopScan = async () => {
     clearInterval(timerRef.current);
-    clearInterval(pollRef.current);
+    poll.stop();
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/network-scan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4608,7 +4656,7 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
     setPhase("done");
   };
 
-  useEffect(() => () => { clearInterval(timerRef.current); clearInterval(pollRef.current); }, []);
+  useEffect(() => () => { clearInterval(timerRef.current); }, []);
 
   const mins = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const secs = String(secondsLeft % 60).padStart(2, "0");
@@ -4621,6 +4669,7 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
         <h3>Scan for Devices</h3>
         <p>Actively looks for devices already on this network (smart speakers, TVs, printers, HomeKit/Matter accessories, and similar) — no pairing mode needed, just power the device on and make sure it's joined the WiFi.</p>
         <p className="config-hint">Scans for 4 minutes 14 seconds.</p>
+        {startError && <p className="config-hint pairing-error" role="alert">{startError}</p>}
         <button className="btn-primary pairing-start-btn" onClick={startScan}>
           Start scan
         </button>
@@ -4628,57 +4677,22 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
     </div>
   );
 
-  if (phase === "scanning") return (
-    <div className="pairing-container">
-      <div className="pairing-card pairing-active">
-        <div className="pairing-countdown">{mins}:{secs}</div>
-        <p className="pairing-status">Scanning this network for devices…</p>
-        {newDevices.length > 0 && (
-          <div className="pairing-found">
-            <strong>New device{newDevices.length > 1 ? "s" : ""} found:</strong>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={14} className="found-check"/> {d.name} ({d.deviceId})
-              </div>
-            ))}
-          </div>
-        )}
-        <button className="btn-ghost" onClick={stopScan}>Stop early</button>
-      </div>
-    </div>
+  if (phase === "scanning" || newDevices.length > 0) return (
+    <OnboardingResults devices={newDevices} auth={auth} done={phase === "done"}
+      countdown={mins + ":" + secs} onStop={stopScan} onDone={onDone}
+      onAgain={() => { setPhase("idle"); setNewDevices([]); }} />
   );
 
-  // phase === "done"
   return (
     <div className="pairing-container">
       <div className="pairing-card">
-        {newDevices.length > 0 ? (
-          <>
-            <CheckCircle size={36} className="pairing-icon pairing-success"/>
-            <h3>Found {newDevices.length} device{newDevices.length > 1 ? "s" : ""}!</h3>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={13} className="found-check"/> {d.name}
-              </div>
-            ))}
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => { setPhase("idle"); setNewDevices([]); }}>
-                Scan again
-              </button>
-              <button className="btn-primary" onClick={onDone}>See all devices</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Clock size={36} className="pairing-icon"/>
-            <h3>Scan finished</h3>
-            <p className="config-hint">No new devices were found. Make sure the device is powered on and already connected to this WiFi network.</p>
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
-              <button className="btn-ghost" onClick={onBack}>Back</button>
-            </div>
-          </>
-        )}
+        <Clock size={36} className="pairing-icon"/>
+        <h3>Scan finished</h3>
+        <p className="config-hint">No new devices were found. Make sure the device is powered on and already connected to this WiFi network.</p>
+        <div className="pairing-choices">
+          <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
+          <button className="btn-ghost" onClick={onBack}>Back</button>
+        </div>
       </div>
     </div>
   );
@@ -4738,6 +4752,7 @@ function ManualAddForm({ onBack, onDone, auth }) {
             placeholder="HA entity_id, MQTT topic, or RTSP URL"
             onChange={e=>setForm({...form,connectionString:e.target.value})}/>
         </label>
+        <HaProductLookup auth={auth} apiBase={apiBase} location={form.location} />
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onBack}>Cancel</button>
           <button className="btn-primary" onClick={submit} disabled={saving || !form.deviceId || !form.name}>
@@ -5768,6 +5783,8 @@ function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
             <button className="btn-secondary" onClick={onClose}>Close</button>
           </div>
         )}
+
+        <HaProductLookup auth={auth} apiBase={apiBase} location={device.location} deviceId={device.deviceId} />
 
         {status === "ok" && match && (
           <div className="discovery-result">

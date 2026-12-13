@@ -10,6 +10,7 @@ import com.cabin.orchestrator.devices.model.DeviceDiscoveryResult;
 import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.integrations.discovery.DiscoveryServiceClient;
+import com.cabin.orchestrator.integrations.homeassistant.HomeAssistantAdapter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -64,7 +65,7 @@ class DeviceDiscoveryControllerTest {
     }
 
     private DeviceDiscoveryController newController(DeviceRegistry registry) {
-        return new DeviceDiscoveryController(registry, newStore(), new DiscoveryServiceClient());
+        return new DeviceDiscoveryController(registry, newStore(), new DiscoveryServiceClient(), new HomeAssistantAdapter());
     }
 
     @Test

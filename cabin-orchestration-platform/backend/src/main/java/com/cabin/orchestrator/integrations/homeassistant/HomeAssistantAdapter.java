@@ -80,12 +80,46 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
             connectTimeoutSeconds > 0 ? connectTimeoutSeconds : 3, readTimeoutSeconds > 0 ? readTimeoutSeconds : 30));
     }
     private final ObjectMapper jsonMapper = new ObjectMapper();
+    private final RestTemplate identityRest = new RestTemplate(boundedFactory(2, 3));
 
     private static org.springframework.http.client.SimpleClientHttpRequestFactory boundedFactory(int connectSeconds, int readSeconds) {
         org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
         factory.setConnectTimeout((int) Math.min(Integer.MAX_VALUE, connectSeconds * 1_000L));
         factory.setReadTimeout((int) Math.min(Integer.MAX_VALUE, readSeconds * 1_000L));
         return factory;
+    }
+
+    /** On-demand only. Resolve one registered entity without enumerating states or triggering discovery. */
+    public Map<String, Object> productIdentity(DeviceDescriptor descriptor) {
+        String location = descriptor.location();
+        String entity = descriptor.connectionString();
+        if (!"ha_rest".equals(descriptor.protocolAdapter())
+                || !("cabin".equals(location) || "home".equals(location))
+                || entity == null || entity.length() > 255
+                || !entity.matches("[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z0-9]+(?:_[a-z0-9]+)*")) {
+            return Map.of();
+        }
+        String token = tokenFor(location);
+        if (token == null || token.isBlank()) return Map.of();
+
+        // Only the validated entity id enters the fixed template. No user-provided expressions.
+        String template = "{% set d = device_id('" + entity + "') %}"
+            + "{{ dict(manufacturer=device_attr(d, 'manufacturer'), model_id=device_attr(d, 'model_id'), "
+            + "model=device_attr(d, 'model')) | tojson if d else '{}' }}";
+        try {
+            HttpHeaders headers = bearerHeaders(token);
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            ResponseEntity<String> response = identityRest.exchange(urlFor(location) + "/api/template", HttpMethod.POST,
+                new HttpEntity<>(Map.of("template", template), headers), String.class);
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) return Map.of();
+            JsonNode data = jsonMapper.readTree(response.getBody());
+            String model = data.path("model_id").textValue();
+            if (model == null || model.isBlank()) model = data.path("model").textValue();
+            return Map.of("vendor", Objects.toString(data.path("manufacturer").textValue(), ""),
+                "model", Objects.toString(model, ""));
+        } catch (org.springframework.web.client.RestClientException | com.fasterxml.jackson.core.JsonProcessingException e) {
+            return Map.of();
+        }
     }
 
     public record DiscoveredEntity(String entityId, String state, Map<String, Object> attributes) {}
