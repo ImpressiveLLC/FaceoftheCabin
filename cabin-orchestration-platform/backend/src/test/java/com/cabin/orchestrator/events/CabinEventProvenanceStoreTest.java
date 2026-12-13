@@ -97,6 +97,28 @@ class CabinEventProvenanceStoreTest {
     }
 
     @Test
+    void aStoredValueWithInexactTypesReadsAsUnknownAndKeepsTheEvent() {
+        CabinEventService service = new CabinEventService(jdbc);
+        service.save(event(Instant.now().minusSeconds(5), null));
+        for (String stored : List.of(
+                "{\"version\":1,\"receivedKeys\":[\"humidity\"]}",
+                "{\"version\":1,\"receivedKeys\":[\"humidity\"],\"retained\":null}",
+                "{\"version\":1,\"receivedKeys\":[\"humidity\"],\"retained\":\"false\"}",
+                "{\"version\":1,\"receivedKeys\":[1],\"retained\":false}",
+                "\"humidity\"")) {
+            jdbc.update("UPDATE cabin_event SET provenance = ?::jsonb", stored);
+            assertThat(read(service)).as(stored).singleElement().satisfies(event -> {
+                assertThat(event.provenance()).isNull();
+                assertThat(event.payload()).containsEntry("humidity", 45);
+            });
+        }
+        jdbc.update("UPDATE cabin_event SET provenance = ?::jsonb",
+            "{\"version\":1,\"receivedKeys\":[\"humidity\"],\"retained\":false}");
+        assertThat(read(service)).singleElement().extracting(CabinEvent::provenance)
+            .isEqualTo(new CabinEvent.Provenance(1, List.of("humidity"), false));
+    }
+
+    @Test
     void thePreviousBackendStillStartsAndInsertsAfterTheUpgrade() {
         CabinEventService service = new CabinEventService(jdbc);
         jdbc.execute(PREVIOUS_TABLE);
