@@ -16,7 +16,12 @@ function checkControl(bundle) {
   expect(new Set(cases.map(c => c.id)).size).toBe(cases.length);
   for (const c of cases) {
     expect(c.input.measurement).toBe("relative_humidity");
-    expect(evaluate(c, bundle).actual, c.id).toMatchObject(c.expected);
+    const result = evaluate(c, bundle);
+    expect(result.actual, c.id).toMatchObject(c.expected);
+    // Invalid values must reach assessment. A missing binding can also return Unclassified.
+    if (c.expected.eligible === false) {
+      expect(result.reason, c.id).toBe(typeof c.input.value === "number" ? "out_of_domain" : "no_value");
+    }
   }
 }
 
