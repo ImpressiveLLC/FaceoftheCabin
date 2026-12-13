@@ -232,11 +232,17 @@ public class DeviceDiscoveryController {
      *
      * A request that names a runId must name a completed run of this device, checked before anything is
      * written (W-222); null, blank and non-string values are refused too. A run is applied once: a later
-     * request for it is refused. Concurrent requests are not guarded. Leaving runId out stays a manual
-     * correction.
+     * request for it is refused. Leaving runId out stays a manual correction.
+     *
+     * The whole read, check, save and mark sequence holds the device's lock, so overlapping requests for one device
+     * run one after the other. A mark that fails after a save is still not recovered.
      */
     @PostMapping("/{deviceId}/discovery/apply")
     public Map<String, Object> applyDiscovery(@PathVariable String deviceId, @RequestBody Map<String, Object> body) {
+        return registry.withDeviceLock(deviceId, () -> applyWhileLocked(deviceId, body));
+    }
+
+    private Map<String, Object> applyWhileLocked(String deviceId, Map<String, Object> body) {
         Object runId = body.get("runId");
         String mode = String.valueOf(body.get("mode"));
         @SuppressWarnings("unchecked")
