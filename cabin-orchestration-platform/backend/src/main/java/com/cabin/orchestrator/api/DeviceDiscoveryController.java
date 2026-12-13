@@ -33,6 +33,8 @@ import java.util.function.Predicate;
 public class DeviceDiscoveryController {
 
     static final String UNKNOWN_RUN = "runId does not identify a completed discovery run for this device";
+    static final String ALREADY_APPLIED =
+        "This lookup was already applied. Check the device settings or look up again.";
 
     private final DeviceRegistry registry;
     private final JdbcDeviceDiscoveryStore discoveryStore;
