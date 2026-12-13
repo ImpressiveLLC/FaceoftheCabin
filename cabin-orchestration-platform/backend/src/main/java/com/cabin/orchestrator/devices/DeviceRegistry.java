@@ -892,6 +892,16 @@ public class DeviceRegistry {
         return Optional.ofNullable(descriptors.get(deviceId));
     }
 
+    /**
+     * Runs work that reads this device and then writes it as one step: the registry's own changes to the same device
+     * wait, and the work may call them. Other devices do not wait. One backend instance only.
+     */
+    public <T> T withDeviceLock(String deviceId, java.util.function.Supplier<T> work) {
+        synchronized (lockFor(deviceId)) {
+            return work.get();
+        }
+    }
+
     private Object lockFor(String deviceId) {
         return deviceLocks.computeIfAbsent(deviceId, ignored -> new Object());
     }
