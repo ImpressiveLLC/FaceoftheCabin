@@ -1,7 +1,7 @@
 name: Cabin UI PR checks
 on:
   pull_request:
-    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', '.github/workflows/kiosk-cabin-ui.yml', 'docs/ontology.yaml', 'docs/ontology/**', 'scripts/ontology/**', 'docs/governance/proposals/2026-12-08-mobile-layout-acceptance.md']
+    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', '.github/workflows/kiosk-cabin-ui.yml', 'docs/governance/verification/measurement-attention/**', 'docs/ontology.yaml', 'docs/ontology/**', 'scripts/ontology/**', 'docs/governance/proposals/2026-12-08-mobile-layout-acceptance.md']
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,16 @@ jobs:
           node-version: '22'
       - run: npm ci
         working-directory: cabin-orchestration-platform/ui
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Regenerate isolated W-235 humidity cases for the UI contract
+        run: |
+          python -m pip install pyyaml jsonschema
+          python scripts/ontology/attention_mutants.py "$RUNNER_TEMP/rh-bundles"
       - run: npm test
+        env:
+          W235_RH_BUNDLES: ${{ runner.temp }}/rh-bundles
         working-directory: cabin-orchestration-platform/ui
       - run: npm run build
         working-directory: cabin-orchestration-platform/ui
