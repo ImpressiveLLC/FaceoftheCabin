@@ -4450,6 +4450,19 @@ function OnboardingResults({ devices, auth, done, countdown, pairing, onStop, on
   );
 }
 
+// An unavailable baseline must never make every existing device appear newly added.
+async function onboardingInventory(send) {
+  try {
+    const response = await send(`${LOCATIONS.cabin.apiBase}/api/devices`);
+    if (!response.ok) return null;
+    const devices = await response.json();
+    return Array.isArray(devices) && devices.every(d => typeof d?.deviceId === "string" && d.deviceId.trim())
+      ? devices : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for src/App.test.jsx
   const doFetch = auth?.authedFetch || fetch;
   const PAIR_DURATION = 254; // seconds (~4m14s)
@@ -4460,14 +4473,15 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
   const [startError, setStartError] = useState(null);
   const timerRef = useRef(null);
   const pollRef  = useRef(null);
-  const prevIds  = useRef(null);
 
   const startPairing = async () => {
     setStartError(null);
-    // Snapshot current device IDs before opening window
-    const snap = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-      .then(r => r.json()).catch(() => []);
-    prevIds.current = new Set(snap.map(d => d.deviceId));
+    const snap = await onboardingInventory(doFetch);
+    if (!snap) {
+      setStartError("Could not read the device list. Check the connection and try again.");
+      return;
+    }
+    const prevIds = new Set(snap.map(d => d.deviceId));
 
     let opened;
     try {
@@ -4487,16 +4501,16 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     // Countdown
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); clearInterval(pollRef.current); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
     // Poll for new devices every 3s
     pollRef.current = setInterval(async () => {
-      const all = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-        .then(r => r.json()).catch(() => []);
-      const found = all.filter(d => !prevIds.current.has(d.deviceId));
+      const all = await onboardingInventory(doFetch);
+      if (!all) return;
+      const found = all.filter(d => !prevIds.has(d.deviceId));
       if (found.length > 0) setNewDevices(found);
     }, 3000);
   };
@@ -4572,12 +4586,16 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
   const [newDevices, setNewDevices] = useState([]);
   const timerRef = useRef(null);
   const pollRef  = useRef(null);
-  const prevIds  = useRef(null);
 
+  const [startError, setStartError] = useState(null);
   const startScan = async () => {
-    const snap = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-      .then(r => r.json()).catch(() => []);
-    prevIds.current = new Set(snap.map(d => d.deviceId));
+    setStartError(null);
+    const snap = await onboardingInventory(doFetch);
+    if (!snap) {
+      setStartError("Could not read the device list. Check the connection and try again.");
+      return;
+    }
+    const prevIds = new Set(snap.map(d => d.deviceId));
 
     await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices/network-scan`, {
       method: "POST",
@@ -4589,15 +4607,15 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
 
     timerRef.current = setInterval(() => {
       setSeconds(s => {
-        if (s <= 1) { clearInterval(timerRef.current); setPhase("done"); return 0; }
+        if (s <= 1) { clearInterval(timerRef.current); clearInterval(pollRef.current); setPhase("done"); return 0; }
         return s - 1;
       });
     }, 1000);
 
     pollRef.current = setInterval(async () => {
-      const all = await doFetch(`${LOCATIONS.cabin.apiBase}/api/devices`)
-        .then(r => r.json()).catch(() => []);
-      const found = all.filter(d => !prevIds.current.has(d.deviceId));
+      const all = await onboardingInventory(doFetch);
+      if (!all) return;
+      const found = all.filter(d => !prevIds.has(d.deviceId));
       if (found.length > 0) setNewDevices(found);
     }, 3000);
   };
@@ -4626,6 +4644,7 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
         <h3>Scan for Devices</h3>
         <p>Actively looks for devices already on this network (smart speakers, TVs, printers, HomeKit/Matter accessories, and similar) — no pairing mode needed, just power the device on and make sure it's joined the WiFi.</p>
         <p className="config-hint">Scans for 4 minutes 14 seconds.</p>
+        {startError && <p className="config-hint pairing-error" role="alert">{startError}</p>}
         <button className="btn-primary pairing-start-btn" onClick={startScan}>
           Start scan
         </button>

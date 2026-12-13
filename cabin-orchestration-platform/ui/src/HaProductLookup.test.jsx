@@ -249,3 +249,28 @@ it("does not display products from a rejected request", async () => {
   expect(await screen.findByText(/catalog unavailable/i)).toBeTruthy();
   expect(screen.queryByRole("link")).toBeNull();
 });
+
+it.each([["Pair a Zigbee device","Open pairing window"],["Scan for devices","Start scan"]])(
+  "requires a valid inventory before %s and excludes existing devices after retry", async (flow, start) => {
+    vi.useFakeTimers();
+    const existing = Array.from({length: 8}, (_, i) => ({ deviceId: "old-" + i, name: "Existing", location: "cabin" }));
+    const send = vi.fn(async url => response(url.endsWith("/api/devices") ? existing : {}))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ...response([]), ok: false })
+      .mockResolvedValueOnce(response([{}]));
+    add(send);
+    fireEvent.click(screen.getByText(flow));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      fireEvent.click(screen.getByText(start));
+      await advance(3100);
+      await advance(1);
+      expect(send.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(0);
+      expect(send).toHaveBeenCalledTimes(attempt);
+      expect(screen.getByRole("alert").textContent).toMatch(/device list/i);
+    }
+    fireEvent.click(screen.getByText(start));
+    await advance(3100);
+    await advance(1);
+    expect(screen.getByText("Stop early")).toBeTruthy();
+    expect(send.mock.calls.filter(([url]) => url.endsWith(endpoint))).toHaveLength(0);
+  });
