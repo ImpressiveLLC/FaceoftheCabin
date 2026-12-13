@@ -247,7 +247,9 @@ public class CabinEventService implements DeviceEventLookup {
     /**
      * TELEMETRY events of one device whose message carried {@code field} as a number, per valid version 1, not retained
      * provenance. Filtered before ordering and limit. The type tests are as strict as CabinEvent's reader: jsonb alone
-     * would treat the version 1.0 as 1, and a key list holding anything but strings is no evidence.
+     * would treat the version 1.0 as 1, and a key list holding anything but strings is no evidence. Events with the same
+     * time are ordered by id so that pages of an unchanged set do not repeat or skip one; the id says nothing about
+     * which happened first.
      */
     public List<CabinEvent> reported(String deviceId, String field, int limit, int offset, Instant since) {
         return jdbc.queryForList("""
@@ -259,7 +261,7 @@ public class CabinEventService implements DeviceEventLookup {
               AND NOT jsonb_path_exists(provenance, 'strict $.receivedKeys[*] ? (@.type() != "string")', '{}', true)
               AND provenance->'receivedKeys' @> jsonb_build_array(?::text)
               AND jsonb_typeof(payload->?::text) = 'number'
-            ORDER BY time DESC LIMIT ? OFFSET ?
+            ORDER BY time DESC, event_id LIMIT ? OFFSET ?
             """, java.sql.Timestamp.from(since), deviceId, field, field, limit, offset)
             .stream().map(this::fromRow).toList();
     }
