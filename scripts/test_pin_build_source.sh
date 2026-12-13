@@ -121,7 +121,7 @@ assert "$BUILD_SOURCE" in rest
 EOF
 I=cabin-orchestration-platform/infra
 BACKEND_INPUTS="cabin-orchestration-platform/backend $I/docker-compose.yml $I/docker-compose.m920q.yml $I/init-db docs scripts/host/cabin-env-check"
-UI_INPUTS="family-hub cabin-orchestration-platform/ui cabin-orchestration-platform/contracts $I/docker-compose.yml $I/docker-compose.m920q.yml scripts/deploy-ui.sh"
+UI_INPUTS="family-hub cabin-orchestration-platform/ui cabin-orchestration-platform/contracts docs/governance/verification/measurement-attention/oracle-cases.json $I/docker-compose.yml $I/docker-compose.m920q.yml scripts/deploy-ui.sh"
 stepfile() { local i; i=$(grep -P "\t$1\$" "$W/steps/list" | cut -f1) && [ -n "$i" ] && echo "$W/steps/$i.sh"; }
 for wf in deploy-cabin-backend deploy-family-hub; do
   rm -rf "$W/steps"; mkdir -p "$W/steps"
