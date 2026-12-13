@@ -157,25 +157,41 @@ class HomeAssistantMeasurementMeaningTest {
             List.of(new WorkflowAction("w1-a1", "w1", 0, "notify_info", null, Map.of(), null)));
     }
 
-    /** Real trigger resolution and device scoping over one rule with no active run. */
+    /** Real trigger resolution and device scoping over one rule with no active run: did a run of it start for this event? */
     private boolean fires(CabinEvent event, WorkflowRule rule) {
-        return saved(event, rule, Optional.empty());
+        List<WorkflowExecution> saved = saved(event, rule, Optional.empty());
+        assertThat(saved).allSatisfy(run -> {
+            assertThat(run.workflowId()).isEqualTo(rule.workflowId());
+            assertThat(run.triggeredByEventId()).isEqualTo(event.eventId());
+        });
+        return !saved.isEmpty();
     }
 
-    /** The same, with the rule already active: does this event end that run? */
+    /** The same, with a run already active: did this event save that run as ended, automatically? */
     private boolean clears(CabinEvent event, WorkflowRule rule) {
-        return saved(event, rule, Optional.of(mock(WorkflowExecution.class)));
+        WorkflowExecution active = new WorkflowExecution("run-1", rule.workflowId(), "earlier-event",
+            Instant.now().minusSeconds(60), null, null, List.of(), null);
+        List<WorkflowExecution> saved = saved(event, rule, Optional.of(active));
+        assertThat(saved).allSatisfy(run -> {
+            assertThat(run.executionId()).isEqualTo(active.executionId());
+            assertThat(run.workflowId()).isEqualTo(rule.workflowId());
+            assertThat(run.triggeredByEventId()).isEqualTo("earlier-event");
+            assertThat(run.clearedAt()).isNotNull();
+            assertThat(run.clearedBy()).isEqualTo("AUTO");
+        });
+        return !saved.isEmpty();
     }
 
-    private boolean saved(CabinEvent event, WorkflowRule rule, Optional<WorkflowExecution> active) {
+    private List<WorkflowExecution> saved(CabinEvent event, WorkflowRule rule, Optional<WorkflowExecution> active) {
         JdbcWorkflowRuleStore rules = mock(JdbcWorkflowRuleStore.class);
         when(rules.loadAll()).thenReturn(List.of(rule));
         when(rules.findByTrigger(anyString(), any())).thenCallRealMethod();
         JdbcWorkflowExecutionStore executions = mock(JdbcWorkflowExecutionStore.class);
         when(executions.findActive(anyString())).thenReturn(active);
+        List<WorkflowExecution> saved = new ArrayList<>();
+        org.mockito.Mockito.doAnswer(call -> saved.add(call.getArgument(0))).when(executions).save(any());
         new WorkflowRuleService(rules, executions, registry, new CommandCatalogService(registry), new Recording())
             .evaluate(event);
-        return org.mockito.Mockito.mockingDetails(executions).getInvocations().stream()
-            .anyMatch(i -> i.getMethod().getName().equals("save"));
+        return saved;
     }
 }
