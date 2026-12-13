@@ -106,6 +106,41 @@ describe("Monitoring read-through contract", () => {
     expect(device.attributes.temperature).toBe(20);
   });
 
+  it("keeps an ordinary tile hidden through assignment until enabled and removes it again on refresh", async () => {
+    const control = { ...temperature("control"), attributes: {
+      temperature: 20, deviceLifecycle: "ASSIGNED", candidate: false, enabled: true,
+    } };
+    const sensor = temperature("room-probe");
+    const candidate = { ...sensor, attributes: {
+      ...sensor.attributes, deviceLifecycle: "CANDIDATE", candidate: true, enabled: false,
+    } };
+    const available = { ...sensor, attributes: { ...candidate.attributes, deviceLifecycle: "AVAILABLE", candidate: false } };
+    // DeviceRegistry.replaceConfiguration preserves enabled when a real name change assigns the device.
+    const assigned = { ...available, name: "Room temperature",
+      attributes: { ...available.attributes, deviceLifecycle: "ASSIGNED" } };
+    const enabled = { ...assigned, attributes: { ...assigned.attributes, enabled: true } };
+    const grid = rows => <View devices={[control, ...rows]} enabled={false} />;
+    const { container, rerender } = render(grid([candidate]));
+    const tileIds = () => [...container.querySelectorAll(".kpi-grid .kpi-tile")].map(tile => tile.dataset.tileId).sort();
+    expect(tileIds()).toEqual(["control"]);
+
+    // DeviceController.listDevices returns registry.visible(): DEFERRED and IGNORED rows are omitted.
+    const refresh = async (step, rows, expected) => {
+      await act(async () => rerender(grid(rows)));
+      expect(tileIds(), step).toEqual(expected);
+    };
+    await refresh("deferred", [], ["control"]);
+    await refresh("returned to review", [candidate], ["control"]);
+    await refresh("accepted", [available], ["control"]);
+    await refresh("unchanged replacement", [{ ...available }], ["control"]);
+    await refresh("assigned by rename", [assigned], ["control"]);
+    await refresh("enabled", [enabled], ["control", "room-probe"]);
+    expect(within(container.querySelector(".kpi-grid")).getByText("Room temperature")).toBeTruthy();
+    await refresh("disabled again", [assigned], ["control"]);
+    await refresh("re-enabled", [enabled], ["control", "room-probe"]);
+    await refresh("ignored", [], ["control"]);
+  });
+
   it("disabled-parent group survives empty preferences and hiding does not resurrect its child", async () => {
     const parent = { deviceId: "parent", name: "Electrical group", type: "POWER_METER", location: "cabin",
       state: "ONLINE", attributes: { enabled: false, deviceLifecycle: "ASSIGNED" } };
