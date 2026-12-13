@@ -18,6 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -104,6 +105,26 @@ class ReportedFieldQueryTest {
         assertThat(ids(controller.recentEvents("sensor", 5, 0, "48h", "TELEMETRY", null, "humidity")))
             .containsExactly("newer", "older");
         assertThat(reported(1, 0).getFirst().provenance().receivedKeys()).contains("humidity");
+    }
+
+    // Events received in the same instant have no order of their own. The id only makes paging repeatable.
+    @ParameterizedTest
+    @CsvSource({"humidity,1", "humidity,2", "humidity,3", "humidity,7", "power,1", "power,2", "power,3", "power,7"})
+    void equalTimesPageOnceEachNewestFirstThenByEventId(String field, int pageSize) {
+        String evidence = "{\"version\":1,\"receivedKeys\":[\"" + field + "\"],\"retained\":false}";
+        String payload = "{\"" + field + "\":45}";
+        for (String id : List.of("t2-c", "t1-b", "t2-a", "t3-b", "t1-a", "t2-d", "t3-a", "t2-b")) {
+            row(id, "sensor", "TELEMETRY", 600 - 100 * (id.charAt(1) - '0'), payload, evidence);
+            row("cached-" + id, "sensor", "TELEMETRY", 600 - 100 * (id.charAt(1) - '0'), payload,
+                "{\"version\":1,\"receivedKeys\":[\"linkquality\"],\"retained\":false}");
+        }
+
+        List<String> paged = new ArrayList<>();
+        for (int offset = 0; offset < 8 + pageSize; offset += pageSize) {
+            paged.addAll(ids(controller.recentEvents("sensor", pageSize, offset, "48h", null, null, field)));
+        }
+
+        assertThat(paged).containsExactly("t3-a", "t3-b", "t2-a", "t2-b", "t2-c", "t2-d", "t1-a", "t1-b");
     }
 
     @ParameterizedTest

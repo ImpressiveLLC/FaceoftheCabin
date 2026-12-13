@@ -40,6 +40,7 @@ class ReportedPowerQueryTest {
 
     private static final String ID = "z2m-heater";
 
+    private final Instant start = Instant.now().minusSeconds(3600);
     private JdbcTemplate jdbc;
     private CabinEventService store;
     private EventController controller;
@@ -117,9 +118,13 @@ class ReportedPowerQueryTest {
             throws Exception {
         int before = published.size();
         deliver(adapter, "zigbee2mqtt/heater", payload, retained);
-        Thread.sleep(5); // the query orders by time; keep the events apart at database precision
         assertThat(published).hasSize(retained ? before : before + 1);
-        if (!retained) store.save(published.get(before));
+        if (!retained) {
+            // The adapter stamps receipt time; the query orders by it, so each stored event gets its own fixed second.
+            CabinEvent event = published.get(before);
+            store.save(new CabinEvent(event.eventId(), event.sourceDeviceId(), event.eventType(), event.severity(),
+                start.plusSeconds(before), event.payload(), event.provenance()));
+        }
     }
 
     private static void deliver(Zigbee2MqttAdapter adapter, String topic, String payload, boolean retained)
