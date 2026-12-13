@@ -1,6 +1,6 @@
 {
  "allowed_changes": [],
- "catalog_hash": "c629324ef9cd798c957ed363048e209364401796116afb6f4c22f4f93b492066",
+ "catalog_hash": "1c11c8b7582ebd8f2c682a922e90ca280a7df6f5beb2b36a49ab043b9bb39a33",
  "entries": [
   {
    "category": "CLIMATE",
@@ -362,6 +362,8 @@
    },
    "id": "HOME_ASSISTANT_ENTITY",
    "match_rule_ids": [
+    "ha-18-temperature-delta",
+    "ha-19-absolute-humidity",
     "ha-17-default",
     "zb-07-zbminir-or-switch-description",
     "zb-17-default",
@@ -376,7 +378,7 @@
    "reported_fields": [],
    "stamp": {
     "ontology_content_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    "seed_hash": "498f117db0a103bb602ec7e68fe2140edafda94c1668937b8f497b947d42d1d8",
+    "seed_hash": "13b765d5a132548230674364e1ad40aa2ba70254708e1b4f8ee8df8dbd7c81fb",
     "source_hash": "2954ecd4a8169c5630796b22f64586fcacb0de395fe4e6b5a2ede92120826897"
    },
    "status": "enum",
@@ -1086,7 +1088,7 @@
   "generator_version": 1,
   "ontology_sha256": "a56a44fe9b4948f024b61246ada0191f8053747824e8e967c87c536ddc2a43e8",
   "ontology_version_label": "0.8.0",
-  "seed_sha256": "72cc9115aa88cf51e4293b5726bc9bc1471083a1e63dac78ae3145e92945ae00"
+  "seed_sha256": "1e28b2850e28d9757fde2bae93db1c069d6de9a003eb4873005245c0b7d40dd4"
  },
  "match_rules": [
   {
@@ -1260,6 +1262,64 @@
       "contains": {
        "field": "device_class",
        "value": "opening"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "describes": "sensor domain and device_class is exactly temperature_delta: not an ambient reading",
+   "id": "ha-18-temperature-delta",
+   "input": {
+    "attributes": {
+     "device_class": "temperature_delta"
+    },
+    "domain": "sensor"
+   },
+   "returns": "HOME_ASSISTANT_ENTITY",
+   "site": "home_assistant",
+   "source": "inferType",
+   "when": {
+    "all": [
+     {
+      "equals": {
+       "field": "domain",
+       "value": "sensor"
+      }
+     },
+     {
+      "equals": {
+       "field": "device_class",
+       "value": "temperature_delta"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "describes": "sensor domain and device_class is exactly absolute_humidity: not an ambient reading",
+   "id": "ha-19-absolute-humidity",
+   "input": {
+    "attributes": {
+     "device_class": "absolute_humidity"
+    },
+    "domain": "sensor"
+   },
+   "returns": "HOME_ASSISTANT_ENTITY",
+   "site": "home_assistant",
+   "source": "inferType",
+   "when": {
+    "all": [
+     {
+      "equals": {
+       "field": "domain",
+       "value": "sensor"
+      }
+     },
+     {
+      "equals": {
+       "field": "device_class",
+       "value": "absolute_humidity"
       }
      }
     ]

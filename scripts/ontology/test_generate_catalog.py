@@ -302,16 +302,23 @@ class SafetyGuard(unittest.TestCase):
 
 
 class SeedRules(unittest.TestCase):
-    def test_every_inferType_site_is_present_with_ordered_unique_rule_ids(self):
+    def test_exact_exclusions_take_precedence_over_the_substring_rules(self):
+        ids = [rule["id"] for rule in yaml.safe_load(SEED)["match_rules"]]
+        for exact in ("ha-18-temperature-delta", "ha-19-absolute-humidity"):
+            for substring in ("ha-09-temperature", "ha-10-humidity"):
+                self.assertLess(ids.index(exact), ids.index(substring))
+
+    def test_every_inferType_site_is_present_with_unique_rule_ids(self):
         rules = yaml.safe_load(SEED)["match_rules"]
         by_site = {}
         for rule in rules:
             by_site.setdefault(rule["site"], []).append(rule["id"])
         self.assertEqual(sorted(by_site), ["home_assistant", "mqtt_bridge", "zigbee2mqtt"])
-        self.assertEqual([len(v) for _, v in sorted(by_site.items())], [17, 6, 17])
+        self.assertEqual([len(v) for _, v in sorted(by_site.items())], [19, 6, 17])
         for site, ids in by_site.items():
             numbers = [int(re.match(r"^[a-z]{2}-([0-9]{2})-", i).group(1)) for i in ids]
-            self.assertEqual(numbers, list(range(1, len(ids) + 1)), site)
+            # Existing ids never change, so a rule inserted for precedence takes the next free number.
+            self.assertEqual(sorted(numbers), list(range(1, len(ids) + 1)), site)
 
 
 

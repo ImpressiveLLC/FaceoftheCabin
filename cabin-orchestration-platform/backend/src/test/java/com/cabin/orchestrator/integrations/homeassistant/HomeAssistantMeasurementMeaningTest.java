@@ -2,6 +2,7 @@ package com.cabin.orchestrator.integrations.homeassistant;
 
 import com.cabin.orchestrator.workflow.CommandCatalogService;
 import com.cabin.orchestrator.devices.DeviceRegistry;
+import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.events.CabinEvent;
 import com.cabin.orchestrator.kafka.EventPublisher;
 import com.cabin.orchestrator.presence.PresenceService;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -29,16 +31,12 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * W-235 characterization: what a temperature difference and an absolute humidity become after Home Assistant
- * discovery, and what a freeze or mold rule then does with them. Synthetic entities, real discovery, registry and rule
- * matching; the rule and execution stores are stood in for, so no database, action or command is exercised.
- *
- * <p>It pins current behaviour, including known defects. Run with {@code -Dw235.desired=true} to assert what should
- * happen instead: the two defect tests then fail and the controls still pass.
+ * W-235: a temperature difference and an absolute humidity are not an ambient temperature or a relative humidity.
+ * Synthetic entities, real discovery, registry and rule matching; the rule and execution stores are stood in for, so no
+ * database, action or command is exercised. Raw value and unit are kept.
  */
 class HomeAssistantMeasurementMeaningTest {
 
-    private static final boolean DESIRED = Boolean.getBoolean("w235.desired");
     private static final String FREEZE = "trigger_freeze_risk_detected";
     private static final String MOLD = "trigger_mold_risk_detected";
     private static final String MOLD_CLEARED = "trigger_mold_risk_cleared";
@@ -64,48 +62,83 @@ class HomeAssistantMeasurementMeaningTest {
     }
 
     @Test
-    void aTemperatureDifferenceIsReadAsAnAmbientTemperature() {
+    void aTemperatureDifferenceIsNotATemperature() {
         String id = "ha-cabin-sensor-synthetic-delta";
         List<CabinEvent> published = publish("sensor.synthetic_delta", "temperature_delta", "°F", "8", "9", id);
-        if (DESIRED) {
-            assertThat(registry.get(id).attributes()).doesNotContainKey("temperature");
-            assertThat(published).allSatisfy(e -> assertThat(e.payload()).doesNotContainKey("temperature"));
-        } else {
-            // Known defect: a 9 °F difference is converted as if it were 9 °F on the thermometer.
-            assertThat((Double) registry.get(id).attributes().get("temperature")).isCloseTo(-12.78, within(0.01));
-            assertThat((Double) published.getLast().payload().get("temperature")).isCloseTo(-12.78, within(0.01));
-        }
-        CabinEvent event = published.getLast();
-        assertThat(fires(event, rule(FREEZE, null))).isEqualTo(!DESIRED);
-        assertThat(fires(event, rule(FREEZE, id))).isEqualTo(!DESIRED);
-        assertThat(fires(event, rule(FREEZE, "ha-cabin-sensor-another"))).isFalse();
+        assertThat(registry.get(id).type()).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+        assertNoAmbient(id);
+        assertThat(registry.get(id).attributes()).containsEntry("value", "9").containsEntry("unit_of_measurement", "°F");
+        assertThat(events.published).allSatisfy(e -> {
+            assertThat(e.payload()).doesNotContainKeys("temperature", "humidity");
+            assertThat(fires(e, rule(FREEZE, null))).isFalse();
+        });
+        assertThat(published.getLast().payload()).containsEntry("value", "9").containsEntry("unit_of_measurement", "°F");
     }
 
     @Test
-    void anAbsoluteHumidityIsReadAsRelativeHumidity() {
+    void anAbsoluteHumidityIsNotARelativeHumidity() {
         String id = "ha-cabin-sensor-synthetic-absolute";
         List<CabinEvent> published = publish("sensor.synthetic_absolute", "absolute_humidity", "g/m³", "7", "8", id);
-        if (DESIRED) {
-            assertThat(registry.get(id).attributes()).doesNotContainKey("humidity");
-        } else {
-            // Known defect: 8 g/m³ is stored and published as 8 % relative humidity.
-            assertThat(registry.get(id).attributes()).containsEntry("humidity", 8.0);
-            assertThat(published.getLast().payload()).containsEntry("humidity", 8.0);
-        }
-        CabinEvent event = published.getLast();
-        // Below the clear threshold: it fires an unscoped "cleared" rule and clears an active unscoped mold rule.
-        assertThat(fires(event, rule(MOLD_CLEARED, null))).isEqualTo(!DESIRED);
-        assertThat(clears(event, rule(MOLD, null))).isEqualTo(!DESIRED);
-        assertThat(clears(event, rule(MOLD, "ha-cabin-sensor-another"))).isFalse();
+        assertThat(registry.get(id).type()).isEqualTo(DeviceType.HOME_ASSISTANT_ENTITY);
+        assertNoAmbient(id);
+        assertThat(registry.get(id).attributes()).containsEntry("value", "8").containsEntry("unit_of_measurement", "g/m³");
+        assertThat(events.published).allSatisfy(e -> {
+            assertThat(e.payload()).doesNotContainKeys("temperature", "humidity");
+            assertThat(fires(e, rule(MOLD_CLEARED, null))).isFalse();
+            assertThat(clears(e, rule(MOLD, null))).isFalse();
+        });
+        assertThat(published.getLast().payload()).containsEntry("value", "8");
     }
 
     @Test
-    void anUnassignedCandidateIsStoredButNeverPublishedSoNoRuleSeesIt() {
+    void anUnassignedCandidateCarriesNoAmbientKeyAndPublishesNothing() {
         for (String state : List.of("8", "9")) {
             report("sensor.synthetic_delta", "temperature_delta", "°F", state);
         }
-        assertThat(registry.get("ha-cabin-sensor-synthetic-delta").attributes()).containsKey("temperature");
+        assertNoAmbient("ha-cabin-sensor-synthetic-delta");
         assertThat(events.published).isEmpty();
+    }
+
+    @Test
+    void anAlreadyAssignedRecordDropsTheCachedReadingAndRecoversWhenTheClassReturns() {
+        for (String[] c : new String[][] {
+                {"sensor.synthetic_t", "temperature", "temperature_delta", "°F", "temperature"},
+                {"sensor.synthetic_h", "humidity", "absolute_humidity", "g/m³", "humidity"}}) {
+            String entity = c[0];
+            String id = "ha-cabin-" + entity.replace('.', '-').replace('_', '-');
+            publish(entity, c[1], "%", "60", "61", id);
+            DeviceType stored = registry.get(id).type();
+            assertThat(registry.get(id).attributes()).containsKey(c[4]);
+            int before = events.published.size();
+
+            report(entity, c[2], c[3], "9");
+            assertThat(registry.get(id).type()).as("no automatic retyping").isEqualTo(stored);
+            assertNoAmbient(id);
+            // A poll may carry no class or an explicit null, and still an attribute with an ambient name: the block
+            // must hold in the published event as well as in the registry.
+            Map<String, Object> nullClass = new HashMap<>();
+            nullClass.put("device_class", null);
+            nullClass.put(c[4], 11);
+            report(entity, Map.of(c[4], 9), "unavailable");
+            assertNoAmbient(id);
+            report(entity, Map.of(c[4], 10), "10");
+            assertNoAmbient(id);
+            report(entity, nullClass, "11");
+            assertNoAmbient(id);
+            assertThat(events.published.getLast().payload()).containsEntry("value", "11");
+            report(entity, Map.of(), "unavailable");
+            assertNoAmbient(id);
+            report(entity, c[2], c[3], "unavailable");
+            assertNoAmbient(id);
+            assertThat(events.published.subList(before, events.published.size())).isNotEmpty()
+                .allSatisfy(e -> assertThat(e.payload()).doesNotContainKeys("temperature", "humidity"));
+
+            report(entity, c[1], "%", "62");
+            assertThat(registry.get(id).attributes()).containsKey(c[4]).doesNotContainKey("sourceReportedFields");
+            assertThat((List<?>) registry.get(id).attributes().get("reportsFields"))
+                .isEqualTo(stored.telemetryFields().stream().sorted().toList());
+            assertThat(events.published.getLast().payload()).containsKey(c[4]);
+        }
     }
 
     @Test
@@ -133,9 +166,21 @@ class HomeAssistantMeasurementMeaningTest {
     }
 
     private void report(String entityId, String deviceClass, String unit, String state) {
-        when(adapter.discover("cabin")).thenReturn(List.of(new HomeAssistantAdapter.DiscoveredEntity(
-            entityId, state, Map.of("device_class", deviceClass, "unit_of_measurement", unit))));
+        Map<String, Object> attributes = new HashMap<>(Map.of("device_class", deviceClass, "unit_of_measurement", unit));
+        if (deviceClass.equals("temperature_delta")) attributes.put("temperature", 9);
+        if (deviceClass.equals("absolute_humidity")) attributes.put("humidity", 8);
+        report(entityId, attributes, state);
+    }
+
+    private void report(String entityId, Map<String, Object> attributes, String state) {
+        when(adapter.discover("cabin")).thenReturn(List.of(
+            new HomeAssistantAdapter.DiscoveredEntity(entityId, state, attributes)));
         discovery.discoverLocation("cabin");
+    }
+
+    private void assertNoAmbient(String id) {
+        assertThat(registry.get(id).attributes()).doesNotContainKeys("temperature", "humidity");
+        assertThat((List<?>) registry.get(id).attributes().get("reportsFields")).isEmpty();
     }
 
     /** Discover, assign, take the baseline poll, then report a changed value; returns what that last poll published. */
