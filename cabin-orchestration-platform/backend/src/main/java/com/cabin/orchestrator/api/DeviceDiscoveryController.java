@@ -4,6 +4,9 @@ import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.cabin.orchestrator.devices.JdbcDeviceDiscoveryStore;
 import com.cabin.orchestrator.devices.model.*;
 import com.cabin.orchestrator.integrations.discovery.DiscoveryServiceClient;
+import com.cabin.orchestrator.integrations.homeassistant.HomeAssistantAdapter;
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Duration;
@@ -13,6 +16,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * Self-discovery / assisted-onboarding endpoints. A discovery run never
@@ -32,6 +37,7 @@ public class DeviceDiscoveryController {
     private final DeviceRegistry registry;
     private final JdbcDeviceDiscoveryStore discoveryStore;
     private final DiscoveryServiceClient discoveryClient;
+    private final HomeAssistantAdapter ha;
     // Small fixed pool: discovery runs are person-paced (one review at a
     // time in practice), not a high-throughput path -- no need for a queue.
     private final Executor discoveryExecutor = Executors.newFixedThreadPool(2);
@@ -43,10 +49,69 @@ public class DeviceDiscoveryController {
     private static final Duration MIN_RUN_INTERVAL = Duration.ofSeconds(30);
 
     public DeviceDiscoveryController(DeviceRegistry registry, JdbcDeviceDiscoveryStore discoveryStore,
-                                      DiscoveryServiceClient discoveryClient) {
+                                      DiscoveryServiceClient discoveryClient, HomeAssistantAdapter ha) {
         this.registry = registry;
         this.discoveryStore = discoveryStore;
         this.discoveryClient = discoveryClient;
+        this.ha = ha;
+    }
+
+    public record HaLookupRequest(String vendor, String model, String deviceId) {
+        // Require actual JSON strings instead of coercing numbers or booleans to identifiers.
+        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+        static HaLookupRequest parse(JsonNode body) {
+            if (!body.isObject()) throw new IllegalArgumentException("Expected lookup object");
+            return new HaLookupRequest(field(body, "vendor"), field(body, "model"), field(body, "deviceId"));
+        }
+
+        private static String field(JsonNode body, String name) {
+            JsonNode value = body.get(name);
+            if (value == null) return null;
+            if (!value.isTextual() || !validIdentifier(value.textValue())) {
+                throw new IllegalArgumentException("Invalid " + name);
+            }
+            return value.textValue().strip();
+        }
+    }
+
+    private static boolean validIdentifier(String value) {
+        return value.length() <= 256 && value.chars().noneMatch(Character::isISOControl);
+    }
+
+    /** Informational only. No discovery run, proposal, activity or changes to the device. */
+    @PostMapping("/discovery/ha-lookup")
+    public DiscoveryServiceClient.HaLookupResult haLookup(@RequestBody HaLookupRequest request) {
+        if (request.vendor() != null || request.model() != null) {
+            return discoveryClient.haLookup(Objects.toString(request.vendor(), ""), Objects.toString(request.model(), ""));
+        }
+        if (!hasText(request.deviceId())) return discoveryClient.haLookup("", "");
+        DeviceStatus device = registry.get(request.deviceId());
+        Map<String, Object> identity = device == null ? Map.of() :
+            lookupAttributes(device.attributes(), registry::get, a -> hasText(a.get("vendor"))
+                || hasText(a.get("manufacturer")) || hasText(a.get("model")) || hasText(a.get("model_id")));
+        String vendor = identityField(identity, "vendor", "manufacturer");
+        String model = identityField(identity, "model", "model_id");
+        if (vendor.isEmpty() && model.isEmpty()) {
+            Map<String, Object> fallback = registry.descriptor(request.deviceId())
+                .filter(d -> "ha_rest".equals(d.protocolAdapter()))
+                .map(ha::productIdentity).orElse(Map.of());
+            vendor = identityField(fallback, "vendor", "manufacturer");
+            model = identityField(fallback, "model", "model_id");
+        }
+        return discoveryClient.haLookup(vendor, model);
+    }
+
+    private static String identityField(Map<String, Object> attributes, String key, String alias) {
+        String result = "";
+        for (String name : List.of(key, alias)) {
+            Object value = attributes.get(name);
+            if (value == null) continue;
+            if (!(value instanceof String text) || !validIdentifier(text)) return "";
+            if (text.isBlank()) continue;
+            if (!result.isEmpty() && !result.equalsIgnoreCase(text.strip())) return "";
+            result = text.strip();
+        }
+        return result;
     }
 
     /** Kick off a self-discovery lookup. Returns immediately with a runId; poll .../discovery/latest. */
@@ -97,27 +162,36 @@ public class DeviceDiscoveryController {
      * unchanged.
      */
     static Map<String, Object> lookupAttributes(Map<String, Object> attributes,
-                                                java.util.function.Function<String, DeviceStatus> byId) {
-        if (!"Home Assistant".equals(attributes.get("discoveredFrom")) || hasText(attributes.get("vendor"))
-                || hasText(attributes.get("model"))) {
+                                                Function<String, DeviceStatus> byId) {
+        Map<String, Object> source = lookupAttributes(attributes, byId,
+            a -> hasText(a.get("vendor")) || hasText(a.get("model")));
+        if (source == attributes) return attributes;
+        Map<String, Object> lookup = new LinkedHashMap<>(attributes);
+        if (source.isEmpty()) {
+            lookup.put("description", "");
+        } else {
+            lookup.put("vendor", source.getOrDefault("vendor", ""));
+            lookup.put("model", source.getOrDefault("model", ""));
+        }
+        return lookup;
+    }
+
+    // Select one whole identity. Only the catalog lookup recognizes additional HA aliases.
+    private static Map<String, Object> lookupAttributes(Map<String, Object> attributes,
+            Function<String, DeviceStatus> byId, Predicate<Map<String, Object>> identified) {
+        if (!"Home Assistant".equals(attributes.get("discoveredFrom")) || identified.test(attributes)) {
             return attributes;
         }
-        Map<String, Object> lookup = new LinkedHashMap<>(attributes);
         Set<String> seen = new HashSet<>();
         Object next = attributes.get("parentDeviceId");
         while (hasText(next) && seen.add(String.valueOf(next).trim()) && seen.size() <= 5) {
             DeviceStatus parent = byId.apply(String.valueOf(next).trim());
             if (parent == null) break;
             Map<String, Object> parentAttributes = parent.attributes();
-            if (hasText(parentAttributes.get("vendor")) || hasText(parentAttributes.get("model"))) {
-                lookup.put("vendor", parentAttributes.getOrDefault("vendor", ""));
-                lookup.put("model", parentAttributes.getOrDefault("model", ""));
-                return lookup;
-            }
+            if (identified.test(parentAttributes)) return parentAttributes;
             next = parentAttributes.get("parentDeviceId");
         }
-        lookup.put("description", "");
-        return lookup;
+        return Map.of();
     }
 
     private static boolean hasText(Object value) {
