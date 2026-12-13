@@ -3,6 +3,7 @@ import UnicornPongEntry from "./UnicornPongEntry.jsx";
 import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
 import { cameraDisplayName, cameraEventLabel } from "./cameraEventPresentation";
 import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, valueSegments } from "./electricalMonitoring";
+import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
 import "./releaseIdentity";
@@ -4363,7 +4364,7 @@ function DmChangeView({ groups, deviceFilter, searchActive, selected, onSelect, 
 }
 
 // ── L2/L3: Add ──
-function DmAddView({ onDone, auth }) {
+export function DmAddView({ onDone, auth }) {
   const [mode, setMode] = useState(null); // null | "zigbee" | "netscan" | "manual" | "platform"
   return (
     <div className="dm-add-root">
@@ -4408,6 +4409,45 @@ export function pairingRefusedMessage(status) {
   if (status === 401) return "You are signed out, so the hub did not open the pairing window. Sign in under Config, then try again.";
   if (status === 403) return "This session is read-only (guest or demo), so the hub did not open the pairing window. Sign in as an administrator, then try again.";
   return `The hub refused to open the pairing window (HTTP ${status}). Nothing is pairing.`;
+}
+
+// Keep each lookup mounted across discovery polls and the transition to the results screen.
+function OnboardingResults({ devices, auth, done, countdown, pairing, onStop, onAgain, onDone }) {
+  const count = devices.length;
+  const noun = count === 1 ? "device" : "devices";
+  return (
+    <div className="pairing-container">
+      <div className={done ? "pairing-card" : "pairing-card pairing-active"}>
+        {done ? <>
+          <CheckCircle size={36} className="pairing-icon pairing-success"/>
+          <h3>{pairing ? "Paired" : "Found"} {count} {noun}!</h3>
+        </> : <>
+          <div className="pairing-countdown">{countdown}</div>
+          <p className="pairing-status">{pairing ? "Pairing window open \u2014 put device into pairing mode now" : "Scanning this network for devices\u2026"}</p>
+        </>}
+        {count > 0 && (
+          <div className={done ? "ha-found-list" : "pairing-found"}>
+            {!done && <strong>New {noun} found:</strong>}
+            {devices.map(d => (
+              <div className="ha-found-device" key={JSON.stringify([d.location, d.deviceId])}>
+                <div className="pairing-found-row">
+                  <CheckCircle size={done ? 13 : 14} className="found-check"/> {d.name}{!done && " (" + d.deviceId + ")"}
+                </div>
+                <HaProductLookup auth={auth} deviceId={d.deviceId} location={d.location} compact
+                  apiBase={d.location === "home" ? LOCATIONS.home.apiBase : LOCATIONS.cabin.apiBase} />
+              </div>
+            ))}
+          </div>
+        )}
+        {done ? (
+          <div className="pairing-choices">
+            <button className="btn-secondary" onClick={onAgain}>{pairing ? "Add another" : "Scan again"}</button>
+            <button className="btn-primary" onClick={onDone}>See all devices</button>
+          </div>
+        ) : <button className="btn-ghost" onClick={onStop}>Stop early</button>}
+      </div>
+    </div>
+  );
 }
 
 export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for src/App.test.jsx
@@ -4493,57 +4533,22 @@ export function ZigbeePairingFlow({ onBack, onDone, auth }) { // exported for sr
     </div>
   );
 
-  if (phase === "pairing") return (
-    <div className="pairing-container">
-      <div className="pairing-card pairing-active">
-        <div className="pairing-countdown">{mins}:{secs}</div>
-        <p className="pairing-status">Pairing window open — put device into pairing mode now</p>
-        {newDevices.length > 0 && (
-          <div className="pairing-found">
-            <strong>New device{newDevices.length > 1 ? "s" : ""} found:</strong>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={14} className="found-check"/> {d.name} ({d.deviceId})
-              </div>
-            ))}
-          </div>
-        )}
-        <button className="btn-ghost" onClick={stopPairing}>Stop early</button>
-      </div>
-    </div>
+  if (phase === "pairing" || newDevices.length > 0) return (
+    <OnboardingResults pairing devices={newDevices} auth={auth} done={phase === "done"}
+      countdown={mins + ":" + secs} onStop={stopPairing} onDone={onDone}
+      onAgain={() => { setPhase("idle"); setNewDevices([]); }} />
   );
 
-  // phase === "done"
   return (
     <div className="pairing-container">
       <div className="pairing-card">
-        {newDevices.length > 0 ? (
-          <>
-            <CheckCircle size={36} className="pairing-icon pairing-success"/>
-            <h3>Paired {newDevices.length} device{newDevices.length > 1 ? "s" : ""}!</h3>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={13} className="found-check"/> {d.name}
-              </div>
-            ))}
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => { setPhase("idle"); setNewDevices([]); }}>
-                Add another
-              </button>
-              <button className="btn-primary" onClick={onDone}>See all devices</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Clock size={36} className="pairing-icon"/>
-            <h3>Pairing window closed</h3>
-            <p className="config-hint">No new devices were found. Make sure the device is in pairing mode before opening the window.</p>
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
-              <button className="btn-ghost" onClick={onBack}>Back</button>
-            </div>
-          </>
-        )}
+        <Clock size={36} className="pairing-icon"/>
+        <h3>Pairing window closed</h3>
+        <p className="config-hint">No new devices were found. Make sure the device is in pairing mode before opening the window.</p>
+        <div className="pairing-choices">
+          <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
+          <button className="btn-ghost" onClick={onBack}>Back</button>
+        </div>
       </div>
     </div>
   );
@@ -4628,57 +4633,22 @@ function NetworkScanFlow({ onBack, onDone, auth }) {
     </div>
   );
 
-  if (phase === "scanning") return (
-    <div className="pairing-container">
-      <div className="pairing-card pairing-active">
-        <div className="pairing-countdown">{mins}:{secs}</div>
-        <p className="pairing-status">Scanning this network for devices…</p>
-        {newDevices.length > 0 && (
-          <div className="pairing-found">
-            <strong>New device{newDevices.length > 1 ? "s" : ""} found:</strong>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={14} className="found-check"/> {d.name} ({d.deviceId})
-              </div>
-            ))}
-          </div>
-        )}
-        <button className="btn-ghost" onClick={stopScan}>Stop early</button>
-      </div>
-    </div>
+  if (phase === "scanning" || newDevices.length > 0) return (
+    <OnboardingResults devices={newDevices} auth={auth} done={phase === "done"}
+      countdown={mins + ":" + secs} onStop={stopScan} onDone={onDone}
+      onAgain={() => { setPhase("idle"); setNewDevices([]); }} />
   );
 
-  // phase === "done"
   return (
     <div className="pairing-container">
       <div className="pairing-card">
-        {newDevices.length > 0 ? (
-          <>
-            <CheckCircle size={36} className="pairing-icon pairing-success"/>
-            <h3>Found {newDevices.length} device{newDevices.length > 1 ? "s" : ""}!</h3>
-            {newDevices.map(d => (
-              <div key={d.deviceId} className="pairing-found-row">
-                <CheckCircle size={13} className="found-check"/> {d.name}
-              </div>
-            ))}
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => { setPhase("idle"); setNewDevices([]); }}>
-                Scan again
-              </button>
-              <button className="btn-primary" onClick={onDone}>See all devices</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Clock size={36} className="pairing-icon"/>
-            <h3>Scan finished</h3>
-            <p className="config-hint">No new devices were found. Make sure the device is powered on and already connected to this WiFi network.</p>
-            <div className="pairing-choices">
-              <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
-              <button className="btn-ghost" onClick={onBack}>Back</button>
-            </div>
-          </>
-        )}
+        <Clock size={36} className="pairing-icon"/>
+        <h3>Scan finished</h3>
+        <p className="config-hint">No new devices were found. Make sure the device is powered on and already connected to this WiFi network.</p>
+        <div className="pairing-choices">
+          <button className="btn-secondary" onClick={() => setPhase("idle")}>Try again</button>
+          <button className="btn-ghost" onClick={onBack}>Back</button>
+        </div>
       </div>
     </div>
   );
@@ -4738,6 +4708,7 @@ function ManualAddForm({ onBack, onDone, auth }) {
             placeholder="HA entity_id, MQTT topic, or RTSP URL"
             onChange={e=>setForm({...form,connectionString:e.target.value})}/>
         </label>
+        <HaProductLookup auth={auth} apiBase={apiBase} location={form.location} />
         <div className="modal-actions">
           <button className="btn-ghost" onClick={onBack}>Cancel</button>
           <button className="btn-primary" onClick={submit} disabled={saving || !form.deviceId || !form.name}>
@@ -5768,6 +5739,8 @@ function DiscoverySession({ device, mode, onClose, onApplied, auth }) {
             <button className="btn-secondary" onClick={onClose}>Close</button>
           </div>
         )}
+
+        <HaProductLookup auth={auth} apiBase={apiBase} location={device.location} deviceId={device.deviceId} />
 
         {status === "ok" && match && (
           <div className="discovery-result">
