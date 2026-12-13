@@ -25,8 +25,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * W-235 baseline: adapter, real event store and the events query Monitoring uses. The control passes today; the
- * provenance test is red on purpose (see Zigbee2MqttObservedKeysTest).
+ * W-235: adapter, real event store and the events query Monitoring uses. One test fixes the cached value; the
+ * other shows provenance surviving the store and the query.
  */
 @Testcontainers
 class ObservedKeysRoundTripTest {
@@ -68,8 +68,17 @@ class ObservedKeysRoundTripTest {
 
     @Test
     void theAnswerSaysWhichKeysEachMessageCarried() {
-        assertThat(answer.get(0).path("provenance").path("receivedKeys").toString()).isEqualTo("[\"linkquality\"]");
-        assertThat(answer.get(1).path("provenance").path("receivedKeys").toString()).contains("humidity");
+        assertProvenance(answer.get(0), "linkquality");
+        assertProvenance(answer.get(1), "humidity", "linkquality");
+    }
+
+    private static void assertProvenance(JsonNode event, String... keys) {
+        JsonNode provenance = event.path("provenance");
+        assertThat(provenance.path("version").asInt()).isEqualTo(1);
+        assertThat(provenance.path("retained").isBoolean() && !provenance.path("retained").asBoolean()).isTrue();
+        List<String> received = new ArrayList<>();
+        provenance.path("receivedKeys").forEach(k -> received.add(k.asText()));
+        assertThat(received).containsExactlyInAnyOrder(keys);
     }
 
     private static void deliver(Zigbee2MqttAdapter adapter, String topic, String payload) throws Exception {

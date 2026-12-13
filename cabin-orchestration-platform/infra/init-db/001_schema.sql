@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS cabin_event (
     device_id   TEXT,
     event_type  TEXT NOT NULL,
     severity    TEXT NOT NULL,
-    payload     JSONB
+    payload     JSONB,
+    provenance  JSONB
 );
 CREATE INDEX ON cabin_event (time DESC);
 

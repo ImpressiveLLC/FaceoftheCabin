@@ -45,8 +45,12 @@ public class CabinEventService implements DeviceEventLookup {
               device_id  TEXT,
               event_type TEXT NOT NULL,
               severity   TEXT NOT NULL,
-              payload    JSONB
+              payload    JSONB,
+              provenance JSONB
             )""");
+        // An existing table is not changed by the statement above. Nullable with no default: no rewrite, no
+        // backfill, and a previous backend that names its columns keeps inserting.
+        jdbc.execute("ALTER TABLE cabin_event ADD COLUMN IF NOT EXISTS provenance JSONB");
         jdbc.execute("CREATE INDEX IF NOT EXISTS cabin_event_time_idx ON cabin_event (\"time\" DESC)");
     }
 
@@ -61,11 +65,11 @@ public class CabinEventService implements DeviceEventLookup {
 
     public void save(CabinEvent event) {
         jdbc.update("""
-            INSERT INTO cabin_event (event_id, time, device_id, event_type, severity, payload)
-            VALUES (?,?,?,?,?,?::jsonb)
+            INSERT INTO cabin_event (event_id, time, device_id, event_type, severity, payload, provenance)
+            VALUES (?,?,?,?,?,?::jsonb,?::jsonb)
             ON CONFLICT (event_id) DO NOTHING""",
             event.eventId(), java.sql.Timestamp.from(event.timestamp()), event.sourceDeviceId(),
-            event.eventType(), event.severity(), toJson(event.payload()));
+            event.eventType(), event.severity(), toJson(event.payload()), toJson(event.provenance()));
     }
 
     /**
@@ -87,16 +91,17 @@ public class CabinEventService implements DeviceEventLookup {
      */
     public void upsert(CabinEvent event) {
         jdbc.update("""
-            INSERT INTO cabin_event (event_id, time, device_id, event_type, severity, payload)
-            VALUES (?,?,?,?,?,?::jsonb)
+            INSERT INTO cabin_event (event_id, time, device_id, event_type, severity, payload, provenance)
+            VALUES (?,?,?,?,?,?::jsonb,?::jsonb)
             ON CONFLICT (event_id) DO UPDATE SET
                 time = EXCLUDED.time,
                 device_id = EXCLUDED.device_id,
                 event_type = EXCLUDED.event_type,
                 severity = EXCLUDED.severity,
-                payload = EXCLUDED.payload""",
+                payload = EXCLUDED.payload,
+                provenance = EXCLUDED.provenance""",
             event.eventId(), java.sql.Timestamp.from(event.timestamp()), event.sourceDeviceId(),
-            event.eventType(), event.severity(), toJson(event.payload()));
+            event.eventType(), event.severity(), toJson(event.payload()), toJson(event.provenance()));
     }
 
     /** Suppression reads need severity per key, not every event payload. Unknown
@@ -478,7 +483,8 @@ public class CabinEventService implements DeviceEventLookup {
             (String) row.get("event_type"),
             (String) row.get("severity"),
             ts,
-            parseJson(row.get("payload")));
+            parseJson(row.get("payload")),
+            parseProvenance(row.get("provenance")));
     }
 
     // The jsonb column comes back from the JDBC driver as a PGobject, not a
@@ -491,6 +497,19 @@ public class CabinEventService implements DeviceEventLookup {
         if (json.isBlank()) return Map.of();
         try { return mapper.readValue(json, new TypeReference<>() {}); }
         catch (Exception e) { return Map.of(); }
+    }
+
+    // Unreadable provenance is unknown provenance, never a reason to lose the event.
+    private CabinEvent.Provenance parseProvenance(Object stored) {
+        if (stored == null) return null;
+        try { return mapper.readValue(stored.toString(), CabinEvent.Provenance.class); }
+        catch (Exception e) { return null; }
+    }
+
+    private String toJson(CabinEvent.Provenance provenance) {
+        if (provenance == null) return null;
+        try { return mapper.writeValueAsString(provenance); }
+        catch (Exception e) { return null; }
     }
 
     private String toJson(Map<String, Object> payload) {

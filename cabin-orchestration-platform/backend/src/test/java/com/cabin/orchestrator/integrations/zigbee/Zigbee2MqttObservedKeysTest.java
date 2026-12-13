@@ -18,10 +18,9 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * W-235 baseline, red on purpose: an event must say which keys arrived in the message that produced it, in a field the
- * device cannot write. Proposed shape, outside the merged payload:
- * {@code provenance = {version: 1, receivedKeys: [...], retained: false}}. It records when a value was reported, never
- * when a sensor sampled it. The two control tests pass today and must keep passing.
+ * W-235: an event says which keys arrived in the message that produced it, in a field the device cannot write.
+ * {@code provenance = {version: 1, receivedKeys: [...], retained: false}} sits outside the merged payload. It records
+ * when a value was reported, never when a sensor sampled it.
  */
 class Zigbee2MqttObservedKeysTest {
 
