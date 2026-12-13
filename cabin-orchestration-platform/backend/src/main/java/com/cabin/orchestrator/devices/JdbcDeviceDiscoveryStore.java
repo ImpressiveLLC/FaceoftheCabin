@@ -76,7 +76,17 @@ public class JdbcDeviceDiscoveryStore {
             && deviceId.equals(r.deviceId()) && r.matches() != null && r.matches().stream().anyMatch(Objects::nonNull));
     }
 
+    /** Either mark counts: the column and the document are written together, but a row holding one was still used. */
+    public boolean wasApplied(String runId) {
+        return !jdbc.queryForList("""
+            SELECT 1 FROM device_discovery_result
+            WHERE run_id = ? AND (applied_at IS NOT NULL OR result->>'appliedAt' IS NOT NULL)
+            """, runId).isEmpty();
+    }
+
+    /** Records the first application only; a run that already has a mark keeps it. */
     public void markApplied(String runId, Instant appliedAt) {
+        if (wasApplied(runId)) return;
         // The `applied_at` SQL column and the JSONB `result` blob's own
         // appliedAt field must stay in sync -- latestFor() deserializes the
         // blob, not the column, so a raw column-only UPDATE here would
