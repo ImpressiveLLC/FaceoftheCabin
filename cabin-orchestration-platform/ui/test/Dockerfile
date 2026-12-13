@@ -31,5 +31,6 @@ COPY family-hub/touch-display.css /family-hub/touch-display.css
 # ThemeSignal.test.jsx checks the bundled fonts in both apps (Signal theme, 2026-10-29).
 COPY family-hub/fonts /family-hub/fonts
 COPY docs/ontology.yaml /docs/ontology.yaml
+COPY docs/governance/verification/measurement-attention/oracle-cases.json /docs/governance/verification/measurement-attention/oracle-cases.json
 
 CMD ["npm", "test"]
