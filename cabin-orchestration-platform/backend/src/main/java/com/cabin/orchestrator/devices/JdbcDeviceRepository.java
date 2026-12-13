@@ -41,6 +41,19 @@ public class JdbcDeviceRepository implements DeviceRepository {
     }
 
     @Override
+    public void fillManufacturer(String deviceId, String manufacturer) {
+        // The condition is part of the update: no read first, and no version bump when there is nothing to fill.
+        jdbc.update("""
+            UPDATE device SET
+              manufacturer = ?,
+              modified_by  = 'system',
+              updated_at   = now(),
+              version      = version + 1
+            WHERE device_id = ? AND (manufacturer IS NULL OR btrim(manufacturer) = '')
+            """, manufacturer, deviceId);
+    }
+
+    @Override
     public void upsert(String deviceId, DeviceMetadata metadata) {
         // No row to attach metadata to yet (e.g. an undecided candidate that
         // has never been confirmed -- see registerCandidate()'s own comment

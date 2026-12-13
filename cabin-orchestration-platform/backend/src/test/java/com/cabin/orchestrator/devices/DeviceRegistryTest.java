@@ -74,6 +74,58 @@ class DeviceRegistryTest {
     }
 
     @Test
+    void aHomeAssistantManufacturerCountsWhenThereIsNoVendor() {
+        assertEquals("Acme", registeredManufacturer("ha_rest", Map.of("manufacturer", "Acme", "model", "M1")));
+    }
+
+    @Test
+    void anExplicitVendorWinsOverTheHomeAssistantManufacturer() {
+        assertEquals("Vendor", registeredManufacturer("ha_rest", Map.of("vendor", "Vendor", "manufacturer", "Acme")));
+    }
+
+    @Test
+    void aBlankOrMissingVendorFallsBack() {
+        assertEquals("Acme", registeredManufacturer("ha_rest", Map.of("vendor", "  ", "manufacturer", " Acme ")));
+        assertEquals("Acme", registeredManufacturer("ha_rest", Map.of("manufacturer", "Acme")));
+    }
+
+    @Test
+    void anUnusableManufacturerIsIgnored() {
+        for (Object value : new Object[] {"", "   ", 7, true, List.of("Acme"), Map.of("name", "Acme"),
+                "Ac\nme", "A".repeat(257)}) {
+            assertNull(registeredManufacturer("ha_rest", Map.of("manufacturer", value, "model", "M1")), () -> "" + value);
+        }
+        assertNull(registeredManufacturer("ha_rest", Map.of("model", "M1")));
+    }
+
+    @Test
+    void otherAdaptersDoNotReadManufacturerWhateverTheAttributesClaim() {
+        assertNull(registeredManufacturer("mqtt",
+            Map.of("discoveredFrom", "Home Assistant", "manufacturer", "Acme", "model", "M1")));
+    }
+
+    @Test
+    void theFallbackNeverReplacesAStoredManufacturer() {
+        RecordingDeviceRepository deviceRepository = new RecordingDeviceRepository();
+        deviceRepository.upsert("ha-meter", new DeviceMetadata(
+            "Curated", null, null, Instant.now(), null, null, "admin", null, 1));
+
+        new DeviceRegistry(List.of(), store, deviceRepository).registerCandidate(descriptor(
+            "ha-meter", "Meter", DeviceType.HOME_ASSISTANT_ENTITY, Set.of(DeviceCapability.TELEMETRY),
+            "ha_rest", "sensor.meter", false, "cabin"), Map.of("manufacturer", "Acme", "model", "M1"));
+
+        assertEquals("Curated", deviceRepository.find("ha-meter").orElseThrow().manufacturer());
+    }
+
+    private String registeredManufacturer(String adapter, Map<String, Object> attributes) {
+        RecordingDeviceRepository deviceRepository = new RecordingDeviceRepository();
+        new DeviceRegistry(List.of(), store, deviceRepository).registerCandidate(descriptor(
+            "ha-meter", "Meter", DeviceType.HOME_ASSISTANT_ENTITY, Set.of(DeviceCapability.TELEMETRY),
+            adapter, "sensor.meter", false, "cabin"), attributes);
+        return deviceRepository.find("ha-meter").map(DeviceMetadata::manufacturer).orElse(null);
+    }
+
+    @Test
     void registerCandidateDoesNotUpsertWhenDiscoveryHasNeitherVendorNorModel() {
         RecordingDeviceRepository deviceRepository = new RecordingDeviceRepository();
         DeviceRegistry withMetadata = new DeviceRegistry(List.of(), store, deviceRepository);
@@ -672,8 +724,21 @@ class DeviceRegistryTest {
     private static final class RecordingDeviceRepository implements DeviceRepository {
         private final Map<String, DeviceMetadata> saved = new LinkedHashMap<>();
 
+        // Same null and blank handling as the JDBC statements (JdbcDeviceRepositoryIntegrationTest covers those).
         @Override public void upsert(String deviceId, DeviceMetadata metadata) {
-            saved.put(deviceId, metadata);
+            DeviceMetadata old = saved.get(deviceId);
+            saved.put(deviceId, old == null ? metadata : new DeviceMetadata(
+                kept(metadata.manufacturer(), old.manufacturer()), kept(metadata.model(), old.model()), old.area(),
+                old.pairedAt(), null, null, metadata.modifiedBy(), null, old.version() + 1));
+        }
+        @Override public void fillManufacturer(String deviceId, String manufacturer) {
+            DeviceMetadata old = saved.get(deviceId);
+            if (old != null && old.manufacturer() != null && !old.manufacturer().isBlank()) return;
+            saved.put(deviceId, new DeviceMetadata(manufacturer, old == null ? null : old.model(), null,
+                null, null, null, "system", null, 0));
+        }
+        private static String kept(String next, String stored) {
+            return next == null || next.isBlank() ? stored : next;
         }
         @Override public Optional<DeviceMetadata> find(String deviceId) {
             return Optional.ofNullable(saved.get(deviceId));

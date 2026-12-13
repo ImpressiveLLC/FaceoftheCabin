@@ -71,6 +71,30 @@ class JdbcDeviceRepositoryIntegrationTest {
     }
 
     @Test
+    void fillManufacturerWritesOnlyOverAnAbsentOrBlankValue() {
+        JdbcTemplate jdbc = newJdbc();
+        seedDeviceRow(jdbc, "ha-meter-fill");
+        JdbcDeviceRepository repository = new JdbcDeviceRepository(jdbc);
+
+        repository.fillManufacturer("ha-meter-fill", "Acme");
+        DeviceMetadata filled = repository.find("ha-meter-fill").orElseThrow();
+        assertEquals("Acme", filled.manufacturer());
+        assertEquals(2, filled.version());
+
+        repository.fillManufacturer("ha-meter-fill", "Other");
+        DeviceMetadata kept = repository.find("ha-meter-fill").orElseThrow();
+        assertEquals("Acme", kept.manufacturer());
+        assertEquals(2, kept.version(), "nothing to fill, nothing written");
+
+        jdbc.update("UPDATE device SET manufacturer = '  ' WHERE device_id = 'ha-meter-fill'");
+        repository.fillManufacturer("ha-meter-fill", "Other");
+        assertEquals("Other", repository.find("ha-meter-fill").orElseThrow().manufacturer());
+
+        repository.fillManufacturer("ha-no-row", "Acme");
+        assertTrue(repository.find("ha-no-row").isEmpty());
+    }
+
+    @Test
     void upsertNeverOverwritesAnExistingFieldWithNull() {
         JdbcTemplate jdbc = newJdbc();
         seedDeviceRow(jdbc, "z2m-temp_kitchen_2");
