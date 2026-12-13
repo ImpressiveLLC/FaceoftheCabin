@@ -1047,7 +1047,8 @@ elements:
       Candidate is a review lifecycle, not device health. Merely opening,
       reviewing, closing, or submitting a no-op edit does not change it. Only
       an explicit persisted decision does: Use this device -> AVAILABLE;
-      Not now -> DEFERRED; Ignore -> IGNORED. An AVAILABLE device is in scope
+      Not now -> DEFERRED; Ignore -> IGNORED. Use this device on an already
+      ASSIGNED device changes nothing. An AVAILABLE device is in scope
       but remains unassigned and disabled until a person persists an actual
       configuration change, which moves it to ASSIGNED. Explicitly saving a
       candidate with Enabled turned on is also a person-authored decision to

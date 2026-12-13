@@ -10,6 +10,9 @@ import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -301,6 +304,47 @@ class DeviceRegistryTest {
         assertFalse(result.changed());
         assertEquals(DeviceLifecycleState.CANDIDATE, registry.lifecycleState("candidate-3"));
         assertTrue(store.records.isEmpty());
+    }
+
+    // W-235: a screen still showing the review row must not unassign a device somebody else has since assigned.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void acceptingAnAssignedDeviceLeavesItAssignedAndWritesNothing(boolean enabled) {
+        assignedSensor("assigned-1", enabled);
+        DeviceDescriptor before = registry.descriptor("assigned-1").orElseThrow();
+        DeviceLifecycleRecord stored = store.records.get("assigned-1");
+
+        DeviceRegistry.LifecycleChangeResult result =
+            registry.applyLifecycleAction("assigned-1", DeviceLifecycleAction.ACCEPT);
+
+        assertFalse(result.changed());
+        assertEquals(DeviceLifecycleState.ASSIGNED, result.lifecycleState());
+        assertEquals(before, registry.descriptor("assigned-1").orElseThrow());
+        assertSame(stored, store.records.get("assigned-1"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeviceLifecycleAction.class, names = {"DEFER", "IGNORE"})
+    void anAssignedDeviceCanStillBeSetAsideAndThenAccepted(DeviceLifecycleAction setAside) {
+        assignedSensor("assigned-2", true);
+
+        assertTrue(registry.applyLifecycleAction("assigned-2", setAside).changed());
+        assertFalse(registry.descriptor("assigned-2").orElseThrow().enabled());
+
+        DeviceRegistry.LifecycleChangeResult accepted =
+            registry.applyLifecycleAction("assigned-2", DeviceLifecycleAction.ACCEPT);
+        assertTrue(accepted.changed());
+        assertEquals(DeviceLifecycleState.AVAILABLE, accepted.lifecycleState());
+    }
+
+    private void assignedSensor(String id, boolean enabled) {
+        registry.registerCandidate(descriptor(
+            id, "Leak sensor", DeviceType.WATER_LEAK_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY, DeviceCapability.ALARM),
+            "mqtt", "zigbee2mqtt/" + id, false, "cabin"), Map.of());
+        registry.applyLifecycleAction(id, DeviceLifecycleAction.ACCEPT);
+        registry.saveConfiguration(id, "Sink leak sensor", enabled);
+        assertEquals(DeviceLifecycleState.ASSIGNED, registry.lifecycleState(id));
     }
 
     @Test
