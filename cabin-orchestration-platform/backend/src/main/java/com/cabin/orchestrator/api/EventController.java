@@ -212,12 +212,15 @@ public class EventController {
      * {@code reportedField} asks for the events of one device whose own message carried that reading, so that reports of
      * other fields cannot push the last real one past the limit. Anything that would widen or blur that is refused
      * rather than ignored. {@code camera} is this endpoint's name for the exact device id. Returns the window.
+     * <p>
+     * Only the requested field is qualified: every other key of a returned payload may be a cached value. The event
+     * time is when the hub received the message, not when the device measured, and no unit is stored.
      */
     private Duration requireReportedQuery(String reportedField, String camera, String window, String eventTypePrefix,
                                       String location) {
         Duration span = boundedWindow(window);
         String refused =
-            !"humidity".equals(reportedField) ? "reportedField must be humidity"
+            !REPORTED_FIELDS.contains(reportedField) ? "reportedField must be humidity or power"
             : camera == null || camera.isBlank() ? "reportedField needs camera, the device id"
             : location != null ? "reportedField cannot be combined with location"
             : eventTypePrefix != null && !"TELEMETRY".equals(eventTypePrefix) ? "reportedField reads TELEMETRY only"
@@ -226,6 +229,8 @@ public class EventController {
         if (refused != null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, refused);
         return span;
     }
+
+    private static final Set<String> REPORTED_FIELDS = Set.of("humidity", "power");
 
     private static final Pattern WINDOW = Pattern.compile("([0-9]+)([smhd])");
 
