@@ -5,6 +5,17 @@ on:
 permissions:
   contents: read
 jobs:
+  # A checkout includes files missing from the deploy runner's isolated test image.
+  cabin-ui-qa-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise the same isolated test image used before UI deployment
+        run: |
+          docker build -f cabin-orchestration-platform/ui/test/Dockerfile -t cabin-ui-qa:pr .
+          docker run --rm --network none cabin-ui-qa:pr
+
   cabin-ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15
