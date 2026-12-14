@@ -129,8 +129,12 @@ class AlertAcknowledgmentPolicyTest {
         assertEquals(200, response.getStatusCode().value());
         var capture = ArgumentCaptor.forClass(AlertAcknowledgment.class);
         verify(store).save(capture.capture());
-        assertEquals("CRITICAL", capture.getValue().acknowledgedSeverity());
-        when(store.activeAcknowledgments()).thenReturn(List.of(capture.getValue()));
-        assertEquals(List.of(capture.getValue()), controller.acknowledgments());
+        var stored = capture.getValue();
+        assertEquals("CRITICAL", stored.acknowledgedSeverity());
+        assertEquals("unknown", stored.acknowledgedBy());
+        when(store.activeAcknowledgments()).thenReturn(List.of(stored));
+        var publicAck = new AlertAcknowledgment(KEY, "SNOOZED", stored.snoozedUntil(), null,
+            stored.acknowledgedAt(), "CRITICAL");
+        assertEquals(List.of(publicAck), controller.acknowledgments());
     }
 }
