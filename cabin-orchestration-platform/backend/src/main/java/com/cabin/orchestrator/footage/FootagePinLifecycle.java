@@ -134,6 +134,7 @@ public class FootagePinLifecycle {
 
     private static void requireCameraAccess(Actor actor) {
         Objects.requireNonNull(actor, "actor");
+        if (actor.id() == null || actor.id().isBlank()) throw new SecurityException("an actor id is required");
         if (!actor.cameraAccess()) throw new SecurityException("camera access is required");
     }
 }

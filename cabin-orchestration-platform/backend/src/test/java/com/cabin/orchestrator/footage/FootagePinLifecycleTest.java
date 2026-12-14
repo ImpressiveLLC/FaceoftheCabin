@@ -183,6 +183,24 @@ class FootagePinLifecycleTest {
     }
 
     @Test
+    void aPersonWithoutAnIdCanNeitherPinNorRelease() {
+        Pin pin = pins.pin(ADULT, RANGE, null);
+        List<Action> before = actions(pin);
+        PinTarget other = PinTarget.range("cam_b", START, END);
+
+        for (String id : java.util.Arrays.asList(null, "", "  ")) {
+            Actor nameless = new Actor(id, HouseholdRole.ADMINISTRATOR, true);
+            assertThrows(SecurityException.class, () -> pins.pin(nameless, other, null));
+            assertThrows(SecurityException.class, () -> pins.pin(nameless, RANGE, null));
+            assertThrows(SecurityException.class, () -> pins.release(nameless, pin.id()));
+        }
+
+        assertEquals(1, provider.asked.size());
+        assertEquals(State.RETAINED, pins.get(pin.id()).state());
+        assertEquals(before, actions(pin));
+    }
+
+    @Test
     void badTargetsAreRefused() {
         assertThrows(IllegalArgumentException.class, () -> PinTarget.range("cam_a", END, START));
         assertThrows(IllegalArgumentException.class, () -> PinTarget.range(" ", START, END));
