@@ -131,7 +131,8 @@ class AlertControllerTest {
         assertEquals(1, active.size());
         assertEquals("IGNORED", active.get(0).mode());
         assertNull(active.get(0).snoozedUntil());
-        assertEquals("nate@example.com", active.get(0).acknowledgedBy());
+        assertNull(active.get(0).acknowledgedBy(), "this read needs no sign-in, so it names no one");
+        assertEquals("nate@example.com", store.activeAcknowledgments().getFirst().acknowledgedBy());
     }
 
     @Test
