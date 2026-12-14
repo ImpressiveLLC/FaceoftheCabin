@@ -89,18 +89,30 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
         return factory;
     }
 
+    /**
+     * Vendor and model and how the read ended. {@code PARSED} with both blank means Home Assistant named neither, as for
+     * an entity with no device. {@code PARTIAL} means a field was blank or neither text nor null, or text followed the
+     * object. {@code NOT_APPLICABLE} means the descriptor is not one this read can ask about.
+     */
+    public record ProductIdentity(Map<String, Object> identity, Outcome outcome) {}
+
     /** On-demand only. Resolve one registered entity without enumerating states or triggering discovery. */
     public Map<String, Object> productIdentity(DeviceDescriptor descriptor) {
+        return readProductIdentity(descriptor).identity();
+    }
+
+    /** {@link #productIdentity} with how the read ended: one request, or none when nothing can be asked. */
+    public ProductIdentity readProductIdentity(DeviceDescriptor descriptor) {
         String location = descriptor.location();
         String entity = descriptor.connectionString();
         if (!"ha_rest".equals(descriptor.protocolAdapter())
                 || !("cabin".equals(location) || "home".equals(location))
                 || entity == null || entity.length() > 255
                 || !entity.matches("[a-z][a-z0-9]*(?:_[a-z0-9]+)*\\.[a-z0-9]+(?:_[a-z0-9]+)*")) {
-            return Map.of();
+            return new ProductIdentity(Map.of(), Outcome.NOT_APPLICABLE);
         }
         String token = tokenFor(location);
-        if (token == null || token.isBlank()) return Map.of();
+        if (token == null || token.isBlank()) return new ProductIdentity(Map.of(), Outcome.NOT_CONFIGURED);
 
         // Only the validated entity id enters the fixed template. No user-provided expressions.
         String template = "{% set d = device_id('" + entity + "') %}"
@@ -111,14 +123,29 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
             headers.setContentType(MediaType.APPLICATION_JSON);
             ResponseEntity<String> response = identityRest.exchange(urlFor(location) + "/api/template", HttpMethod.POST,
                 new HttpEntity<>(Map.of("template", template), headers), String.class);
-            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) return Map.of();
-            JsonNode data = jsonMapper.readTree(response.getBody());
-            String model = data.path("model_id").textValue();
-            if (model == null || model.isBlank()) model = data.path("model").textValue();
-            return Map.of("vendor", Objects.toString(data.path("manufacturer").textValue(), ""),
-                "model", Objects.toString(model, ""));
-        } catch (org.springframework.web.client.RestClientException | com.fasterxml.jackson.core.JsonProcessingException e) {
-            return Map.of();
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return new ProductIdentity(Map.of(), Outcome.FAILED);
+            }
+            try (var parser = jsonMapper.getFactory().createParser(response.getBody())) {
+                JsonNode root = jsonMapper.readTree(parser);
+                // A blank body has no root; it still yields the blank pair it always did.
+                JsonNode data = root != null ? root : com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+                String model = data.path("model_id").textValue();
+                if (model == null || model.isBlank()) model = data.path("model").textValue();
+                Map<String, Object> identity = Map.of("vendor", Objects.toString(data.path("manufacturer").textValue(), ""),
+                    "model", Objects.toString(model, ""));
+                if (!data.isObject()) return new ProductIdentity(identity, Outcome.FAILED);
+                Outcome outcome = endsHere(parser) ? Outcome.PARSED : Outcome.PARTIAL;
+                for (String field : List.of("manufacturer", "model_id", "model")) {
+                    JsonNode value = data.path(field);
+                    boolean usable = value.isMissingNode() || value.isNull()
+                        || value.isTextual() && !value.asText().isBlank();
+                    if (!usable) outcome = Outcome.PARTIAL;
+                }
+                return new ProductIdentity(identity, outcome);
+            }
+        } catch (org.springframework.web.client.RestClientException | java.io.IOException e) {
+            return new ProductIdentity(Map.of(), Outcome.FAILED);
         }
     }
 
@@ -134,7 +161,7 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
      * everything: a starting instance can answer with fewer entities, so it never alone shows that one is gone.
      * {@code PARTIAL} means a row was not an object or had no usable entity id.
      */
-    public enum Outcome { NOT_CONFIGURED, FAILED, PARSED, PARTIAL }
+    public enum Outcome { NOT_CONFIGURED, FAILED, PARSED, PARTIAL, NOT_APPLICABLE }
 
     public record Poll(List<DiscoveredEntity> entities, Outcome outcome) {}
 
@@ -194,6 +221,12 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
     public String normalizedState(String state) { return mapHaState(state); }
 
     /**
+     * A template lookup and how it ended, with {@link Outcome} read as for a state poll. {@code PARTIAL} means an
+     * entry had a blank entity id or a value that was blank or neither text nor null, or text followed the object.
+     */
+    public record Lookup(Map<String, String> byEntity, Outcome outcome) {}
+
+    /**
      * Maps every currently-known entity_id to its HA device registry id, in
      * one call. /api/states (used by discover() above) has no device_id of
      * its own -- HA's device grouping (which entities belong to the same
@@ -218,12 +251,6 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
      * response, template error) returns an empty map rather than throwing,
      * so a caller can always treat "not grouped" as the safe default.
      */
-    /**
-     * A template lookup and how it ended, with {@link Outcome} read as for a state poll. {@code PARTIAL} means an
-     * entry had a blank entity id or a value that was blank or neither text nor null, or text followed the object.
-     */
-    public record Lookup(Map<String, String> byEntity, Outcome outcome) {}
-
     public Map<String, String> deviceIdsByEntity(String location) {
         return readDeviceIds(location).byEntity();
     }
