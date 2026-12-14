@@ -32,9 +32,10 @@ public class InMemoryFreezeSources implements FreezeSources {
         pending.merge(source, observedAt, (a, b) -> a.isAfter(b) ? a : b);
     }
 
-    @Override public synchronized void resolve(String source) {
+    @Override public synchronized void resolve(String source, boolean cold) {
         State state = states.get(source);
-        if (state != null) pending.computeIfPresent(source, (s, at) -> state.observedAt().isBefore(at) ? at : null);
+        if (state != null) pending.computeIfPresent(source, (s, at) ->
+            state.observedAt().isAfter(at) || cold && state.observedAt().equals(at) ? null : at);
     }
 
     @Override public synchronized boolean held() {

@@ -29,7 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * W-84: a freeze run under a rule with no device filter belongs to every source that is cold, not to whichever
+ * W-243: a freeze run under a rule with no device filter belongs to every source that is cold, not to whichever
  * reports next. Real Postgres and the real stores; a restart is a new service over the same database.
  */
 @Testcontainers
@@ -337,7 +337,72 @@ class FreezeRunSourcesTest {
         assertThat(runs("warmed")).hasSize(1);
     }
 
+    @Test
+    void aWarmReadingAtTheSameTimeAsALostColdOneDoesNotResolveIt() {
+        rules.save(rule("warmed", CLEARED_TRIGGER, null));
+        read("a", COLD, 1);
+        lose("b", 3);
+        restart();
+        read("b", WARM, 3);
+        read("a", WARM, 4);
+
+        assertThat(active("freeze")).isTrue();
+        assertThat(runs("warmed")).isEmpty();
+
+        read("b", WARM, 5);
+        read("b", WARM + 1, 6);
+        assertThat(active("freeze")).isFalse();
+        assertThat(runs("warmed")).hasSize(1);
+    }
+
+    @Test
+    void aColdReadingAtTheSameTimeConfirmsALostOne() {
+        read("a", COLD, 1);
+        lose("b", 3);
+        read("b", COLD, 3);
+        read("a", WARM, 4);
+        assertThat(active("freeze")).isTrue();
+
+        read("b", WARM, 5);
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void anOlderReplayNeverDisplacesTheNewestColdReadingThatCouldNotBeWritten() {
+        read("a", COLD, 1);
+        read("b", WARM, 3);
+        jdbc.execute("ALTER TABLE freeze_pending_reading ADD CONSTRAINT refuse_note CHECK (false) NOT VALID");
+        try {
+            lose("b", 5);
+        } finally {
+            jdbc.execute("ALTER TABLE freeze_pending_reading DROP CONSTRAINT refuse_note");
+        }
+        service.evaluate(event("b", Map.of("temperature", COLD), 2));
+        read("a", WARM, 6);
+        assertThat(active("freeze")).as("b's newest cold reading is still unaccounted for").isTrue();
+
+        read("b", WARM, 7);
+        assertThat(active("freeze")).isFalse();
+    }
+
     // ---- a person's clear ----
+
+    @Test
+    void clearingAHistoricalRunAgainChangesNothing() {
+        registerAt("gone", "cabin");
+        read("gone", COLD, 1);
+        String first = runs("freeze").getFirst().executionId();
+        service.clearByPerson(first, "HUMAN:first");
+        WorkflowExecution receipt = executions.findById(first).orElseThrow();
+        read("other", COLD, 2);
+        registry.applyLifecycleAction("gone", DeviceLifecycleAction.IGNORE);
+
+        assertThat(service.clearByPerson(first, "HUMAN:second")).isTrue();
+
+        assertThat(sources.heldSources()).containsExactly("gone", "other");
+        assertThat(executions.findById(first).orElseThrow()).isEqualTo(receipt);
+        assertThat(active("freeze")).isTrue();
+    }
 
     @Test
     void clearingAnotherWorkflowLeavesFreezeStateAlone() {

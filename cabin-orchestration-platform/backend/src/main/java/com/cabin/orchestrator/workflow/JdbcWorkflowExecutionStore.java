@@ -53,7 +53,7 @@ public class JdbcWorkflowExecutionStore {
             CREATE UNIQUE INDEX IF NOT EXISTS workflow_execution_dedup_idx
             ON workflow_execution (workflow_id, triggered_by_event_id)
             WHERE triggered_by_event_id IS NOT NULL""");
-        // W-84: true for a freeze run whose cold sources have been followed from its start. Older runs stay false.
+        // W-243: true for a freeze run whose cold sources have been followed from its start. Older runs stay false.
         jdbc.execute("ALTER TABLE workflow_execution ADD COLUMN IF NOT EXISTS sources_tracked BOOLEAN NOT NULL DEFAULT FALSE");
     }
 

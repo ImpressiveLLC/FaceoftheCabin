@@ -75,11 +75,12 @@ public class JdbcFreezeSourceStore implements FreezeSources {
     }
 
     @Override
-    public void resolve(String sourceDeviceId) {
+    public void resolve(String sourceDeviceId, boolean cold) {
         jdbc.update("""
             DELETE FROM freeze_pending_reading p USING freeze_source_state s
-            WHERE p.source_device_id = ? AND s.source_device_id = p.source_device_id AND s.observed_at >= p.observed_at
-            """, sourceDeviceId);
+            WHERE p.source_device_id = ? AND s.source_device_id = p.source_device_id
+              AND (s.observed_at > p.observed_at OR (?::boolean AND s.observed_at = p.observed_at))
+            """, sourceDeviceId, cold);
     }
 
     @Override

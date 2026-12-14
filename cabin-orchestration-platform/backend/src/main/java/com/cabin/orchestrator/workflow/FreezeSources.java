@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * W-84: which temperature sources are cold, kept durably so that a freeze run under a rule with no device filter
+ * W-243: which temperature sources are cold, kept durably so that a freeze run under a rule with no device filter
  * clears only when none of them is.
  */
 public interface FreezeSources {
@@ -26,8 +26,11 @@ public interface FreezeSources {
      */
     void pend(String sourceDeviceId, Instant observedAt, String eventId);
 
-    /** Drops the note once an accepted reading at least as new has said cold or warm. */
-    void resolve(String sourceDeviceId);
+    /**
+     * Drops the note once an accepted reading has answered it: a cold one at least as new, or a strictly newer warm
+     * one. A warm reading at the same time as the noted cold one does not.
+     */
+    void resolve(String sourceDeviceId, boolean cold);
 
     /** True when some source is cold, or has a cold reading that was never recorded. */
     boolean held();

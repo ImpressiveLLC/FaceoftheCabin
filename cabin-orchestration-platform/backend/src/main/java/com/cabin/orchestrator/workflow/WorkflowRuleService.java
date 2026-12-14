@@ -365,7 +365,7 @@ public class WorkflowRuleService {
     private static final String FREEZE_CLEARED = "trigger_freeze_risk_cleared";
 
     /**
-     * W-84: a freeze rule with no device filter belongs to every cold source. A device-filtered rule, and a detected
+     * W-243: a freeze rule with no device filter belongs to every cold source. A device-filtered rule, and a detected
      * rule that only a person clears, keep the ordinary handling.
      */
     private static boolean followsFreezeSources(WorkflowRule rule) {
@@ -394,7 +394,11 @@ public class WorkflowRuleService {
         Boolean cold = fahrenheit < FREEZE_RISK_THRESHOLD_F ? Boolean.TRUE
             : fahrenheit >= FREEZE_RISK_CLEAR_THRESHOLD_F ? Boolean.FALSE : null;
         List<Reserved> reserved;
-        if (Boolean.TRUE.equals(cold)) unnotedColdReadings.put(source, event);
+        // Keep the newest: an older replay must not displace a reading still waiting to be noted.
+        if (Boolean.TRUE.equals(cold)) {
+            unnotedColdReadings.merge(source, event,
+                (kept, next) -> next.timestamp().isAfter(kept.timestamp()) ? next : kept);
+        }
         noteColdReadings();
         try {
             reserved = freezeSources.locked(() -> reserveFreezeRuns(event, source, cold));
@@ -424,7 +428,7 @@ public class WorkflowRuleService {
         List<Reserved> reserved = new ArrayList<>();
         // A rejected reading changes nothing, and resolves no unrecorded one.
         if (!freezeSources.apply(source, cold, event.timestamp(), event.eventId())) return reserved;
-        if (cold != null) freezeSources.resolve(source);
+        if (cold != null) freezeSources.resolve(source, cold);
         if (Boolean.TRUE.equals(cold)) {
             for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_DETECTED, source)) {
                 if (!followsFreezeSources(rule) || executionStore.findActive(rule.workflowId()).isPresent()
@@ -504,11 +508,16 @@ public class WorkflowRuleService {
         return freezeSources.locked(() -> {
             Optional<WorkflowExecution> existing = executionStore.findById(executionId);
             if (existing.isEmpty()) return false;
+            Optional<WorkflowRule> freezeRule = ruleStore.findById(existing.get().workflowId())
+                .filter(rule -> FREEZE_DETECTED.equals(rule.triggerDefinitionId())
+                    || FREEZE_CLEARED.equals(rule.triggerDefinitionId()));
+            // Clearing a freeze run already over changes nothing: its receipt stays, and so do the sources a later
+            // episode holds.
+            if (freezeRule.isPresent() && existing.get().clearedAt() != null) return true;
             saveCleared(existing.get(), clearedBy);
             // Only a clear of a freeze episode touches the sources.
-            if (ruleStore.findById(existing.get().workflowId())
-                    .filter(rule -> FREEZE_DETECTED.equals(rule.triggerDefinitionId()) && followsFreezeSources(rule))
-                    .isEmpty()) return true;
+            if (freezeRule.filter(rule -> FREEZE_DETECTED.equals(rule.triggerDefinitionId())
+                    && followsFreezeSources(rule)).isEmpty()) return true;
             for (String source : freezeSources.heldSources()) {
                 deviceRegistry.telemetryAdmission(source).recorded()
                     .filter(state -> state == DeviceLifecycleState.IGNORED || state == DeviceLifecycleState.DEFERRED)
