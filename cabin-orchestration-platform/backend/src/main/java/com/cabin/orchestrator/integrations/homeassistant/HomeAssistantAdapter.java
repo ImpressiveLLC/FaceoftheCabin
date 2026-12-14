@@ -129,7 +129,6 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
         return "ha_rest";
     }
 
-    /** Fetch the HA state catalog used by candidate and presence discovery. */
     /**
      * How a state poll ended. {@code PARSED} means the response was read in full, not that Home Assistant had loaded
      * everything: a starting instance can answer with fewer entities, so it never alone shows that one is gone.
@@ -139,6 +138,7 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
 
     public record Poll(List<DiscoveredEntity> entities, Outcome outcome) {}
 
+    /** Fetch the HA state catalog used by candidate and presence discovery. */
     public List<DiscoveredEntity> discover(String location) {
         return read(location).entities();
     }
@@ -218,7 +218,18 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
      * response, template error) returns an empty map rather than throwing,
      * so a caller can always treat "not grouped" as the safe default.
      */
+    /**
+     * A template lookup and how it ended, with {@link Outcome} read as for a state poll. {@code PARTIAL} means an
+     * entry had a blank entity id or a value that was blank or neither text nor null, or text followed the object.
+     */
+    public record Lookup(Map<String, String> byEntity, Outcome outcome) {}
+
     public Map<String, String> deviceIdsByEntity(String location) {
+        return readDeviceIds(location).byEntity();
+    }
+
+    /** {@link #deviceIdsByEntity} with how the lookup ended. A null value (an entity with no device) is expected. */
+    public Lookup readDeviceIds(String location) {
         return entityTemplate(location, "device_id(s.entity_id)");
     }
 
@@ -233,21 +244,26 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
      * device by name). Empty when HA is unreachable or the template fails, like deviceIdsByEntity.
      */
     public Map<String, String> zigbeeAddressesByEntity(String location) {
-        Map<String, String> identifiers = entityTemplate(location,
+        return readZigbeeAddresses(location).byEntity();
+    }
+
+    /** {@link #zigbeeAddressesByEntity} with how the lookup ended. A device with no Zigbee address is expected. */
+    public Lookup readZigbeeAddresses(String location) {
+        Lookup identifiers = entityTemplate(location,
             "(device_attr(device_id(s.entity_id), 'identifiers') | string) if device_id(s.entity_id) else none");
         Map<String, String> addresses = new LinkedHashMap<>();
-        identifiers.forEach((entityId, text) -> {
+        identifiers.byEntity().forEach((entityId, text) -> {
             java.util.regex.Matcher m = ZIGBEE_ADDRESS.matcher(text);
             if (m.find()) addresses.put(entityId, m.group().toLowerCase(java.util.Locale.ROOT));
         });
-        return addresses;
+        return new Lookup(addresses, identifiers.outcome());
     }
 
-    private Map<String, String> entityTemplate(String location, String valueExpression) {
+    private Lookup entityTemplate(String location, String valueExpression) {
         String token = "home".equals(location) ? homeHaToken : cabinHaToken;
         String url = "home".equals(location) ? homeHaUrl : cabinHaUrl;
         if (token.isBlank()) {
-            return Map.of();
+            return new Lookup(Map.of(), Outcome.NOT_CONFIGURED);
         }
         try {
             HttpHeaders headers = bearerHeaders(token);
@@ -266,19 +282,33 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
                 new HttpEntity<>(body, headers), String.class);
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 log.warn("HA device_id template for '{}' returned {}", location, response.getStatusCode());
-                return Map.of();
+                return new Lookup(Map.of(), Outcome.FAILED);
             }
             Map<String, String> result = new LinkedHashMap<>();
-            JsonNode root = jsonMapper.readTree(response.getBody());
-            root.fields().forEachRemaining(entry -> {
-                if (entry.getValue().isTextual()) {
-                    result.put(entry.getKey(), entry.getValue().asText());
+            try (var parser = jsonMapper.getFactory().createParser(response.getBody())) {
+                JsonNode root = jsonMapper.readTree(parser);
+                if (root == null || !root.isObject()) return new Lookup(Map.of(), Outcome.FAILED);
+                Outcome outcome = endsHere(parser) ? Outcome.PARSED : Outcome.PARTIAL;
+                for (Map.Entry<String, JsonNode> entry : (Iterable<Map.Entry<String, JsonNode>>) root::fields) {
+                    JsonNode value = entry.getValue();
+                    if (value.isTextual()) result.put(entry.getKey(), value.asText());
+                    boolean usable = value.isNull() || value.isTextual() && !value.asText().isBlank();
+                    if (entry.getKey().isBlank() || !usable) outcome = Outcome.PARTIAL;
                 }
-            });
-            return result;
+                return new Lookup(result, outcome);
+            }
         } catch (Exception e) {
             log.debug("HA device_id lookup unavailable for {}: {}", location, e.getMessage());
-            return Map.of();
+            return new Lookup(Map.of(), Outcome.FAILED);
+        }
+    }
+
+    /** False when anything follows the value just read. The value itself is still used, as before. */
+    private static boolean endsHere(com.fasterxml.jackson.core.JsonParser parser) {
+        try {
+            return parser.nextToken() == null;
+        } catch (java.io.IOException trailingText) {
+            return false;
         }
     }
 
