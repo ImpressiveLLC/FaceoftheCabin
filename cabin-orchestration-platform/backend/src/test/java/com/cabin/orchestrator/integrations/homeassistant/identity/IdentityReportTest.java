@@ -167,6 +167,100 @@ class IdentityReportTest {
         assertThat(findings).extracting(Finding::verdict).containsExactly(Verdict.AMBIGUOUS, Verdict.AMBIGUOUS);
     }
 
+    // ---- blank and missing values ----
+
+    @Test
+    void blankDeviceIdsNeverMatchEachOther() {
+        for (String blank : new String[] {"", "  "}) {
+            Remembered gone = new Remembered(OLD, "cabin", blank, "temperature", "°C", AMBIENT_TEMPERATURE);
+            assertThat(one(gone, complete(seen("sensor.new", "5", blank, AMBIENT_TEMPERATURE))))
+                .isEqualTo(Verdict.ABSENT);
+            assertThat(one(gone, complete(seen(OLD, "5", "d1", AMBIENT_TEMPERATURE))))
+                .isEqualTo(Verdict.PRESENT_UNVERIFIED);
+        }
+    }
+
+    @Test
+    void blankClassOrUnitProvesNothing() {
+        for (String blank : new String[] {"", " ", null}) {
+            assertThat(one(new Remembered(OLD, "cabin", "d1", blank, "°C", AMBIENT_TEMPERATURE),
+                complete(new Seen("sensor.new", "5", "d1", blank, "°C", AMBIENT_TEMPERATURE))))
+                .isEqualTo(Verdict.AMBIGUOUS);
+            assertThat(one(new Remembered(OLD, "cabin", "d1", "temperature", blank, AMBIENT_TEMPERATURE),
+                complete(new Seen("sensor.new", "5", "d1", "temperature", blank, AMBIENT_TEMPERATURE))))
+                .isEqualTo(Verdict.AMBIGUOUS);
+        }
+    }
+
+    @Test
+    void aMissingUnitOnBothSidesIsUnverified() {
+        assertThat(one(new Remembered(OLD, "cabin", "d1", "temperature", null, null),
+            complete(new Seen(OLD, "5", "d1", "temperature", null, null)))).isEqualTo(Verdict.PRESENT_UNVERIFIED);
+    }
+
+    @Test
+    void aMissingStateIsNoProofOfHealth() {
+        for (String state : new String[] {null, "", " "}) {
+            assertThat(one(remembered(null), complete(new Seen(OLD, state, "d1", "temperature", "°C", null))))
+                .isEqualTo(Verdict.PRESENT_UNAVAILABLE);
+        }
+    }
+
+    @Test
+    void aMissingSiteOrEntityIdNeverMatches() {
+        for (String blank : new String[] {"", null}) {
+            Remembered noSite = new Remembered(OLD, blank, "d1", "temperature", "°C", null);
+            assertThat(one(noSite, new Poll(blank, Outcome.COMPLETE, List.of(seen(OLD, "5", "d1", null)))))
+                .isEqualTo(Verdict.POLL_INSUFFICIENT);
+            Remembered noId = new Remembered(blank, "cabin", "d1", "temperature", "°C", null);
+            assertThat(one(noId, complete(seen(blank, "5", "d1", null)))).isEqualTo(Verdict.POLL_INSUFFICIENT);
+        }
+    }
+
+    @Test
+    void aRowWithoutAnEntityIdMakesAbsenceUnknownAndIsNoSuccessor() {
+        assertThat(one(remembered(AMBIENT_TEMPERATURE), complete(seen(" ", "5", "d1", AMBIENT_TEMPERATURE))))
+            .isEqualTo(Verdict.POLL_INSUFFICIENT);
+    }
+
+    // ---- conflicting rows ----
+
+    @Test
+    void conflictingRowsForOneEntityAreAmbiguousInEitherOrder() {
+        Seen mine = seen(OLD, "5", "d1", null);
+        Seen other = seen(OLD, "5", "d2", null);
+
+        assertThat(one(remembered(null), complete(mine, other))).isEqualTo(Verdict.AMBIGUOUS);
+        assertThat(one(remembered(null), complete(other, mine))).isEqualTo(Verdict.AMBIGUOUS);
+    }
+
+    @Test
+    void aRepeatedIdWithConflictingRowsIsNeverAProvenSuccessor() {
+        Seen match = seen("sensor.new", "5", "d1", AMBIENT_TEMPERATURE);
+        Seen other = seen("sensor.new", "5", "d9", DEW_POINT);
+
+        for (Poll poll : List.of(complete(match, other), complete(other, match))) {
+            Finding finding = report(remembered(AMBIENT_TEMPERATURE), poll).getFirst();
+            assertThat(finding.verdict()).isEqualTo(Verdict.AMBIGUOUS);
+            assertThat(finding.candidates()).containsExactly("sensor.new");
+        }
+    }
+
+    @Test
+    void identicalRepeatedRowsChangeNothing() {
+        assertThat(one(remembered(null), complete(seen(OLD, "5", "d1", null), seen(OLD, "5", "d1", null))))
+            .isEqualTo(Verdict.PRESENT);
+    }
+
+    @Test
+    void aRepeatedRecordDoesNotClaimASuccessorAlone() {
+        List<Finding> findings = IdentityReport.of(
+            List.of(remembered(AMBIENT_TEMPERATURE), remembered(AMBIENT_TEMPERATURE)),
+            complete(seen("sensor.new", "5", "d1", AMBIENT_TEMPERATURE)));
+
+        assertThat(findings).extracting(Finding::verdict).containsExactly(Verdict.AMBIGUOUS, Verdict.AMBIGUOUS);
+    }
+
     // ---- helpers ----
 
     private static Remembered remembered(Quantity quantity) {
