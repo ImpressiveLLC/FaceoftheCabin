@@ -8,64 +8,137 @@ import com.cabin.orchestrator.integrations.homeassistant.identity.IdentityFixtur
 import com.cabin.orchestrator.integrations.homeassistant.identity.IdentityReport.Finding;
 import com.cabin.orchestrator.integrations.homeassistant.identity.IdentityReport.Verdict;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * W-84 A1: one site's three reads, poll after poll, fed into {@link IdentityReport}. Report only, in test sources.
- * A record is called missing (absent, succeeded or ambiguous) only when this instance has seen it listed in a sound
- * poll, and two sound polls of consecutive scheduled runs list the same non-empty set of entity ids without it. A
- * sound poll has all three reads PARSED and Home Assistant not starting up. Otherwise a missing record is
- * POLL_INSUFFICIENT. What is known is held in memory, so a new instance, like a restart, has no baseline.
+ * W-84 A1: one site's three reads, poll after poll, fed into {@link IdentityReport}. Report only, in test sources, and
+ * a conservative hypothesis: nothing here has been checked against a live Home Assistant.
  *
- * <p>Two things nothing on main supplies, so the caller must: the scheduled run number and {@code starting}. A Home
- * Assistant restart that is not flagged and leaves the same partial set of entities for two runs reads as absence.
- * The Zigbee lookup counts only through its outcome: no record remembers an address to compare it with.
+ * <p>A record is called missing (absent, succeeded or ambiguous) only when all of this holds. Each poll counted is
+ * sound: Home Assistant known to be ready, all three reads PARSED, a non-empty inventory, and device ids for at least
+ * one of the entities that had them before. The record was listed in an earlier sound poll. Consecutive scheduled runs
+ * list the same entity ids without it, spanning at least {@link #SPAN} from the first of them. It is the only id
+ * missing from everything listed in sound polls so far. Anything else is POLL_INSUFFICIENT, with the reasons.
+ *
+ * <p>A repeat of a run never counts, and one that contradicts it, or is not sound, starts the sequence over. A failed
+ * or unconfigured site read, a starting Home Assistant or a new instance forgets everything seen. Losing entities one
+ * at a time does not shrink what was seen, so after one confirmed absence a second loss blocks both.
+ *
+ * <p>Nothing on main supplies the run number, the time or the readiness: the caller must. The Zigbee lookup counts
+ * only through its outcome, as no record remembers an address.
  */
 final class OfflineSiteReport {
 
-    record Observation(String site, long run, boolean starting, HomeAssistantAdapter.Poll states,
+    static final Duration SPAN = Duration.ofMinutes(15);
+
+    /** What is known about Home Assistant having finished loading. Nothing on main reports it. */
+    enum Readiness { READY, STARTING, UNKNOWN }
+
+    /** Why a record was not judged missing. */
+    enum Reason {
+        SITE_UNNAMED, NOT_KNOWN_READY, STATES_NOT_PARSED, DEVICE_IDS_NOT_PARSED, ZIGBEE_NOT_PARSED, EMPTY_INVENTORY,
+        DEVICE_ID_COVERAGE_LOST, RUN_NOT_NEW, NO_BASELINE, SEVERAL_MISSING, NOT_YET_CONFIRMED
+    }
+
+    /** {@code why} holds, by entity id, the reasons each unlisted record of this site was not judged missing. */
+    record Report(List<Finding> findings, Map<String, Set<Reason>> why) {}
+
+    record Observation(String site, long run, Instant at, Readiness readiness, HomeAssistantAdapter.Poll states,
                        HomeAssistantAdapter.Lookup deviceIds, HomeAssistantAdapter.Lookup zigbee) {}
 
-    /** The newest run seen, and the ids it listed; null ids when it was not sound. */
-    private record Last(long run, Set<String> ids) {}
+    /** What one run listed: the ids, and the device id of each that had one. */
+    private record Listing(Set<String> ids, Map<String, String> devices) {}
 
-    private final Map<String, Last> lasts = new HashMap<>();
-    private final Map<String, Set<String>> baselines = new HashMap<>();
+    private static final class Site {
+        long run = Long.MIN_VALUE;
+        /** The newest run's listing; null when it was not sound or has since been contradicted. */
+        Listing listing;
+        Instant at;
+        Instant since;
+        int polls;
+        final Set<String> listed = new HashSet<>();
+        final Set<String> withDevice = new HashSet<>();
+    }
 
-    List<Finding> observe(List<Remembered> records, Observation o) {
-        String site = o.site() == null || o.site().isBlank() ? null : o.site();
-        List<DiscoveredEntity> entities = o.states().entities();
-        boolean sound = site != null && !o.starting() && !entities.isEmpty()
-            && o.states().outcome() == HomeAssistantAdapter.Outcome.PARSED
-            && o.deviceIds().outcome() == HomeAssistantAdapter.Outcome.PARSED
-            && o.zigbee().outcome() == HomeAssistantAdapter.Outcome.PARSED;
-        Set<String> ids = entities.stream().map(DiscoveredEntity::entityId).collect(Collectors.toSet());
-        Last last = lasts.get(site);
-        boolean newRun = last == null || o.run() > last.run();
-        boolean confirmed = sound && last != null && o.run() == last.run() + 1 && ids.equals(last.ids());
-        Set<String> baseline = baselines.computeIfAbsent(site, s -> new HashSet<>());
+    private final Map<String, Site> sites = new HashMap<>();
 
+    Report observe(List<Remembered> records, Observation o) {
+        String name = o.site() == null || o.site().isBlank() ? null : o.site();
+        Site site = name == null ? new Site() : sites.computeIfAbsent(name, n -> new Site());
+        HomeAssistantAdapter.Outcome states = o.states().outcome();
+        if (o.readiness() == Readiness.STARTING || states == HomeAssistantAdapter.Outcome.FAILED
+                || states == HomeAssistantAdapter.Outcome.NOT_CONFIGURED) {
+            site.listed.clear();
+            site.withDevice.clear();
+        }
+
+        Set<String> ids = o.states().entities().stream().map(DiscoveredEntity::entityId).collect(Collectors.toSet());
+        Map<String, String> devices = new HashMap<>();
+        for (String id : ids) {
+            String device = o.deviceIds().byEntity().get(id);
+            if (device != null && !device.isBlank()) devices.put(id, device);
+        }
+        Listing listing = new Listing(ids, devices);
+
+        Set<Reason> flaws = EnumSet.noneOf(Reason.class);
+        if (name == null) flaws.add(Reason.SITE_UNNAMED);
+        if (o.readiness() != Readiness.READY) flaws.add(Reason.NOT_KNOWN_READY);
+        if (states != HomeAssistantAdapter.Outcome.PARSED) flaws.add(Reason.STATES_NOT_PARSED);
+        if (o.deviceIds().outcome() != HomeAssistantAdapter.Outcome.PARSED) flaws.add(Reason.DEVICE_IDS_NOT_PARSED);
+        if (o.zigbee().outcome() != HomeAssistantAdapter.Outcome.PARSED) flaws.add(Reason.ZIGBEE_NOT_PARSED);
+        if (ids.isEmpty()) flaws.add(Reason.EMPTY_INVENTORY);
+        if (!site.withDevice.isEmpty() && devices.keySet().stream().noneMatch(site.withDevice::contains)) {
+            flaws.add(Reason.DEVICE_ID_COVERAGE_LOST);
+        }
+        boolean sound = flaws.isEmpty();
+        boolean newRun = o.run() > site.run;
+        boolean follows = sound && newRun && site.listing != null && o.run() == site.run + 1
+            && o.at().isAfter(site.at) && ids.equals(site.listing.ids());
+        Instant since = follows ? site.since : o.at();
+        int polls = follows ? site.polls + 1 : 1;
+        boolean confirmed = polls >= 2 && Duration.between(since, o.at()).compareTo(SPAN) >= 0;
+        long missing = site.listed.stream().filter(id -> !ids.contains(id)).count();
+
+        Set<String> ofThisSite = records.stream().filter(r -> name != null && name.equals(r.site()))
+            .map(Remembered::entityId).collect(Collectors.toSet());
+        Map<String, Set<Reason>> why = new LinkedHashMap<>();
         List<Finding> findings = IdentityReport.of(records, mapped(o, sound)).stream().map(f -> {
-            boolean missing = f.verdict() == Verdict.ABSENT || f.verdict() == Verdict.POSSIBLE_SUCCESSOR
-                || f.verdict() == Verdict.AMBIGUOUS && !ids.contains(f.entityId());
-            return missing && !(confirmed && baseline.contains(f.entityId()))
-                ? new Finding(f.entityId(), Verdict.POLL_INSUFFICIENT, List.of()) : f;
+            String id = f.entityId();
+            if (!ofThisSite.contains(id) || ids.contains(id)) return f;
+            Set<Reason> reasons = EnumSet.noneOf(Reason.class);
+            reasons.addAll(flaws);
+            if (!newRun) reasons.add(Reason.RUN_NOT_NEW);
+            if (!site.listed.contains(id)) reasons.add(Reason.NO_BASELINE);
+            if (missing >= 2) reasons.add(Reason.SEVERAL_MISSING);
+            if (sound && newRun && !confirmed) reasons.add(Reason.NOT_YET_CONFIRMED);
+            if (reasons.isEmpty()) return f;
+            why.put(id, reasons);
+            return new Finding(id, Verdict.POLL_INSUFFICIENT, List.of());
         }).toList();
 
-        if (site == null) return findings;
-        if (!sound) {
-            // Even a repeat of the same run resets: its evidence went bad.
-            lasts.put(site, new Last(newRun ? o.run() : last.run(), null));
-        } else if (newRun) {
-            lasts.put(site, new Last(o.run(), ids));
-            baseline.addAll(ids);
+        if (newRun) {
+            site.run = o.run();
+            site.at = o.at();
+            site.listing = sound ? listing : null;
+            site.since = since;
+            site.polls = polls;
+            if (sound) {
+                site.listed.addAll(ids);
+                site.withDevice.addAll(devices.keySet());
+            }
+        } else if (!sound || !listing.equals(site.listing)) {
+            site.listing = null;
         }
-        return findings;
+        return new Report(findings, why);
     }
 
     private static Poll mapped(Observation o, boolean sound) {
