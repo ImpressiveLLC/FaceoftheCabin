@@ -65,7 +65,18 @@ Missing-time convention in the repo is mixed: `EntityResolver` and `PresenceCont
 
 ### Offline fixtures (proposal, none built here)
 
-Pure function over `(tempObservedAt, rhObservedAt, units, sourcePair, derivedValue, now)`, fixtures in the W-235 contract shape (`today`, `desired`, `knownDefect`). One case per row above, plus the fresh-and-proven control. The freshness window is an input supplied by the test, not a value this note chooses.
+A pure function can test the timing, unit and source-pair rows only if the sample carries its own evidence. It takes:
+
+`(tempObservedAt, rhObservedAt, derivedObservedAt, units, sourcePair, sourceProof, derivedValue, now, freshnessWindow)`
+
+- `derivedObservedAt` is the observation time of the derived sample itself. Without it the out-of-order row cannot be tested.
+- `freshnessWindow` is supplied by each fixture. This note chooses no value and adds no timing tolerance.
+- `sourceProof` ties the two actual source observations to this derived sample (for example, the identifiers or times of the inputs the sample was computed from). A later report of the same value alone is not proof; without proof the result is unknown.
+- Missing proof of any kind returns unknown, never a guess or a last-known value.
+
+Rows this function can exercise: missing time, either order of stale, future time, out-of-order (derived older than an input, or a derived sample with no proof it used the newest inputs), repeated value with and without a source proof, unit mismatch, source pair mismatch, NaN or unavailable derived value, and the fresh-and-proven control. Fixtures follow the W-235 contract shape (`today`, `desired`, `knownDefect`).
+
+Rows this function cannot exercise, which stay with existing tests: dew point as ambient temperature (the exact-id exclusion tests in `HomeAssistantDiscoveryServiceTest` and `HomeAssistantMeasurementMeaningTest`), and ontology edges and reporting exclusion (#828 `test_w84_derived_quantities.py`). Those are catalog and ambient-mapping checks, not timestamp checks, and a timestamp fixture does not stand in for them.
 
 ## Proposed next steps, each testable
 
