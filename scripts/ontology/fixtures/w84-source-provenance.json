@@ -1,5 +1,5 @@
 {
-  "purpose": "W-84: when may a derived dew point or absolute humidity sample be used? Synthetic, offline. No production code evaluates this yet, so there is no 'today' column. freshnessMinutes belongs to this fixture and is not a ratified policy.",
+  "purpose": "W-84: when may a derived dew point or absolute humidity sample be used? Proposed, not ratified. Synthetic, offline. No production code evaluates this yet, so there is no 'today' column. freshnessMinutes belongs to this fixture and is not a ratified policy.",
   "now": "2026-12-14T12:00:00Z",
   "freshnessMinutes": 10,
   "controls": {
@@ -34,6 +34,12 @@
     {"id": "new-report-of-cached-inputs", "set": {"derived.observedAt": "2026-12-14T11:59:50Z"}, "drop": ["derived.sourceProof"], "reason": "unlinked"},
     {"id": "proof-names-an-earlier-temperature", "set": {"temperature.observationId": "t-2"}, "reason": "unlinked"},
     {"id": "proof-names-an-earlier-humidity", "set": {"humidity.observationId": "h-2"}, "reason": "unlinked"},
+    {"id": "proof-for-another-temperature-observation", "set": {"derived.sourceProof.temperature": "t-9"}, "reason": "unlinked"},
+    {"id": "proof-for-another-humidity-observation", "set": {"derived.sourceProof.humidity": "h-9"}, "reason": "unlinked"},
+    {"id": "blank-temperature-id", "set": {"temperature.observationId": " ", "derived.sourceProof.temperature": " "}, "reason": "unlinked"},
+    {"id": "blank-humidity-id", "set": {"humidity.observationId": "\t", "derived.sourceProof.humidity": "\t"}, "reason": "unlinked"},
+    {"id": "blank-site", "set": {"temperature.site": " ", "humidity.site": " ", "derived.site": " "}, "reason": "source-pair"},
+    {"id": "blank-hub", "set": {"temperature.hub": "  ", "humidity.hub": "  ", "derived.hub": "  "}, "reason": "source-pair"},
     {"id": "observation-without-id", "drop": ["temperature.observationId", "derived.sourceProof.temperature"], "reason": "unlinked"},
     {"id": "two-temperatures", "set": {"humidity.quantity": "temperature_celsius"}, "reason": "source-pair"},
     {"id": "other-hub", "set": {"humidity.hub": "hub-2"}, "reason": "source-pair"},

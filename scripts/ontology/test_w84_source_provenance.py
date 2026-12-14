@@ -28,6 +28,11 @@ def is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def is_name(value):
+    """An identity is a string with something in it."""
+    return isinstance(value, str) and bool(value.strip())
+
+
 def why_unknown(sample, now, window):
     """None when the sample is usable, else the first reason it is not."""
     derived = sample.get("derived") or {}
@@ -39,7 +44,7 @@ def why_unknown(sample, now, window):
     if any(inputs[role].get("quantity") != INPUTS[role][0] for role in INPUTS):
         return "source-pair"
     for key in ("site", "hub"):
-        if not derived.get(key) or any(part.get(key) != derived[key] for part in parts):
+        if not is_name(derived.get(key)) or any(part.get(key) != derived[key] for part in parts):
             return "source-pair"
     if derived.get("unit") != DERIVED_UNITS[quantity] or any(
             inputs[role].get("unit") != INPUTS[role][1] for role in INPUTS):
@@ -62,7 +67,7 @@ def why_unknown(sample, now, window):
     proof = derived.get("sourceProof") or {}
     for role in INPUTS:
         used = inputs[role].get("observationId")
-        if not used or proof.get(role) != used:
+        if not is_name(used) or proof.get(role) != used:
             return "unlinked"
     return None
 
@@ -110,10 +115,29 @@ class SourceProvenanceContractTest(unittest.TestCase):
                     self.assertNotEqual(sample, control)
                     self.assertEqual(self.why(sample), case["reason"])
 
+    def test_a_repeated_value_is_usable_only_with_proof_of_the_new_observations(self):
+        later = {
+            "temperature.observationId": "t-2", "temperature.observedAt": "2026-12-14T11:59:10Z",
+            "humidity.observationId": "h-2", "humidity.observedAt": "2026-12-14T11:59:20Z",
+            "derived.observedAt": "2026-12-14T11:59:30Z",
+        }
+        for name, control in self.fixture["controls"].items():
+            with self.subTest(name):
+                unchanged_proof = changed(control, {"set": later})
+                for part in ("temperature", "humidity", "derived"):
+                    self.assertEqual(unchanged_proof[part]["value"], control[part]["value"])
+                self.assertEqual(self.why(unchanged_proof), "unlinked")
+                new_proof = changed(unchanged_proof, {"set": {
+                    "derived.sourceProof.temperature": "t-2", "derived.sourceProof.humidity": "h-2"}})
+                self.assertIsNone(self.why(new_proof))
+
     def test_zero_humidity_has_no_dew_point_but_has_an_absolute_humidity(self):
         for name, expected in (("dew_point", "value"), ("absolute_humidity", None)):
             with self.subTest(name):
-                sample = changed(self.fixture["controls"][name], {"set": {"humidity.value": 0}})
+                change = {"humidity.value": 0}
+                if name == "absolute_humidity":
+                    change["derived.value"] = 0.0  # no water vapour at 0 percent
+                sample = changed(self.fixture["controls"][name], {"set": change})
                 self.assertEqual(self.why(sample), expected)
 
 
