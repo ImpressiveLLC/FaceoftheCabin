@@ -119,8 +119,8 @@ public class WorkflowRuleService {
     });
 
     private final FreezeSources freezeSources;
-    // Sources whose last reading could not be stored: no freeze run clears by itself until each reports again.
-    private final Set<String> unrecordedFreezeSources = ConcurrentHashMap.newKeySet();
+    // Cold readings the database would not even note. No freeze run clears by itself until they are written down.
+    private final Map<String, CabinEvent> unnotedColdReadings = new ConcurrentHashMap<>();
 
     public WorkflowRuleService(JdbcWorkflowRuleStore ruleStore, JdbcWorkflowExecutionStore executionStore,
                                 DeviceRegistry deviceRegistry, CommandCatalogService commandCatalog,
@@ -394,31 +394,44 @@ public class WorkflowRuleService {
         Boolean cold = fahrenheit < FREEZE_RISK_THRESHOLD_F ? Boolean.TRUE
             : fahrenheit >= FREEZE_RISK_CLEAR_THRESHOLD_F ? Boolean.FALSE : null;
         List<Reserved> reserved;
+        if (Boolean.TRUE.equals(cold)) unnotedColdReadings.put(source, event);
+        noteColdReadings();
         try {
             reserved = freezeSources.locked(() -> reserveFreezeRuns(event, source, cold));
         } catch (RuntimeException e) {
-            unrecordedFreezeSources.add(source);
-            log.error("Freeze reading from {} was not recorded; freeze runs will not clear by themselves until it "
-                + "reports again: {}", source, e.getMessage());
+            log.error("Freeze reading from {} was not recorded; a cold one keeps freeze runs from clearing by "
+                + "themselves until that source reports again: {}", source, e.getMessage());
             return;
         }
-        unrecordedFreezeSources.remove(source);
         // Outside the transaction: the run already exists, so no other caller repeats its actions.
         for (Reserved run : reserved) perform(run, event);
     }
 
+    private void noteColdReadings() {
+        for (CabinEvent reading : List.copyOf(unnotedColdReadings.values())) {
+            try {
+                freezeSources.pend(reading.sourceDeviceId(), reading.timestamp(), reading.eventId());
+                unnotedColdReadings.remove(reading.sourceDeviceId(), reading);
+            } catch (RuntimeException e) {
+                log.error("Cold reading from {} could not be noted: {}", reading.sourceDeviceId(), e.getMessage());
+            }
+        }
+    }
+
     /** Under the lock: record the reading, clear what it clears, and reserve the runs it starts. */
     private List<Reserved> reserveFreezeRuns(CabinEvent event, String source, Boolean cold) {
-        boolean wasCold = freezeSources.isCold(source);
+        boolean heldBefore = freezeSources.held();
         List<Reserved> reserved = new ArrayList<>();
+        // A rejected reading changes nothing, and resolves no unrecorded one.
         if (!freezeSources.apply(source, cold, event.timestamp(), event.eventId())) return reserved;
+        if (cold != null) freezeSources.resolve(source);
         if (Boolean.TRUE.equals(cold)) {
             for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_DETECTED, source)) {
                 if (!followsFreezeSources(rule) || executionStore.findActive(rule.workflowId()).isPresent()
                         || executionStore.existsForTriggerEvent(rule.workflowId(), event.eventId())) continue;
                 reserved.add(reserve(rule, event, false));
             }
-        } else if (Boolean.FALSE.equals(cold) && !freezeSources.anyCold() && unrecordedFreezeSources.isEmpty()) {
+        } else if (Boolean.FALSE.equals(cold) && !freezeSources.held() && unnotedColdReadings.isEmpty()) {
             boolean unknownMembership = false;
             for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_DETECTED, source)) {
                 if (!followsFreezeSources(rule)) continue;
@@ -431,7 +444,7 @@ public class WorkflowRuleService {
                 }
                 saveCleared(active.get(), "AUTO");
             }
-            if (wasCold && !unknownMembership) {
+            if (heldBefore && !unknownMembership) {
                 for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_CLEARED, source)) {
                     if (!followsFreezeSources(rule)
                             || executionStore.existsForTriggerEvent(rule.workflowId(), event.eventId())) continue;
@@ -492,10 +505,14 @@ public class WorkflowRuleService {
             Optional<WorkflowExecution> existing = executionStore.findById(executionId);
             if (existing.isEmpty()) return false;
             saveCleared(existing.get(), clearedBy);
-            for (String source : freezeSources.coldSources()) {
+            // Only a clear of a freeze episode touches the sources.
+            if (ruleStore.findById(existing.get().workflowId())
+                    .filter(rule -> FREEZE_DETECTED.equals(rule.triggerDefinitionId()) && followsFreezeSources(rule))
+                    .isEmpty()) return true;
+            for (String source : freezeSources.heldSources()) {
                 deviceRegistry.telemetryAdmission(source).recorded()
                     .filter(state -> state == DeviceLifecycleState.IGNORED || state == DeviceLifecycleState.DEFERRED)
-                    .ifPresent(state -> freezeSources.forget(source));
+                    .ifPresent(state -> freezeSources.retire(source));
             }
             return true;
         });

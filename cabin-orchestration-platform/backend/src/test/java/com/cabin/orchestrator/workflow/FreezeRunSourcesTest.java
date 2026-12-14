@@ -73,7 +73,7 @@ class FreezeRunSourcesTest {
         jdbc = new JdbcTemplate(new SimpleDriverDataSource(
             new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         restart();
-        jdbc.execute("TRUNCATE TABLE freeze_source_state, workflow_execution, workflow_action, workflow_rule CASCADE");
+        jdbc.execute("TRUNCATE TABLE freeze_source_state, freeze_pending_reading, workflow_execution, workflow_action, workflow_rule CASCADE");
         rules.save(rule("freeze", COLD_TRIGGER, null));
     }
 
@@ -245,7 +245,7 @@ class FreezeRunSourcesTest {
             jdbc.execute("ALTER TABLE workflow_execution DROP CONSTRAINT refuse");
         }
         assertThat(notices.published).hasSize(1);
-        assertThat(sources.coldSources()).containsExactly("a");
+        assertThat(sources.heldSources()).as("b is held though nothing about it was recorded").containsExactly("a", "b");
 
         read("a", -11, 3);
         read("a", WARM, 4);
@@ -303,7 +303,94 @@ class FreezeRunSourcesTest {
 
         service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
 
-        assertThat(sources.coldSources()).containsExactly("unknown");
+        assertThat(sources.heldSources()).containsExactly("unknown");
+    }
+
+    // ---- a lost cold reading ----
+
+    @Test
+    void aRejectedReadingDoesNotResolveALostColdOne() {
+        read("a", COLD, 1);
+        CabinEvent earlierWarm = read("b", WARM, 2);
+        lose("b", 3);
+        service.evaluate(earlierWarm);
+        service.evaluate(event("b", Map.of("temperature", WARM), 1));
+        restart();
+        read("a", WARM, 4);
+
+        assertThat(active("freeze")).as("b's cold reading is still unaccounted for").isTrue();
+    }
+
+    @Test
+    void theLostSourceReportingWarmAfterARestartClearsOnceAndSaysSoOnce() {
+        rules.save(rule("warmed", CLEARED_TRIGGER, null));
+        read("a", COLD, 1);
+        lose("b", 2);
+        restart();
+        read("a", WARM, 3);
+        assertThat(active("freeze")).isTrue();
+        assertThat(runs("warmed")).isEmpty();
+
+        read("b", WARM, 4);
+        read("b", WARM + 1, 5);
+        assertThat(active("freeze")).isFalse();
+        assertThat(runs("warmed")).hasSize(1);
+    }
+
+    // ---- a person's clear ----
+
+    @Test
+    void clearingAnotherWorkflowLeavesFreezeStateAlone() {
+        registerAt("gone", "cabin");
+        read("gone", COLD, 1);
+        registry.applyLifecycleAction("gone", DeviceLifecycleAction.IGNORE);
+        rules.save(rule("leak", "trigger_water_leak_detected", null));
+        executions.save(new WorkflowExecution("leak-run", "leak", "leak-event", T0, null, null, List.of(), null));
+
+        service.clearByPerson("leak-run", "HUMAN:test");
+
+        assertThat(sources.heldSources()).containsExactly("gone");
+    }
+
+    @Test
+    void aRetiredSourcesEarlierReadingsStayRejected() {
+        registerAt("gone", "cabin");
+        CabinEvent first = read("gone", COLD, 2);
+        registry.applyLifecycleAction("gone", DeviceLifecycleAction.IGNORE);
+        service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+
+        service.evaluate(first);
+        service.evaluate(event("gone", Map.of("temperature", COLD), 1));
+
+        assertThat(sources.heldSources()).isEmpty();
+        assertThat(active("freeze")).isFalse();
+    }
+
+    // ---- boundary, locations ----
+
+    @Test
+    void twoSourcesClearAtThirtySixFahrenheitAndNotJustBelow() {
+        double thirtySix = (36.0 - 32.0) * 5.0 / 9.0;
+        read("a", COLD, 1);
+        read("b", COLD, 2);
+        read("a", thirtySix, 3);
+        read("b", thirtySix - 0.01, 4);
+        assertThat(active("freeze")).isTrue();
+
+        read("b", thirtySix, 5);
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aColdSourceAtAnotherLocationHoldsAnUnfilteredRun() {
+        registerAt("in-cabin", "cabin");
+        registerAt("at-home", "home");
+        read("in-cabin", COLD, 1);
+        read("at-home", COLD, 2);
+        read("in-cabin", WARM, 3);
+
+        // The rule names the cabin, but matching has never looked at location.
+        assertThat(active("freeze")).isTrue();
     }
 
     // ---- controls: true on main and after the repair ----
@@ -347,6 +434,24 @@ class FreezeRunSourcesTest {
     }
 
     // ---- helpers ----
+
+    private void registerAt(String id, String location) {
+        registry.registerCandidate(new DeviceDescriptor(id, id, DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/" + id, true, location), Map.of());
+    }
+
+    /** A cold reading whose transaction fails: the run it would start cannot be written. */
+    private void lose(String source, int minute) {
+        WorkflowExecution current = executions.findActive("freeze").orElseThrow();
+        jdbc.update("UPDATE workflow_execution SET cleared_at = now() WHERE execution_id = ?", current.executionId());
+        jdbc.execute("ALTER TABLE workflow_execution ADD CONSTRAINT refuse CHECK (cleared_at IS NOT NULL) NOT VALID");
+        try {
+            read(source, COLD, minute);
+        } finally {
+            jdbc.execute("ALTER TABLE workflow_execution DROP CONSTRAINT refuse");
+            jdbc.update("UPDATE workflow_execution SET cleared_at = NULL WHERE execution_id = ?", current.executionId());
+        }
+    }
 
     private boolean active(String workflowId) {
         return executions.findActive(workflowId).isPresent();

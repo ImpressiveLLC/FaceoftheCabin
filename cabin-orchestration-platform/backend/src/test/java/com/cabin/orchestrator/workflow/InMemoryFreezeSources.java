@@ -12,6 +12,7 @@ public class InMemoryFreezeSources implements FreezeSources {
     private record State(boolean cold, Instant observedAt, String eventId) {}
 
     private final Map<String, State> states = new LinkedHashMap<>();
+    private final Map<String, Instant> pending = new LinkedHashMap<>();
 
     @Override public synchronized <T> T locked(Supplier<T> work) {
         return work.get();
@@ -25,19 +26,30 @@ public class InMemoryFreezeSources implements FreezeSources {
         return true;
     }
 
-    @Override public boolean isCold(String source) {
-        return states.containsKey(source) && states.get(source).cold();
+    @Override public synchronized void pend(String source, Instant observedAt, String eventId) {
+        State old = states.get(source);
+        if (old != null && (old.eventId().equals(eventId) || old.observedAt().isAfter(observedAt))) return;
+        pending.merge(source, observedAt, (a, b) -> a.isAfter(b) ? a : b);
     }
 
-    @Override public boolean anyCold() {
-        return !coldSources().isEmpty();
+    @Override public synchronized void resolve(String source) {
+        State state = states.get(source);
+        if (state != null) pending.computeIfPresent(source, (s, at) -> state.observedAt().isBefore(at) ? at : null);
     }
 
-    @Override public List<String> coldSources() {
-        return states.entrySet().stream().filter(e -> e.getValue().cold()).map(Map.Entry::getKey).toList();
+    @Override public synchronized boolean held() {
+        return !heldSources().isEmpty();
     }
 
-    @Override public void forget(String source) {
-        states.remove(source);
+    @Override public synchronized List<String> heldSources() {
+        return java.util.stream.Stream.concat(
+            states.entrySet().stream().filter(e -> e.getValue().cold()).map(Map.Entry::getKey),
+            pending.keySet().stream()).distinct().sorted().toList();
+    }
+
+    @Override public synchronized void retire(String source) {
+        State state = states.get(source);
+        if (state != null) states.put(source, new State(false, state.observedAt(), state.eventId()));
+        pending.remove(source);
     }
 }
