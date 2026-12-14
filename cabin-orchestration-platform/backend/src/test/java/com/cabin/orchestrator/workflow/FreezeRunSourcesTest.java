@@ -157,6 +157,42 @@ class FreezeRunSourcesTest {
     }
 
     @Test
+    void neitherOfTwoSuppressedReadingsFromOneMomentStartsARunAfterAPersonClears() {
+        read("a", COLD, 1);
+        CabinEvent first = read("b", COLD, 2);
+        CabinEvent second = read("b", COLD, 2);
+        restart();
+        service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+        for (CabinEvent replay : List.of(first, second, first, second)) {
+            service.evaluate(replay);
+            restart();
+        }
+
+        assertThat(notices.published).hasSize(1);
+        assertThat(runs("freeze")).hasSize(1);
+        read("b", COLD, 3);
+        assertThat(runs("freeze")).hasSize(2);
+    }
+
+    @Test
+    void aSameTimeColdDuplicateLeavesNothingPending() {
+        read("a", COLD, 1);
+        read("a", COLD, 1);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM freeze_pending_reading", Integer.class)).isZero();
+        read("a", WARM, 2);
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aColdReadingAtTheSameTimeAsAWarmOneStillCounts() {
+        read("a", WARM, 1);
+        read("a", COLD, 1);
+
+        assertThat(active("freeze")).isTrue();
+    }
+
+    @Test
     void twoEpisodesRunEachActionOncePerTransitionAndABaselineWarmRunsNone() {
         rules.save(rule("warmed", CLEARED_TRIGGER, null));
         read("a", WARM, 1);
@@ -426,6 +462,20 @@ class FreezeRunSourcesTest {
 
         service.evaluate(first);
         service.evaluate(event("gone", Map.of("temperature", COLD), 1));
+
+        assertThat(sources.heldSources()).isEmpty();
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aRetiredSourcesSameTimeReadingStaysRejected() {
+        registerAt("gone", "cabin");
+        read("gone", COLD, 2);
+        CabinEvent suppressed = read("gone", COLD, 2);
+        registry.applyLifecycleAction("gone", DeviceLifecycleAction.IGNORE);
+        service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+
+        service.evaluate(suppressed);
 
         assertThat(sources.heldSources()).isEmpty();
         assertThat(active("freeze")).isFalse();

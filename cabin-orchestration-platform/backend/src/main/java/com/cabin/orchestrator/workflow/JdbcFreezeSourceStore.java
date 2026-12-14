@@ -50,6 +50,8 @@ public class JdbcFreezeSourceStore implements FreezeSources {
     @Override
     public boolean apply(String sourceDeviceId, Boolean cold, Instant observedAt, String eventId) {
         // A source first seen inside the band is not cold. Postgres keeps microseconds.
+        // At the same time, only a source not already cold takes another event: cold wins a tie, and a second cold
+        // event never displaces the first, whose replay must stay rejected.
         return jdbc.update("""
             INSERT INTO freeze_source_state AS s (source_device_id, cold, observed_at, event_id)
             VALUES (?, COALESCE(?::boolean, FALSE), ?, ?)
@@ -57,9 +59,9 @@ public class JdbcFreezeSourceStore implements FreezeSources {
               cold = COALESCE(?::boolean, s.cold), observed_at = EXCLUDED.observed_at, event_id = EXCLUDED.event_id
             WHERE s.event_id <> EXCLUDED.event_id
               AND (EXCLUDED.observed_at > s.observed_at
-                   OR (EXCLUDED.observed_at = s.observed_at AND (NOT s.cold OR COALESCE(?::boolean, FALSE))))
+                   OR (EXCLUDED.observed_at = s.observed_at AND NOT s.cold))
             """,
-            sourceDeviceId, cold, Timestamp.from(observedAt.truncatedTo(ChronoUnit.MICROS)), eventId, cold, cold) > 0;
+            sourceDeviceId, cold, Timestamp.from(observedAt.truncatedTo(ChronoUnit.MICROS)), eventId, cold) > 0;
     }
 
     @Override
@@ -68,10 +70,10 @@ public class JdbcFreezeSourceStore implements FreezeSources {
         jdbc.update("""
             INSERT INTO freeze_pending_reading AS p (source_device_id, observed_at)
             SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM freeze_source_state
-              WHERE source_device_id = ? AND (event_id = ? OR observed_at > ?))
+              WHERE source_device_id = ? AND (event_id = ? OR observed_at > ? OR (cold AND observed_at = ?)))
             ON CONFLICT (source_device_id) DO UPDATE SET
               observed_at = GREATEST(p.observed_at, EXCLUDED.observed_at)
-            """, sourceDeviceId, at, sourceDeviceId, eventId, at);
+            """, sourceDeviceId, at, sourceDeviceId, eventId, at, at);
     }
 
     @Override
@@ -106,7 +108,11 @@ public class JdbcFreezeSourceStore implements FreezeSources {
               FROM freeze_pending_reading WHERE source_device_id = ?
             ON CONFLICT (source_device_id) DO UPDATE SET observed_at = GREATEST(s.observed_at, EXCLUDED.observed_at)
             """, sourceDeviceId);
-        jdbc.update("UPDATE freeze_source_state SET cold = FALSE WHERE source_device_id = ?", sourceDeviceId);
+        // Moved just past its last time: an unstored event from that same moment must not count again.
+        jdbc.update("""
+            UPDATE freeze_source_state SET cold = FALSE, observed_at = observed_at + INTERVAL '1 microsecond'
+            WHERE source_device_id = ? AND cold
+            """, sourceDeviceId);
         jdbc.update("DELETE FROM freeze_pending_reading WHERE source_device_id = ?", sourceDeviceId);
     }
 }

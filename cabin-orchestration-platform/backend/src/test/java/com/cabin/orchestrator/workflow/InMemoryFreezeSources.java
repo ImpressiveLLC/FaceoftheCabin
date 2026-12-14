@@ -21,14 +21,15 @@ public class InMemoryFreezeSources implements FreezeSources {
     @Override public boolean apply(String source, Boolean cold, Instant observedAt, String eventId) {
         State old = states.get(source);
         if (old != null && (old.eventId().equals(eventId) || observedAt.isBefore(old.observedAt())
-                || observedAt.equals(old.observedAt()) && old.cold() && !Boolean.TRUE.equals(cold))) return false;
+                || observedAt.equals(old.observedAt()) && old.cold())) return false;
         states.put(source, new State(cold != null ? cold : old != null && old.cold(), observedAt, eventId));
         return true;
     }
 
     @Override public synchronized void pend(String source, Instant observedAt, String eventId) {
         State old = states.get(source);
-        if (old != null && (old.eventId().equals(eventId) || old.observedAt().isAfter(observedAt))) return;
+        if (old != null && (old.eventId().equals(eventId) || old.observedAt().isAfter(observedAt)
+                || old.cold() && old.observedAt().equals(observedAt))) return;
         pending.merge(source, observedAt, (a, b) -> a.isAfter(b) ? a : b);
     }
 
@@ -50,7 +51,7 @@ public class InMemoryFreezeSources implements FreezeSources {
 
     @Override public synchronized void retire(String source) {
         State state = states.get(source);
-        if (state != null) states.put(source, new State(false, state.observedAt(), state.eventId()));
+        if (state != null) states.put(source, new State(false, state.observedAt().plusNanos(1_000), state.eventId()));
         pending.remove(source);
     }
 }
