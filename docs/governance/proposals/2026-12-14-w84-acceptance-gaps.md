@@ -78,6 +78,25 @@ Rows this function can exercise: missing time, either order of stale, future tim
 
 Rows this function cannot exercise, which stay with existing tests: dew point as ambient temperature (the exact-id exclusion tests in `HomeAssistantDiscoveryServiceTest` and `HomeAssistantMeasurementMeaningTest`), and ontology edges and reporting exclusion (#828 `test_w84_derived_quantities.py`). Those are catalog and ambient-mapping checks, not timestamp checks, and a timestamp fixture does not stand in for them.
 
+## Identity evidence and poll outcome (update 2026-12-14, read at main `25673d18`)
+
+Status: proposed, docs only. Static, nothing run here. This replaces the earlier statement in the backlog row that the poll outcome is missing: for the states poll and the template lookups it is on main, and nothing reads it. Evidence is cited by comment; "merged" and "deployed" are separate columns of fact and "accepted" is Codex's alone.
+
+| Evidence | What is on main or in a draft | State | Next |
+|---|---|---|---|
+| Outcome of the states poll | [#838](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/838) `b9a7f17e`: `read(site)` returns NOT_CONFIGURED, FAILED, PARSED or PARTIAL; `discover` returns the same list from the same single request | merged; deploy verified read-only by Code ([#656 7710603147](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7710603147)); PARSED is not proof of a complete inventory | none |
+| Outcome of the device-id and Zigbee template lookups | [#839](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/839) `25673d18`: `readDeviceIds`, `readZigbeeAddresses`, same outcomes; maps and request counts unchanged | merged; deploy jobs green per [#656 7711737857](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7711737857); live host verification NOT_RUN at the last read | Code verifies after Nate's sign-in |
+| A consumer of the three outcomes | [#840](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/840), draft, test sources only; reviewed head `e9cf82107b2058bf1028722ec8bab27c3bc6633a` | not on main; nothing in main code reads an outcome; the CLEAN verdicts apply to that head only because a gap was found after it (below) | Codex decides the merge order |
+| Overlap of #836 and #840 | #840 carries the #836 files unchanged ([#836](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/836), draft `785045812a81ec4bb878adca011474a16c51fd6a`) | merging #840 would land the #836 files; #836 alone adds nothing the other lacks | Codex decides |
+| Outcome of the on-demand vendor and model read | [#841](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/841), draft, `570b2a38bb34ba453faaadfd8912c7ab590a5f88` | not on main; narrowing evidence only, cannot tell a replacement from a sibling of the same model | Codex decides |
+| Readiness, run sequence and time per site | none supplied; `discoverLocation` runs on a 60 s fixed delay per Code's trace ([#656 7715288356](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715288356)) | unknown; the report defaults to UNKNOWN | Code's trace, then a ruling |
+| Partial device-id collapse that can hide a rename | raised by Codex ([#656 7715601903](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715601903)); Code's test-first repair on #840 is in progress ([#656 7715676602](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715676602)) | open | review of the new head |
+| Entity-registry id and `unique_id` | not captured | open | later decision |
+| Persisted HA device id, class and unit | in memory and event payloads only | open | later decision |
+| Quantity evidence from real reads | none | open | later decision |
+
+Ranking of the two drafts, proposed: [#656 7712108508](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712108508); Codex accepted 10.0 each as provisional ([#656 7712189297](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712189297)). No live mapping, linking, registry write or removal is claimed or approved; an ABSENT report would never be authority to remove or relink.
+
 ## Proposed next steps, each testable
 
 1. One person marks each "open" cell above done or still open by citing a merged file or test; no clause counts as done from a proposal alone.
