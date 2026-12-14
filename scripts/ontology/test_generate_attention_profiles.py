@@ -17,7 +17,8 @@ class RelativeIndexContractTest(unittest.TestCase):
 
     @staticmethod
     def element(measurement="voc_index", field="voc_index"):
-        return {"quantity_kind": "relative_index", "reported_as": {
+        # lifecycle_status: several targets are candidates, and a candidate may not report.
+        return {"lifecycle_status": "used", "quantity_kind": "relative_index", "reported_as": {
             "measurement_type": measurement, "semantic_field": field, "unit": None}}
 
     VOC = "volatile_organic_compound_index"
@@ -227,7 +228,7 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
     def test_synthetic_voc_preserves_explicit_null_and_hashes_the_full_index(self):
         voc = "volatile_organic_compound_index"
         row = {"measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None}
-        self.element(voc).update(quantity_kind="relative_index", reported_as=row)
+        self.element(voc).update(lifecycle_status="used", quantity_kind="relative_index", reported_as=row)
         expected = {
             "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"},
             voc: {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None},
@@ -259,6 +260,22 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.assertEqual(ga.build(self.source, self.ontology)["measurementsSha256"], before)
         self.element("humidity_percent")["reported_as"]["semantic_field"] = "relativeHumidity"
         self.assertNotEqual(ga.build(self.source, self.ontology)["measurementsSha256"], before)
+
+    def test_a_candidate_cannot_state_a_reporting_mapping(self):
+        # The one reporting row has no lifecycle_status (legacy), and stays accepted as it is.
+        row = self.element("humidity_percent")
+        self.assertNotIn("lifecycle_status", row)
+        ga.build(self.source, self.ontology)
+        row["lifecycle_status"] = "candidate"
+        self.assert_refused("humidity_percent: a candidate element cannot state a reporting mapping")
+
+    def test_a_candidate_cannot_claim_a_relative_index(self):
+        voc = self.element("volatile_organic_compound_index")
+        self.assertEqual(voc["lifecycle_status"], "candidate")
+        ga.build(self.source, self.ontology)  # a candidate that reports nothing is fine
+        voc.update(quantity_kind="relative_index", reported_as={
+            "measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None})
+        self.assert_refused("volatile_organic_compound_index: a candidate element cannot state a reporting mapping")
 
     def test_an_unknown_measurement_type_is_refused(self):
         self.element("humidity_percent")["reported_as"]["measurement_type"] = "dew_point"

@@ -64,7 +64,7 @@ class ApprovedPair(unittest.TestCase):
         voc = "volatile_organic_compound_index"
         ontology = yaml.safe_load(attention.lf_text(attention.ONTOLOGY))
         element = next(e for e in ontology["elements"] if e["id"] == voc)
-        element.update(quantity_kind="relative_index", reported_as={
+        element.update(lifecycle_status="used", quantity_kind="relative_index", reported_as={
             "measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None})
         bundle = attention.build(yaml.safe_load(attention.lf_text(attention.SOURCE)), ontology)
         self.assertIsNone(bundle["measurements"][voc]["unit"])
