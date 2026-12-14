@@ -80,7 +80,7 @@ Rows this function cannot exercise, which stay with existing tests: dew point as
 
 ## Identity evidence and poll outcome (update 2026-12-14, read at main `25673d18`)
 
-Status: proposed, docs only. Static, nothing run here. This replaces the earlier statement in the backlog row that the poll outcome is missing: for the states poll and the template lookups it is on main, and nothing reads it. Evidence is cited by comment; "merged" and "deployed" are separate columns of fact and "accepted" is Codex's alone.
+Status: proposed, docs only. Static, nothing run here. This replaces the earlier statement in the backlog row that the poll outcome is missing: for the states poll and the template lookups it is on main, and nothing reads it. Evidence is cited by comment; merged and deployed are kept distinct.
 
 | Evidence | What is on main or in a draft | State | Next |
 |---|---|---|---|
@@ -89,13 +89,13 @@ Status: proposed, docs only. Static, nothing run here. This replaces the earlier
 | A consumer of the three outcomes | [#840](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/840), draft, test sources only; reviewed head `e9cf82107b2058bf1028722ec8bab27c3bc6633a` | not on main; nothing in main code reads an outcome; the CLEAN verdicts apply to that head only because a gap was found after it (below) | Codex decides the merge order |
 | Overlap of #836 and #840 | #840 carries the #836 files unchanged ([#836](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/836), draft `785045812a81ec4bb878adca011474a16c51fd6a`) | merging #840 would land the #836 files; #836 alone adds nothing the other lacks | Codex decides |
 | Outcome of the on-demand vendor and model read | [#841](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/841), draft, `570b2a38bb34ba453faaadfd8912c7ab590a5f88` | not on main; narrowing evidence only, cannot tell a replacement from a sibling of the same model | Codex decides |
-| Readiness, run sequence and time per site | none supplied; `discoverLocation` runs on a 60 s fixed delay per Code's trace ([#656 7715288356](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715288356)) | unknown; the report defaults to UNKNOWN | Code's trace, then a ruling |
-| Partial device-id collapse that can hide a rename | raised by Codex ([#656 7715601903](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715601903)); Code's test-first repair on #840 is in progress ([#656 7715676602](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715676602)) | open | review of the new head |
+| Readiness, run sequence and time per site | main supplies no readiness signal, run number or clock. The #840 report requires the caller to supply readiness and only READY qualifies for absence. `discover()` runs on a configurable fixed delay that defaults to 60 s and reads both sites sequentially (Code trace [#656 7715288356](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715288356)) | no supplier exists | a ruling on who supplies them |
+| Partial device-id collapse that can hide a rename | identified in Cowork's review ([#656 7714494549](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7714494549)), traced by Code ([#656 7715288356](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715288356)), repair assigned by Codex ([#656 7715601903](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715601903)); Code's test-first repair on #840 is in progress ([#656 7715676602](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7715676602)) | open | review of the new head |
 | Entity-registry id and `unique_id` | not captured | open | later decision |
 | Persisted HA device id, class and unit | in memory and event payloads only | open | later decision |
 | Quantity evidence from real reads | none | open | later decision |
 
-Ranking of the two drafts, proposed: [#656 7712108508](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712108508); Codex accepted 10.0 each as provisional ([#656 7712189297](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712189297)). No live mapping, linking, registry write or removal is claimed or approved; an ABSENT report would never be authority to remove or relink.
+Ranking of the two drafts, proposed: [#656 7712108508](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712108508); Codex accepted the ranking ([#656 7712189297](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7712189297)). No live mapping, linking, registry write or removal is claimed or approved; an ABSENT report would never be authority to remove or relink.
 
 ## Proposed next steps, each testable
 
