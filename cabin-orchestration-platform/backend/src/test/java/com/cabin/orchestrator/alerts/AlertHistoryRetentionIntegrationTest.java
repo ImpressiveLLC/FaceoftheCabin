@@ -3,7 +3,9 @@ package com.cabin.orchestrator.alerts;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** The owner script's SQL and the health query against a real Postgres: they must keep the same rows. */
@@ -57,14 +60,49 @@ class AlertHistoryRetentionIntegrationTest {
 
     @Test
     void rowsAreRemovedOnlyPastTheRetentionBoundary() throws IOException {
-        JdbcTemplate jdbc = jdbc();
+        Pruned pruned = pruneAtTheBoundary(pruneSql(365));
+
+        assertEquals(1, pruned.removed());
+        assertEquals(List.of("cutoff", "inside"), pruned.kept());
+    }
+
+    /** The boundary test has to notice a prune that also takes the row exactly at the cutoff. Edits a copy only. */
+    @Test
+    void theBoundaryTestSeesAnInclusiveCutoff() throws IOException {
+        String inclusive = pruneSql(365).replace("occurred_at < now()", "occurred_at <= now()");
+        assertNotEquals(pruneSql(365), inclusive);
+
+        Pruned pruned = pruneAtTheBoundary(inclusive);
+
+        assertEquals(2, pruned.removed());
+        assertEquals(List.of("inside"), pruned.kept());
+    }
+
+    private record Pruned(int removed, List<String> kept) {}
+
+    /**
+     * One transaction, so the fixture and the prune read the same now(): it is the transaction's start, on the
+     * database's own clock. The rows sit at the cutoff and one microsecond to either side of it.
+     */
+    private static Pruned pruneAtTheBoundary(String sql) {
+        DriverManagerDataSource source = new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        JdbcTemplate jdbc = new JdbcTemplate(source);
         new JdbcAlertHistoryStore(jdbc);
         jdbc.update("TRUNCATE alert_history");
-        row(jdbc, "inside", "SNOOZED", 364);
-        row(jdbc, "boundary", "SNOOZED", 365);   // inserted 365 days before an earlier now(), so just past it
+        return new TransactionTemplate(new DataSourceTransactionManager(source)).execute(status -> {
+            atCutoff(jdbc, "older", "- interval '1 microsecond'");
+            atCutoff(jdbc, "cutoff", "");
+            atCutoff(jdbc, "inside", "+ interval '1 microsecond'");
+            int removed = jdbc.update(sql);
+            return new Pruned(removed,
+                jdbc.queryForList("SELECT alert_key FROM alert_history ORDER BY alert_key", String.class));
+        });
+    }
 
-        assertEquals(1, jdbc.update(pruneSql(365)));
-        assertEquals(List.of("inside"), jdbc.queryForList("SELECT alert_key FROM alert_history", String.class));
+    private static void atCutoff(JdbcTemplate jdbc, String key, String offset) {
+        jdbc.update("INSERT INTO alert_history (occurred_at, alert_key, kind, action) "
+            + "VALUES (now() - make_interval(days => 365) " + offset + ", ?, 'device', 'SNOOZED')", key);
     }
 
     @Test
