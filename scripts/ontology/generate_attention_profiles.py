@@ -182,6 +182,10 @@ def build_measurements(elements, profiles):
         for pid, profile in profiles.items():
             if profile["element"] == element_id and profile["unit"] != unit:
                 raise ProfileError(f"{element_id}: unit {unit!r} disagrees with profile {pid}")
+        # Checked last, so a mapping that is wrong in its own right is still reported as that. A row with no
+        # lifecycle_status predates the field and is accepted.
+        if element.get("lifecycle_status") == "candidate":
+            raise ProfileError(f"{element_id}: a candidate element cannot state a reporting mapping")
         index[element_id] = {"measurementType": measurement, "semanticField": field, "unit": unit}
     return index
 
