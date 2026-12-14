@@ -335,6 +335,70 @@ class OfflineSiteReportTest {
         assertThat(report.observe(List.of(RECORD), with(4, GONE, STAYS)).why()).isEmpty();
     }
 
+    private static final String NEW = "sensor.new";
+    private static final String OTHER = "sensor.other";
+
+    /** A sound poll in which the named ids have no device id. */
+    private static Observation without(Observation o, String... unmapped) {
+        Map<String, String> byEntity = new LinkedHashMap<>(o.deviceIds().byEntity());
+        for (String id : unmapped) byEntity.remove(id);
+        return new Observation(o.site(), o.run(), o.at(), o.readiness(), o.states(),
+            new Lookup(byEntity, Outcome.PARSED), o.zigbee());
+    }
+
+    @Test
+    void aRenameWhoseNewIdHasNoDeviceIdIsNotAbsence() {
+        see(with(1, GONE, STAYS));
+        for (long run = 2; run <= 6; run++) {
+            Observation o = without(with(run, STAYS, NEW), NEW);
+            assertThat(see(o)).as("run " + run).isEqualTo(Verdict.POLL_INSUFFICIENT);
+        }
+
+        assertThat(whyNot(without(with(7, STAYS, NEW), NEW))).contains(Reason.NEW_ENTITY_WITHOUT_DEVICE_ID);
+    }
+
+    @Test
+    void aRemainingEntityLosingItsDeviceIdBlocks() {
+        see(with(1, GONE, STAYS, OTHER));
+        for (long run = 2; run <= 6; run++) {
+            assertThat(see(without(with(run, STAYS, OTHER), OTHER))).as("run " + run)
+                .isEqualTo(Verdict.POLL_INSUFFICIENT);
+        }
+        assertThat(whyNot(without(with(7, STAYS, OTHER), OTHER))).contains(Reason.DEVICE_ID_LOST);
+
+        assertThat(see(with(8, STAYS, OTHER))).isEqualTo(Verdict.POLL_INSUFFICIENT);
+        assertThat(see(with(9, STAYS, OTHER))).isEqualTo(Verdict.ABSENT);
+    }
+
+    /** Once the new id is mapped the sequence starts again, and the mapping decides. */
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"dev-1,AMBIGUOUS", "dev-9,ABSENT"})
+    void theNewIdGainingItsDeviceIdRestartsTheSequence(String device, Verdict then) {
+        Map<String, String> devices = Map.of(GONE, "dev-1", NEW, device);
+        see(with(1, GONE, STAYS));
+        see(without(with(2, STAYS, NEW), NEW));
+        see(without(with(3, STAYS, NEW), NEW));
+
+        assertThat(see(poll("cabin", 4, devices, STAYS, NEW))).isEqualTo(Verdict.POLL_INSUFFICIENT);
+        assertThat(see(poll("cabin", 5, devices, STAYS, NEW))).isEqualTo(then);
+    }
+
+    @Test
+    void anEntityThatNeverHadADeviceIdDoesNotBlock() {
+        see(without(with(1, GONE, STAYS, OTHER), OTHER));
+        see(without(with(2, STAYS, OTHER), OTHER));
+
+        assertThat(see(without(with(3, STAYS, OTHER), OTHER))).isEqualTo(Verdict.ABSENT);
+    }
+
+    @Test
+    void anUnmappedEntityAtAnotherSiteDoesNotBlock() {
+        baselineThenFirstMiss();
+        see(without(poll("home", 3, Map.of(), STAYS, NEW), NEW));
+
+        assertThat(see(with(3, STAYS))).isEqualTo(Verdict.ABSENT);
+    }
+
     @Test
     void theAdaptersOwnReadsFeedTheReport() {
         HomeAssistantAdapter adapter = new HomeAssistantAdapter();

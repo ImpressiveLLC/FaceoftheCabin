@@ -29,6 +29,10 @@ import java.util.stream.Collectors;
  * list the same entity ids without it, spanning at least {@link #SPAN} from the first of them. It is the only id
  * missing from everything listed in sound polls so far. Anything else is POLL_INSUFFICIENT, with the reasons.
  *
+ * <p>A poll is also unsound when a listed entity has lost the device id it had, or when an entity with no device id
+ * has appeared since a missing one was last listed. Such a poll updates nothing, so later ones are compared with the
+ * same sighting. An entity that stays unmapped therefore blocks until the missing one returns or the baseline drops.
+ *
  * <p>A repeat of a run never counts, and one that contradicts it, or is not sound, starts the sequence over. A failed
  * or unconfigured site read, a starting Home Assistant or a new instance forgets everything seen. Losing entities one
  * at a time does not shrink what was seen, so after one confirmed absence a second loss blocks both.
@@ -46,7 +50,7 @@ final class OfflineSiteReport {
     /** Why a record was not judged missing. */
     enum Reason {
         SITE_UNNAMED, NOT_KNOWN_READY, STATES_NOT_PARSED, DEVICE_IDS_NOT_PARSED, ZIGBEE_NOT_PARSED, EMPTY_INVENTORY,
-        DEVICE_ID_COVERAGE_LOST, RUN_NOT_NEW, NO_BASELINE, SEVERAL_MISSING, NOT_YET_CONFIRMED
+        DEVICE_ID_COVERAGE_LOST, DEVICE_ID_LOST, NEW_ENTITY_WITHOUT_DEVICE_ID, RUN_NOT_NEW, NO_BASELINE, SEVERAL_MISSING, NOT_YET_CONFIRMED
     }
 
     /** {@code why} holds, by entity id, the reasons each unlisted record of this site was not judged missing. */
@@ -67,6 +71,8 @@ final class OfflineSiteReport {
         int polls;
         final Set<String> listed = new HashSet<>();
         final Set<String> withDevice = new HashSet<>();
+        /** For each id, what its last sound listing held: the yardstick for what is new since. */
+        final Map<String, Set<String>> lastSeenWith = new HashMap<>();
     }
 
     private final Map<String, Site> sites = new HashMap<>();
@@ -79,6 +85,7 @@ final class OfflineSiteReport {
                 || states == HomeAssistantAdapter.Outcome.NOT_CONFIGURED) {
             site.listed.clear();
             site.withDevice.clear();
+            site.lastSeenWith.clear();
         }
 
         Set<String> ids = o.states().entities().stream().map(DiscoveredEntity::entityId).collect(Collectors.toSet());
@@ -98,6 +105,14 @@ final class OfflineSiteReport {
         if (ids.isEmpty()) flaws.add(Reason.EMPTY_INVENTORY);
         if (!site.withDevice.isEmpty() && devices.keySet().stream().noneMatch(site.withDevice::contains)) {
             flaws.add(Reason.DEVICE_ID_COVERAGE_LOST);
+        }
+        if (ids.stream().anyMatch(id -> site.withDevice.contains(id) && !devices.containsKey(id))) {
+            flaws.add(Reason.DEVICE_ID_LOST);
+        }
+        // An entity new since a missing one was last seen, with no device id, could be that one renamed.
+        if (site.listed.stream().filter(gone -> !ids.contains(gone)).anyMatch(gone -> ids.stream()
+                .anyMatch(id -> !devices.containsKey(id) && !site.lastSeenWith.get(gone).contains(id)))) {
+            flaws.add(Reason.NEW_ENTITY_WITHOUT_DEVICE_ID);
         }
         boolean sound = flaws.isEmpty();
         boolean newRun = o.run() > site.run;
@@ -134,6 +149,7 @@ final class OfflineSiteReport {
             if (sound) {
                 site.listed.addAll(ids);
                 site.withDevice.addAll(devices.keySet());
+                ids.forEach(id -> site.lastSeenWith.put(id, ids));
             }
         } else if (!sound || !listing.equals(site.listing)) {
             site.listing = null;
