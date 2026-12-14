@@ -3,6 +3,7 @@ package com.cabin.orchestrator.api;
 import com.cabin.orchestrator.devices.DeviceHealthMonitor;
 import com.cabin.orchestrator.devices.model.CheckinStatus;
 import com.cabin.orchestrator.ontology.OntologyLookupService;
+import com.cabin.orchestrator.security.ActorRedaction;
 import com.cabin.orchestrator.security.GoogleAuthInterceptor;
 import com.cabin.orchestrator.workflow.JdbcWorkflowExecutionStore;
 import com.cabin.orchestrator.workflow.JdbcWorkflowRuleStore;
@@ -121,7 +122,7 @@ public class RulesController {
     public List<WorkflowRuleView> listWorkflows() {
         Map<String, CheckinStatus> checkinStatuses = healthMonitor.getCheckinStatuses();
         return ruleStore.loadAll().stream()
-            .map(rule -> new WorkflowRuleView(rule, WorkflowHealth.of(targetValidator.health(rule.actions(), checkinStatuses))))
+            .map(rule -> new WorkflowRuleView(withoutCreator(rule), WorkflowHealth.of(targetValidator.health(rule.actions(), checkinStatuses))))
             .toList();
     }
 
@@ -176,7 +177,7 @@ public class RulesController {
     @GetMapping("/workflows/{id}")
     public Map<String, Object> getWorkflow(@PathVariable String id) {
         return ruleStore.findById(id)
-            .<Map<String, Object>>map(r -> Map.of("workflow", r))
+            .<Map<String, Object>>map(r -> Map.of("workflow", withoutCreator(r)))
             .orElseGet(() -> Map.of("error", "not found"));
     }
 
@@ -189,12 +190,12 @@ public class RulesController {
     @GetMapping("/workflows/{id}/executions")
     public List<WorkflowExecution> executions(@PathVariable String id,
                                                @RequestParam(defaultValue = "20") int limit) {
-        return executionStore.recentFor(id, limit);
+        return executionStore.recentFor(id, limit).stream().map(RulesController::withoutActor).toList();
     }
 
     @GetMapping("/executions/recent")
     public List<WorkflowExecution> recentUnviewed() {
-        return executionStore.findUnviewed();
+        return executionStore.findUnviewed().stream().map(RulesController::withoutActor).toList();
     }
 
     @PostMapping("/executions/{id}/view")
@@ -307,6 +308,17 @@ public class RulesController {
             return "action_main_water_valve_open cannot be attached to a DEVICE_EVENT trigger -- reopening the main valve is human-only, fire it via a MANUAL workflow instead";
         }
         return null;
+    }
+
+    // GETs under /api/rules/ need no sign-in, so their responses do not name anyone (see ActorRedaction).
+    private static WorkflowRule withoutCreator(WorkflowRule r) {
+        return new WorkflowRule(r.workflowId(), r.name(), r.location(), r.triggerKind(), r.triggerDefinitionId(),
+            r.triggerDeviceId(), r.enabled(), r.resetMode(), r.parentWorkflowId(), r.createdAt(), null, r.actions());
+    }
+
+    private static WorkflowExecution withoutActor(WorkflowExecution e) {
+        return new WorkflowExecution(e.executionId(), e.workflowId(), e.triggeredByEventId(), e.firedAt(),
+            e.clearedAt(), ActorRedaction.actorKind(e.clearedBy()), e.actionResults(), e.lastViewedAt());
     }
 
     private String actorEmail(HttpServletRequest request) {

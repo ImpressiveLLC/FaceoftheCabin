@@ -82,7 +82,11 @@ public class AlertController {
         Instant now = Instant.now();
         Map<String, String> severities = policy.currentSeverities(now);
         return active.stream()
-            .filter(ack -> policy.effective(ack, severities.get(ack.alertKey()), now)).toList();
+            .filter(ack -> policy.effective(ack, severities.get(ack.alertKey()), now))
+            // This read needs no sign-in, so it does not say who silenced the alert.
+            .map(ack -> new AlertAcknowledgment(ack.alertKey(), ack.mode(), ack.snoozedUntil(), null,
+                ack.acknowledgedAt(), ack.acknowledgedSeverity()))
+            .toList();
     }
 
     /**

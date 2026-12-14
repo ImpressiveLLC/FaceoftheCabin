@@ -277,6 +277,28 @@ class RulesControllerTest {
     }
 
     @Test
+    void theReadsThatNeedNoSignInNameNoOne() throws Exception {
+        controller.createWorkflow(manualReopenWorkflow("wf-reads"), authedRequest("nate@example.com"));
+        controller.activateWorkflow("wf-reads");
+        controller.fireManual("wf-reads", authedRequest("nate@example.com"));
+        controller.createWorkflow(deviceEventWorkflow("wf-reads-cleared", "action_main_water_valve_close"), authedRequest("nate@example.com"));
+        executionStore.save(new WorkflowExecution("exec-human", "wf-reads-cleared", "evt-1", Instant.now(),
+            Instant.now(), "HUMAN:nate@example.com", List.of(), null));
+
+        ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        for (Object body : List.of(controller.listWorkflows(), controller.getWorkflow("wf-reads"),
+                controller.executions("wf-reads", 20), controller.executions("wf-reads-cleared", 20),
+                controller.recentUnviewed())) {
+            assertFalse(mapper.writeValueAsString(body).contains("nate@example.com"), () -> String.valueOf(body));
+        }
+        assertEquals("MANUAL", controller.executions("wf-reads", 20).getFirst().clearedBy());
+        assertEquals("HUMAN", controller.executions("wf-reads-cleared", 20).getFirst().clearedBy());
+        // Stored rows keep the actor.
+        assertEquals("nate@example.com", ruleStore.findById("wf-reads").orElseThrow().createdBy());
+        assertEquals("HUMAN:nate@example.com", executionStore.findById("exec-human").orElseThrow().clearedBy());
+    }
+
+    @Test
     void tappingFireTwiceCreatesTwoSeparateExecutionsNotOne() {
         // Unlike a device-triggered execution, there is no source event to
         // dedupe against -- every tap is a distinct, deliberate human action.
