@@ -1,0 +1,54 @@
+{
+  "purpose": "W-84: when may a derived dew point or absolute humidity sample be used? Synthetic, offline. No production code evaluates this yet, so there is no 'today' column. freshnessMinutes belongs to this fixture and is not a ratified policy.",
+  "now": "2026-12-14T12:00:00Z",
+  "freshnessMinutes": 10,
+  "controls": {
+    "dew_point": {
+      "temperature": {"observationId": "t-1", "quantity": "temperature_celsius", "site": "site-a", "hub": "hub-1", "unit": "C", "value": 21.0, "observedAt": "2026-12-14T11:58:00Z"},
+      "humidity": {"observationId": "h-1", "quantity": "humidity_percent", "site": "site-a", "hub": "hub-1", "unit": "%", "value": 45.0, "observedAt": "2026-12-14T11:58:30Z"},
+      "derived": {"quantity": "dew_point", "site": "site-a", "hub": "hub-1", "unit": "C", "value": 8.6, "observedAt": "2026-12-14T11:59:00Z", "sourceProof": {"temperature": "t-1", "humidity": "h-1"}}
+    },
+    "absolute_humidity": {
+      "temperature": {"observationId": "t-1", "quantity": "temperature_celsius", "site": "site-a", "hub": "hub-1", "unit": "C", "value": 21.0, "observedAt": "2026-12-14T11:58:00Z"},
+      "humidity": {"observationId": "h-1", "quantity": "humidity_percent", "site": "site-a", "hub": "hub-1", "unit": "%", "value": 45.0, "observedAt": "2026-12-14T11:58:30Z"},
+      "derived": {"quantity": "absolute_humidity", "site": "site-a", "hub": "hub-1", "unit": "g/m3", "value": 8.2, "observedAt": "2026-12-14T11:59:00Z", "sourceProof": {"temperature": "t-1", "humidity": "h-1"}}
+    }
+  },
+  "cases": [
+    {"id": "no-temperature", "drop": ["temperature"], "reason": "missing"},
+    {"id": "no-humidity", "drop": ["humidity"], "reason": "missing"},
+    {"id": "no-temperature-time", "drop": ["temperature.observedAt"], "reason": "missing-time"},
+    {"id": "no-humidity-time", "drop": ["humidity.observedAt"], "reason": "missing-time"},
+    {"id": "no-derived-time", "drop": ["derived.observedAt"], "reason": "missing-time"},
+    {"id": "time-without-zone", "set": {"humidity.observedAt": "2026-12-14T11:58:30"}, "reason": "missing-time"},
+    {"id": "stale-temperature-fresh-humidity", "set": {"temperature.observedAt": "2026-12-14T11:00:00Z"}, "reason": "stale"},
+    {"id": "stale-humidity-fresh-temperature", "set": {"humidity.observedAt": "2026-12-14T11:00:00Z"}, "reason": "stale"},
+    {"id": "stale-derived", "set": {"temperature.observedAt": "2026-12-14T11:00:00Z", "humidity.observedAt": "2026-12-14T11:00:00Z", "derived.observedAt": "2026-12-14T11:00:30Z"}, "reason": "stale"},
+    {"id": "future-temperature", "set": {"temperature.observedAt": "2026-12-14T12:00:01Z"}, "reason": "future"},
+    {"id": "future-humidity", "set": {"humidity.observedAt": "2026-12-14T12:00:01Z"}, "reason": "future"},
+    {"id": "future-derived", "set": {"derived.observedAt": "2026-12-14T12:00:01Z"}, "reason": "future"},
+    {"id": "derived-before-temperature", "set": {"temperature.observedAt": "2026-12-14T11:59:30Z"}, "reason": "out-of-order"},
+    {"id": "derived-before-humidity", "set": {"humidity.observedAt": "2026-12-14T11:59:30Z"}, "reason": "out-of-order"},
+    {"id": "no-proof", "drop": ["derived.sourceProof"], "reason": "unlinked"},
+    {"id": "proof-names-one-input", "drop": ["derived.sourceProof.humidity"], "reason": "unlinked"},
+    {"id": "new-report-of-cached-inputs", "set": {"derived.observedAt": "2026-12-14T11:59:50Z"}, "drop": ["derived.sourceProof"], "reason": "unlinked"},
+    {"id": "proof-names-an-earlier-temperature", "set": {"temperature.observationId": "t-2"}, "reason": "unlinked"},
+    {"id": "proof-names-an-earlier-humidity", "set": {"humidity.observationId": "h-2"}, "reason": "unlinked"},
+    {"id": "observation-without-id", "drop": ["temperature.observationId", "derived.sourceProof.temperature"], "reason": "unlinked"},
+    {"id": "two-temperatures", "set": {"humidity.quantity": "temperature_celsius"}, "reason": "source-pair"},
+    {"id": "other-hub", "set": {"humidity.hub": "hub-2"}, "reason": "source-pair"},
+    {"id": "other-site", "set": {"humidity.site": "site-b"}, "reason": "source-pair"},
+    {"id": "derived-from-another-hub", "set": {"derived.hub": "hub-2"}, "reason": "source-pair"},
+    {"id": "no-hub-anywhere", "drop": ["temperature.hub", "humidity.hub", "derived.hub"], "reason": "source-pair"},
+    {"id": "fahrenheit-input", "set": {"temperature.unit": "F", "temperature.value": 69.8}, "reason": "unit"},
+    {"id": "fraction-humidity", "set": {"humidity.unit": "ratio", "humidity.value": 0.45}, "reason": "unit"},
+    {"id": "wrong-derived-unit", "set": {"derived.unit": "F"}, "reason": "unit"},
+    {"id": "no-unit", "drop": ["humidity.unit"], "reason": "unit"},
+    {"id": "input-unavailable", "set": {"temperature.value": "unavailable"}, "reason": "value"},
+    {"id": "input-not-a-number", "set": {"humidity.value": "NaN"}, "reason": "value"},
+    {"id": "input-boolean", "set": {"temperature.value": true}, "reason": "value"},
+    {"id": "humidity-above-100", "set": {"humidity.value": 101.0}, "reason": "value"},
+    {"id": "humidity-below-0", "set": {"humidity.value": -1.0}, "reason": "value"},
+    {"id": "derived-absent", "drop": ["derived.value"], "reason": "value"}
+  ]
+}
