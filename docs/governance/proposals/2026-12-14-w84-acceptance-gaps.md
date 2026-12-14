@@ -31,6 +31,53 @@ Owners and gates below are proposed; Codex ratifies. "Code" means a Code session
 - W-158 for the pressure and gas slots.
 - D28 naming and the W-80 install allocation for any new device.
 
+## Source-time case matrix (derived dew point and absolute humidity)
+
+Status: proposed, docs only. Read at main `4d42580b`, static, nothing run. Rulings from Codex on #656 (7694032289, 7692743611): poll time cannot prove observation, and a report timestamp alone cannot prove the sources of a derived sample; keep the result unknown when the source pair, units or timing are unproven; no new skew tolerance; neither quantity enters the D7 vocabulary before onboarding. Analysis: Cowork, #656 7694014431.
+
+### Requirement: source provenance
+
+A derived reading is usable only when all of these are proven for that sample, and is otherwise "unknown", never a guess and never a last-known value:
+
+1. Source pair: both inputs come from the same sensor hub (for Box 2 and Box 3, `sht45_hub`), identified by exact entity id and site, not by name matching.
+2. Units: the input units are known and match what the formula needs (the firmware formulas use degrees Celsius; Home Assistant can convert to Fahrenheit, as `HomeAssistantDiscoveryServiceTest` already feeds a Fahrenheit dew point).
+3. Timing: an observation time exists for each input, is not in the future, and is not older than the policy the owner has ratified. This note adds no number.
+
+What does not count as an observation: the backend's poll time (discovery stamps `Instant.now()`, `HomeAssistantDiscoveryService` lines 315 and 534, so a repeated cached value looks new; the same defect is pinned for Zigbee humidity in `Zigbee2MqttHumidityProvenanceTest` and `contracts/w235-humidity-provenance.json`); and, as far as known, Home Assistant `last_updated` or `last_changed`, which stay put while a healthy sensor repeats a steady value. A report-time field (`last_reported`, if the live Home Assistant version has it) or a firmware-published input age would be evidence; neither is read today (`HomeAssistantAdapter` builds `DiscoveredEntity(entityId, state, attributes)` and drops the time fields). Not verified: the live Home Assistant version, and how the SHT45 driver behaves on a failed read.
+
+### Cases
+
+| Case | Current evidence | Proposed outcome | Status |
+|---|---|---|---|
+| Missing time on either input | none read by discovery or the adapter | unknown | unsupported today |
+| Temperature stale, humidity fresh | none | unknown | unsupported today |
+| Humidity stale, temperature fresh (reverse order) | none | unknown | unsupported today |
+| Future time on an input | `EntityResolver` computes a negative age that passes `age > max`; `PresenceContractV1` `isBefore(now - window)` is false for a future time | unknown, never fresh | existing gap in other code; none for derived channels |
+| Out-of-order (derived time older than the newest input) | none | unknown while the sources are unproven; no tolerance added | ruling: no new skew tolerance |
+| Repeated identical value, report time advances | `Zigbee2MqttHumidityProvenanceTest` (Zigbee only) | usable only if a report time proves the input is still reporting | unsupported until a time field is carried |
+| Unit mismatch (Fahrenheit input against a Celsius formula) | Fahrenheit dew point fixture exists in `HomeAssistantDiscoveryServiceTest` | unknown | no unit check on derived inputs |
+| Source pair mismatch (inputs from different hubs or sites) | none enforced | unknown | unsupported today |
+| Derived value NaN or unavailable | firmware returns NAN when an input is NaN (and, for dew point, when rh <= 0) | unknown | firmware behavior, read only |
+| Dew point as ambient temperature | exact-id exclusion and tests (`theDerivedDewPointNeverCarriesAnAmbientTemperatureReadingEvenWhenOneWasStored`, `controlTheExcludedDewPointCarriesNoTemperatureAndFiresNothing`) | stays excluded | covered for one Box 3 entity |
+| Ontology edges and reporting exclusion | #828 `scripts/ontology/test_w84_derived_quantities.py` | both derive from temperature and humidity; neither in active reporting | covered, ontology and catalog only |
+
+Missing-time convention in the repo is mixed: `EntityResolver` and `PresenceContractV1` fail closed; `PresenceFreshness` and `BlinkRelayPulse` do not. This note proposes the fail-closed reading for derived channels; the owner decides.
+
+### Offline fixtures (proposal, none built here)
+
+A pure function can test the timing, unit and source-pair rows only if the sample carries its own evidence. It takes:
+
+`(tempObservedAt, rhObservedAt, derivedObservedAt, units, sourcePair, sourceProof, derivedValue, now, freshnessWindow)`
+
+- `derivedObservedAt` is the observation time of the derived sample itself. Without it the out-of-order row cannot be tested.
+- `freshnessWindow` is supplied by each fixture. This note chooses no value and adds no timing tolerance.
+- `sourceProof` ties the two actual source observations to this derived sample (for example, the identifiers or times of the inputs the sample was computed from). A later report of the same value alone is not proof; without proof the result is unknown.
+- Missing proof of any kind returns unknown, never a guess or a last-known value.
+
+Rows this function can exercise: missing time, either order of stale, future time, out-of-order (derived older than an input, or a derived sample with no proof it used the newest inputs), repeated value with and without a source proof, unit mismatch, source pair mismatch, NaN or unavailable derived value, and the fresh-and-proven control. Fixtures follow the W-235 contract shape (`today`, `desired`, `knownDefect`).
+
+Rows this function cannot exercise, which stay with existing tests: dew point as ambient temperature (the exact-id exclusion tests in `HomeAssistantDiscoveryServiceTest` and `HomeAssistantMeasurementMeaningTest`), and ontology edges and reporting exclusion (#828 `test_w84_derived_quantities.py`). Those are catalog and ambient-mapping checks, not timestamp checks, and a timestamp fixture does not stand in for them.
+
 ## Proposed next steps, each testable
 
 1. One person marks each "open" cell above done or still open by citing a merged file or test; no clause counts as done from a proposal alone.
@@ -39,4 +86,4 @@ Owners and gates below are proposed; Codex ratifies. "Code" means a Code session
 
 ## Sources
 
-Backlog rows W-84, W-158, W-162, W-165, W-220; `docs/hardware/esphome/`; the two W-165 proposals above; #656 comments 7690996267, 7691193189, 7691848369.
+Backlog rows W-84, W-158, W-162, W-165, W-220; #828 `scripts/ontology/test_w84_derived_quantities.py`; #656 comments 7693319330, 7694014431, 7694032289; `docs/hardware/esphome/`; the two W-165 proposals above; #656 comments 7690996267, 7691193189, 7691848369.
