@@ -130,7 +130,21 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
     }
 
     /** Fetch the HA state catalog used by candidate and presence discovery. */
+    /**
+     * How a state poll ended. {@code PARSED} means the response was read in full, not that Home Assistant had loaded
+     * everything: a starting instance can answer with fewer entities, so it never alone shows that one is gone.
+     * {@code PARTIAL} means a row was not an object or had no usable entity id.
+     */
+    public enum Outcome { NOT_CONFIGURED, FAILED, PARSED, PARTIAL }
+
+    public record Poll(List<DiscoveredEntity> entities, Outcome outcome) {}
+
     public List<DiscoveredEntity> discover(String location) {
+        return read(location).entities();
+    }
+
+    /** One {@code /api/states} request for a configured site, none for an unconfigured one. */
+    public Poll read(String location) {
         String token = "home".equals(location) ? homeHaToken : cabinHaToken;
         String url = "home".equals(location) ? homeHaUrl : cabinHaUrl;
         // Found 2026-08-12: this silently returning empty with no log line
@@ -145,18 +159,24 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
             // problem, not a transient blip (that's the catch block below) --
             // it deserves to be visible at default log levels.
             log.warn("HA discovery skipped for '{}' — no token configured", location);
-            return List.of();
+            return new Poll(List.of(), Outcome.NOT_CONFIGURED);
         }
         try {
             ResponseEntity<List> response = rest.exchange(url + "/api/states", HttpMethod.GET,
                 new HttpEntity<>(bearerHeaders(token)), List.class);
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 log.warn("HA discovery for '{}' returned {}", location, response.getStatusCode());
-                return List.of();
+                return new Poll(List.of(), Outcome.FAILED);
             }
             List<DiscoveredEntity> found = new ArrayList<>();
+            Outcome outcome = Outcome.PARSED;
             for (Object raw : response.getBody()) {
-                if (!(raw instanceof Map<?, ?> row)) continue;
+                if (!(raw instanceof Map<?, ?> row)) {
+                    outcome = Outcome.PARTIAL;
+                    continue;
+                }
+                // Judged before coercion: a missing or numeric id would otherwise read as text.
+                if (!(row.get("entity_id") instanceof String text && !text.isBlank())) outcome = Outcome.PARTIAL;
                 String entityId = String.valueOf(row.get("entity_id"));
                 String state = String.valueOf(row.get("state"));
                 Map<String, Object> attrs = new LinkedHashMap<>();
@@ -164,10 +184,10 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
                 if (attrRaw instanceof Map<?, ?> map) map.forEach((k, v) -> attrs.put(String.valueOf(k), v));
                 found.add(new DiscoveredEntity(entityId, state, attrs));
             }
-            return found;
+            return new Poll(found, outcome);
         } catch (Exception e) {
             log.debug("HA discovery unavailable for {}: {}", location, e.getMessage());
-            return List.of();
+            return new Poll(List.of(), Outcome.FAILED);
         }
     }
 
