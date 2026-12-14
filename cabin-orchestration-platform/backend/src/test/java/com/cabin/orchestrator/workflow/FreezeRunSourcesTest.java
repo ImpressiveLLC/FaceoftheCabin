@@ -1,6 +1,10 @@
 package com.cabin.orchestrator.workflow;
 
 import com.cabin.orchestrator.devices.DeviceRegistry;
+import com.cabin.orchestrator.devices.model.DeviceCapability;
+import com.cabin.orchestrator.devices.model.DeviceDescriptor;
+import com.cabin.orchestrator.devices.model.DeviceLifecycleAction;
+import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.events.CabinEvent;
 import com.cabin.orchestrator.kafka.EventPublisher;
 import com.cabin.orchestrator.workflow.model.WorkflowAction;
@@ -19,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,15 +44,28 @@ class FreezeRunSourcesTest {
     private static final double WARM = 10;
     private static final Instant T0 = Instant.parse("2026-12-14T06:00:00Z");
 
+    /** Each notify_critical action publishes once, so this counts actions. */
     private static class Recording extends EventPublisher {
-        final List<CabinEvent> published = new ArrayList<>();
-        @Override public void publish(CabinEvent event) { published.add(event); }
+        final List<CabinEvent> published = java.util.Collections.synchronizedList(new ArrayList<>());
+        boolean failAfterRecording;
+        Runnable duringNext;
+        @Override public void publish(CabinEvent event) {
+            published.add(event);
+            if (duringNext != null) {
+                Runnable now = duringNext;
+                duringNext = null;
+                now.run();
+            }
+            if (failAfterRecording) throw new IllegalStateException("publish outcome unknown");
+        }
     }
 
     private JdbcTemplate jdbc;
     private JdbcWorkflowRuleStore rules;
     private JdbcWorkflowExecutionStore executions;
     private final Recording notices = new Recording();
+    private final DeviceRegistry registry = new DeviceRegistry(List.of());
+    private JdbcFreezeSourceStore sources;
     private WorkflowRuleService service;
 
     @BeforeEach
@@ -55,7 +73,7 @@ class FreezeRunSourcesTest {
         jdbc = new JdbcTemplate(new SimpleDriverDataSource(
             new org.postgresql.Driver(), postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
         restart();
-        jdbc.execute("TRUNCATE TABLE workflow_execution, workflow_action, workflow_rule CASCADE");
+        jdbc.execute("TRUNCATE TABLE freeze_source_state, workflow_execution, workflow_action, workflow_rule CASCADE");
         rules.save(rule("freeze", COLD_TRIGGER, null));
     }
 
@@ -64,8 +82,9 @@ class FreezeRunSourcesTest {
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         rules = new JdbcWorkflowRuleStore(jdbc, mapper);
         executions = new JdbcWorkflowExecutionStore(jdbc, mapper);
-        DeviceRegistry registry = new DeviceRegistry(List.of());
-        service = new WorkflowRuleService(rules, executions, registry, new CommandCatalogService(registry), notices);
+        sources = new JdbcFreezeSourceStore(jdbc);
+        service = new WorkflowRuleService(rules, executions, registry, new CommandCatalogService(registry), notices,
+            sources);
     }
 
     @Test
@@ -120,6 +139,171 @@ class FreezeRunSourcesTest {
         read("a", WARM, 1);
 
         assertThat(active("freeze")).isTrue();
+    }
+
+    // ---- actions, people, caches, upgrades and failures ----
+
+    @Test
+    void aColdSourceReplayedAfterAPersonClearsStartsNothingAndAFreshReadingDoes() {
+        read("a", COLD, 1);
+        CabinEvent suppressed = read("b", COLD, 2);
+        assertThat(service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test")).isTrue();
+        service.evaluate(suppressed);
+        assertThat(active("freeze")).isFalse();
+
+        read("b", -11, 3);
+        assertThat(active("freeze")).isTrue();
+        assertThat(notices.published).hasSize(2);
+    }
+
+    @Test
+    void twoEpisodesRunEachActionOncePerTransitionAndABaselineWarmRunsNone() {
+        rules.save(rule("warmed", CLEARED_TRIGGER, null));
+        read("a", WARM, 1);
+        read("b", WARM, 1);
+        assertThat(notices.published).isEmpty();
+
+        for (int start : new int[] {2, 10}) {
+            read("a", COLD, start);
+            read("b", COLD, start + 1);
+            read("a", WARM, start + 2);
+            read("b", WARM, start + 3);
+            read("b", WARM + 1, start + 4);
+        }
+
+        assertThat(runs("freeze")).hasSize(2);
+        assertThat(runs("warmed")).hasSize(2);
+        assertThat(notices.published).hasSize(4);
+    }
+
+    @Test
+    void aCachedOrRetainedTemperatureIsNotAReadingButUnknownProvenanceIs() {
+        read("a", COLD, 1);
+        // Cached warm: the message that made this event did not carry a temperature.
+        service.evaluate(from(event("a", Map.of("temperature", WARM), 2),
+            new CabinEvent.Provenance(1, List.of("linkquality"), false)));
+        assertThat(active("freeze")).isTrue();
+        service.evaluate(from(event("a", Map.of("temperature", WARM), 3),
+            new CabinEvent.Provenance(1, List.of("temperature"), true)));
+        assertThat(active("freeze")).isTrue();
+        // A producer that says nothing about provenance, and one that received the key, both count.
+        service.evaluate(from(event("a", Map.of("temperature", WARM), 4),
+            new CabinEvent.Provenance(1, List.of("temperature"), false)));
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aRunFromBeforeTheUpgradeNeverClearsByItselfAndHoldsTheClearedNotice() {
+        rules.save(rule("warmed", CLEARED_TRIGGER, null));
+        executions.save(new WorkflowExecution("legacy", "freeze", "old-event", T0, null, null, List.of(), null));
+        read("a", COLD, 1);
+        read("a", WARM, 2);
+
+        assertThat(active("freeze")).isTrue();
+        assertThat(runs("warmed")).isEmpty();
+
+        assertThat(service.clearByPerson("legacy", "HUMAN:test")).isTrue();
+        read("a", COLD, 3);
+        read("a", WARM, 4);
+        assertThat(active("freeze")).isFalse();
+        assertThat(runs("warmed")).hasSize(1);
+    }
+
+    @Test
+    void concurrentColdReadingsRunTheActionOnce() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        try {
+            var start = new java.util.concurrent.CountDownLatch(1);
+            var calls = new ArrayList<java.util.concurrent.Future<?>>();
+            for (int i = 0; i < 8; i++) {
+                CabinEvent cold = event("s" + i, Map.of("temperature", COLD), 1);
+                calls.add(pool.submit(() -> {
+                    start.await();
+                    service.evaluate(cold);
+                    return null;
+                }));
+            }
+            start.countDown();
+            for (var call : calls) call.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        assertThat(runs("freeze")).hasSize(1);
+        assertThat(notices.published).hasSize(1);
+    }
+
+    @Test
+    void aFailedWriteRunsNoActionRecordsNothingAndHoldsClearingUntilThatSourceReports() {
+        read("a", COLD, 1);
+        service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+        jdbc.execute("ALTER TABLE workflow_execution ADD CONSTRAINT refuse CHECK (cleared_at IS NOT NULL) NOT VALID");
+        CabinEvent lost = event("b", Map.of("temperature", COLD), 2);
+        try {
+            service.evaluate(lost);
+        } finally {
+            jdbc.execute("ALTER TABLE workflow_execution DROP CONSTRAINT refuse");
+        }
+        assertThat(notices.published).hasSize(1);
+        assertThat(sources.coldSources()).containsExactly("a");
+
+        read("a", -11, 3);
+        read("a", WARM, 4);
+        assertThat(active("freeze")).as("b's reading was lost, so it is not known to be warm").isTrue();
+
+        read("b", WARM, 5);
+        read("a", WARM + 1, 6);
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aFailureAfterTheActionNeverRepeatsIt() {
+        notices.failAfterRecording = true;
+        CabinEvent cold = read("a", COLD, 1);
+        notices.failAfterRecording = false;
+        service.evaluate(cold);
+        read("a", -11, 2);
+
+        assertThat(notices.published).hasSize(1);
+        assertThat(runs("freeze")).hasSize(1);
+    }
+
+    @Test
+    void aClearMadeWhileTheActionsRunIsKeptWhenTheirResultsAreRecorded() {
+        notices.duringNext = () -> service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+        read("a", COLD, 1);
+
+        WorkflowExecution run = runs("freeze").getFirst();
+        assertThat(run.clearedBy()).isEqualTo("HUMAN:test");
+        assertThat(run.actionResults()).allSatisfy(r -> assertThat(r).containsEntry("success", true));
+    }
+
+    @Test
+    void deviceFilteredAndPersonClearedRulesIgnoreTheOtherSources() {
+        rules.save(rule("only-b", COLD_TRIGGER, "b"));
+        rules.save(new WorkflowRule("manual", "manual", "cabin", "DEVICE_EVENT", COLD_TRIGGER, null, true,
+            "MANUAL_ONLY", null, Instant.now(), "test", List.of()));
+        read("a", COLD, 1);
+        read("b", COLD, 2);
+        read("b", WARM, 3);
+        read("a", WARM, 4);
+
+        assertThat(active("only-b")).isFalse();
+        assertThat(active("manual")).isTrue();
+        assertThat(active("freeze")).isFalse();
+    }
+
+    @Test
+    void aPersonClearingForgetsAnIgnoredSourceAndKeepsAnUnknownOne() {
+        registry.registerCandidate(new DeviceDescriptor("gone", "Gone", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/gone", true, "cabin"), Map.of());
+        read("gone", COLD, 1);
+        read("unknown", COLD, 1);
+        registry.applyLifecycleAction("gone", DeviceLifecycleAction.IGNORE);
+
+        service.clearByPerson(runs("freeze").getFirst().executionId(), "HUMAN:test");
+
+        assertThat(sources.coldSources()).containsExactly("unknown");
     }
 
     // ---- controls: true on main and after the repair ----
@@ -178,6 +362,11 @@ class FreezeRunSourcesTest {
         return event;
     }
 
+    private static CabinEvent from(CabinEvent e, CabinEvent.Provenance provenance) {
+        return new CabinEvent(e.eventId(), e.sourceDeviceId(), e.eventType(), e.severity(), e.timestamp(), e.payload(),
+            provenance);
+    }
+
     private static CabinEvent event(String source, Map<String, Object> payload, int minute) {
         return new CabinEvent(UUID.randomUUID().toString(), source, "TELEMETRY", "INFO",
             T0.plusSeconds(60L * minute), payload);
@@ -186,6 +375,6 @@ class FreezeRunSourcesTest {
     private static WorkflowRule rule(String id, String trigger, String deviceId) {
         return new WorkflowRule(id, id, "cabin", "DEVICE_EVENT", trigger, deviceId, true, "AUTO_ON_CLEAR", null,
             Instant.now(), "test",
-            List.of(new WorkflowAction(id + "-a1", id, 0, "log_event", null, Map.of(), null)));
+            List.of(new WorkflowAction(id + "-a1", id, 0, "notify_critical", null, Map.of(), null)));
     }
 }

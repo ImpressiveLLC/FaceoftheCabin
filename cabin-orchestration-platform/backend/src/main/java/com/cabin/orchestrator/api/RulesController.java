@@ -211,13 +211,7 @@ public class RulesController {
 
     @PostMapping("/executions/{id}/clear")
     public Map<String, Object> clearExecution(@PathVariable String id, HttpServletRequest request) {
-        Optional<WorkflowExecution> existing = executionStore.findById(id);
-        if (existing.isEmpty()) return Map.of("error", "not found");
-        WorkflowExecution e = existing.get();
-        String clearedBy = "HUMAN:" + actorEmail(request);
-        executionStore.save(new WorkflowExecution(
-            e.executionId(), e.workflowId(), e.triggeredByEventId(), e.firedAt(),
-            Instant.now(), clearedBy, e.actionResults(), e.lastViewedAt()));
+        if (!workflowRuleService.clearByPerson(id, "HUMAN:" + actorEmail(request))) return Map.of("error", "not found");
         return Map.of("executionId", id, "cleared", true);
     }
 

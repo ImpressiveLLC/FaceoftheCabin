@@ -1,6 +1,7 @@
 package com.cabin.orchestrator.workflow;
 
 import com.cabin.orchestrator.devices.DeviceRegistry;
+import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
 import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.events.CabinEvent;
 import com.cabin.orchestrator.kafka.EventPublisher;
@@ -22,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -116,9 +118,14 @@ public class WorkflowRuleService {
         return t;
     });
 
+    private final FreezeSources freezeSources;
+    // Sources whose last reading could not be stored: no freeze run clears by itself until each reports again.
+    private final Set<String> unrecordedFreezeSources = ConcurrentHashMap.newKeySet();
+
     public WorkflowRuleService(JdbcWorkflowRuleStore ruleStore, JdbcWorkflowExecutionStore executionStore,
                                 DeviceRegistry deviceRegistry, CommandCatalogService commandCatalog,
-                                EventPublisher eventPublisher) {
+                                EventPublisher eventPublisher, FreezeSources freezeSources) {
+        this.freezeSources = freezeSources;
         this.ruleStore = ruleStore;
         this.executionStore = executionStore;
         this.deviceRegistry = deviceRegistry;
@@ -236,6 +243,8 @@ public class WorkflowRuleService {
         // AutomationRuleService's own default no-op case for AUTOMATION_ALERT).
         if (event.eventType().startsWith("WORKFLOW_")) return;
 
+        handleFreezeSources(event);
+
         for (String triggerId : resolveTriggerDefinitionIds(event)) {
             handleTriggerMatch(triggerId, event);
         }
@@ -337,6 +346,7 @@ public class WorkflowRuleService {
     private void handleTriggerMatch(String triggerId, CabinEvent event) {
         List<WorkflowRule> matches = ruleStore.findByTrigger(triggerId, event.sourceDeviceId());
         for (WorkflowRule rule : matches) {
+            if (followsFreezeSources(rule)) continue;
             if (executionStore.existsForTriggerEvent(rule.workflowId(), event.eventId())) {
                 log.debug("Workflow '{}' already has an execution for event {}, skipping (idempotency)",
                     rule.workflowId(), event.eventId());
@@ -351,11 +361,151 @@ public class WorkflowRuleService {
         }
     }
 
+    private static final String FREEZE_DETECTED = "trigger_freeze_risk_detected";
+    private static final String FREEZE_CLEARED = "trigger_freeze_risk_cleared";
+
+    /**
+     * W-84: a freeze rule with no device filter belongs to every cold source. A device-filtered rule, and a detected
+     * rule that only a person clears, keep the ordinary handling.
+     */
+    private static boolean followsFreezeSources(WorkflowRule rule) {
+        if (rule.triggerDeviceId() != null) return false;
+        return FREEZE_CLEARED.equals(rule.triggerDefinitionId())
+            || FREEZE_DETECTED.equals(rule.triggerDefinitionId()) && "AUTO_ON_CLEAR".equals(rule.resetMode());
+    }
+
+    /** A temperature that arrived with this event, not one carried over from the adapter's cache. */
+    private static Optional<Double> reportedTemperature(CabinEvent event) {
+        if (!"TELEMETRY".equals(event.eventType())
+                || !(event.payload().get("temperature") instanceof Number n)) return Optional.empty();
+        // No provenance means the producer says nothing about it, so the reading counts.
+        CabinEvent.Provenance from = event.provenance();
+        if (from != null && (from.retained() || !from.receivedKeys().contains("temperature"))) return Optional.empty();
+        return Optional.of(n.doubleValue());
+    }
+
+    private record Reserved(WorkflowRule rule, String executionId) {}
+
+    private void handleFreezeSources(CabinEvent event) {
+        Optional<Double> celsius = reportedTemperature(event);
+        if (celsius.isEmpty()) return;
+        String source = event.sourceDeviceId();
+        double fahrenheit = celsiusToFahrenheit(celsius.get());
+        Boolean cold = fahrenheit < FREEZE_RISK_THRESHOLD_F ? Boolean.TRUE
+            : fahrenheit >= FREEZE_RISK_CLEAR_THRESHOLD_F ? Boolean.FALSE : null;
+        List<Reserved> reserved;
+        try {
+            reserved = freezeSources.locked(() -> reserveFreezeRuns(event, source, cold));
+        } catch (RuntimeException e) {
+            unrecordedFreezeSources.add(source);
+            log.error("Freeze reading from {} was not recorded; freeze runs will not clear by themselves until it "
+                + "reports again: {}", source, e.getMessage());
+            return;
+        }
+        unrecordedFreezeSources.remove(source);
+        // Outside the transaction: the run already exists, so no other caller repeats its actions.
+        for (Reserved run : reserved) perform(run, event);
+    }
+
+    /** Under the lock: record the reading, clear what it clears, and reserve the runs it starts. */
+    private List<Reserved> reserveFreezeRuns(CabinEvent event, String source, Boolean cold) {
+        boolean wasCold = freezeSources.isCold(source);
+        List<Reserved> reserved = new ArrayList<>();
+        if (!freezeSources.apply(source, cold, event.timestamp(), event.eventId())) return reserved;
+        if (Boolean.TRUE.equals(cold)) {
+            for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_DETECTED, source)) {
+                if (!followsFreezeSources(rule) || executionStore.findActive(rule.workflowId()).isPresent()
+                        || executionStore.existsForTriggerEvent(rule.workflowId(), event.eventId())) continue;
+                reserved.add(reserve(rule, event, false));
+            }
+        } else if (Boolean.FALSE.equals(cold) && !freezeSources.anyCold() && unrecordedFreezeSources.isEmpty()) {
+            boolean unknownMembership = false;
+            for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_DETECTED, source)) {
+                if (!followsFreezeSources(rule)) continue;
+                Optional<WorkflowExecution> active = executionStore.findActive(rule.workflowId());
+                if (active.isEmpty()) continue;
+                // A run from before sources were followed: nothing shows the others are warm. A person clears it.
+                if (!executionStore.isTracked(active.get().executionId())) {
+                    unknownMembership = true;
+                    continue;
+                }
+                saveCleared(active.get(), "AUTO");
+            }
+            if (wasCold && !unknownMembership) {
+                for (WorkflowRule rule : ruleStore.findByTrigger(FREEZE_CLEARED, source)) {
+                    if (!followsFreezeSources(rule)
+                            || executionStore.existsForTriggerEvent(rule.workflowId(), event.eventId())) continue;
+                    reserved.add(reserve(rule, event, true));
+                }
+            }
+        }
+        return reserved;
+    }
+
+    /** The run is stored before any action, its actions marked pending, so an uncertain one is never repeated. */
+    private Reserved reserve(WorkflowRule rule, CabinEvent event, boolean selfClears) {
+        String executionId = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        List<Map<String, Object>> pending = new ArrayList<>();
+        for (WorkflowAction action : rule.actions()) {
+            pending.add(Map.of("actionId", action.actionId(), "actionDefinitionId", action.actionDefinitionId(),
+                "pending", true));
+        }
+        executionStore.save(new WorkflowExecution(executionId, rule.workflowId(), event.eventId(), now,
+            selfClears ? now : null, selfClears ? "AUTO" : null, pending, null));
+        executionStore.markTracked(executionId);
+        return new Reserved(rule, executionId);
+    }
+
+    private void perform(Reserved run, CabinEvent event) {
+        log.info("Workflow '{}' ({}) firing on event {}", run.rule().name(), run.rule().workflowId(), event.eventId());
+        List<Map<String, Object>> results = new ArrayList<>();
+        for (WorkflowAction action : run.rule().actions()) {
+            results.add(executeAction(run.executionId(), action, run.rule(), event));
+        }
+        // Only the results: the run may have been cleared while the actions ran.
+        try {
+            freezeSources.locked(() -> {
+                executionStore.findById(run.executionId()).ifPresent(e -> executionStore.save(new WorkflowExecution(
+                    e.executionId(), e.workflowId(), e.triggeredByEventId(), e.firedAt(), e.clearedAt(),
+                    e.clearedBy(), results, e.lastViewedAt())));
+                return null;
+            });
+        } catch (RuntimeException e) {
+            // The run keeps its pending entries. The actions are not repeated, and the next run still gets its own.
+            log.warn("Results of run {} were not recorded: {}", run.executionId(), e.getMessage());
+        }
+    }
+
+    private void saveCleared(WorkflowExecution e, String clearedBy) {
+        executionStore.save(new WorkflowExecution(e.executionId(), e.workflowId(), e.triggeredByEventId(),
+            e.firedAt(), Instant.now(), clearedBy, e.actionResults(), e.lastViewedAt()));
+    }
+
+    /**
+     * A person clearing a run. A cold source the registry has since ignored or deferred is forgotten, so it cannot
+     * hold the next episode. A source the registry has no record of is kept: that may only mean it is not loaded.
+     * False when there is no such run.
+     */
+    public boolean clearByPerson(String executionId, String clearedBy) {
+        return freezeSources.locked(() -> {
+            Optional<WorkflowExecution> existing = executionStore.findById(executionId);
+            if (existing.isEmpty()) return false;
+            saveCleared(existing.get(), clearedBy);
+            for (String source : freezeSources.coldSources()) {
+                deviceRegistry.telemetryAdmission(source).recorded()
+                    .filter(state -> state == DeviceLifecycleState.IGNORED || state == DeviceLifecycleState.DEFERRED)
+                    .ifPresent(state -> freezeSources.forget(source));
+            }
+            return true;
+        });
+    }
+
     /** Auto-clears any active execution for a matching AUTO_ON_CLEAR workflow -- a human can always also clear manually via POST .../clear regardless of resetMode. */
     private void handleTriggerCleared(String triggerId, CabinEvent event) {
         List<WorkflowRule> matches = ruleStore.findByTrigger(triggerId, event.sourceDeviceId());
         for (WorkflowRule rule : matches) {
-            if (!"AUTO_ON_CLEAR".equals(rule.resetMode())) continue;
+            if (!"AUTO_ON_CLEAR".equals(rule.resetMode()) || followsFreezeSources(rule)) continue;
             executionStore.findActive(rule.workflowId()).ifPresent(exec -> {
                 log.info("Workflow '{}' trigger condition cleared by event {}, auto-clearing execution {}",
                     rule.workflowId(), event.eventId(), exec.executionId());
@@ -562,22 +712,26 @@ public class WorkflowRuleService {
             return;
         }
 
-        Optional<WorkflowExecution> existing = executionStore.findById(executionId);
-        if (existing.isEmpty()) return; // execution was never saved or was somehow removed -- nothing to update
-        WorkflowExecution exec = existing.get();
-        List<Map<String, Object>> updatedResults = new ArrayList<>();
-        for (Map<String, Object> r : exec.actionResults()) {
-            if (actionId.equals(r.get("actionId"))) {
-                Map<String, Object> updated = new LinkedHashMap<>(r);
-                updated.put("commandStatus", confirmed ? "CONFIRMED" : "UNCONFIRMED");
-                updatedResults.add(updated);
-            } else {
-                updatedResults.add(r);
+        boolean recorded = freezeSources.locked(() -> {
+            Optional<WorkflowExecution> existing = executionStore.findById(executionId);
+            if (existing.isEmpty()) return false; // never saved or removed -- nothing to update
+            WorkflowExecution exec = existing.get();
+            List<Map<String, Object>> updatedResults = new ArrayList<>();
+            for (Map<String, Object> r : exec.actionResults()) {
+                if (actionId.equals(r.get("actionId"))) {
+                    Map<String, Object> updated = new LinkedHashMap<>(r);
+                    updated.put("commandStatus", confirmed ? "CONFIRMED" : "UNCONFIRMED");
+                    updatedResults.add(updated);
+                } else {
+                    updatedResults.add(r);
+                }
             }
-        }
-        executionStore.save(new WorkflowExecution(
-            exec.executionId(), exec.workflowId(), exec.triggeredByEventId(), exec.firedAt(),
-            exec.clearedAt(), exec.clearedBy(), updatedResults, exec.lastViewedAt()));
+            executionStore.save(new WorkflowExecution(
+                exec.executionId(), exec.workflowId(), exec.triggeredByEventId(), exec.firedAt(),
+                exec.clearedAt(), exec.clearedBy(), updatedResults, exec.lastViewedAt()));
+            return true;
+        });
+        if (!recorded) return;
 
         if (!confirmed) {
             log.warn("Command on {} (execution {}) UNCONFIRMED after {}ms -- device never reported the expected state",

@@ -7,6 +7,7 @@ import com.cabin.orchestrator.kafka.EventPublisher;
 import com.cabin.orchestrator.presence.PresenceService;
 import com.cabin.orchestrator.presence.PresenceSignalRegistry;
 import com.cabin.orchestrator.workflow.CommandCatalogService;
+import com.cabin.orchestrator.workflow.InMemoryFreezeSources;
 import com.cabin.orchestrator.workflow.JdbcWorkflowExecutionStore;
 import com.cabin.orchestrator.workflow.JdbcWorkflowRuleStore;
 import com.cabin.orchestrator.workflow.WorkflowRuleService;
@@ -18,10 +19,12 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,7 +35,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * W-84: what the platform does today with a derived channel that declares the temperature class, and with a freeze
- * rule that watches every temperature source. Characterization only: nothing here changes behaviour.
+ * rule that watches every temperature source.
  *
  * <p>As in the W-235 contract, each observation states what happens today and what is wanted. Where they differ the
  * case is a known defect. The assertions are on today, so a repair has to change them on purpose. "Wanted" is a
@@ -61,6 +64,7 @@ class W84AmbientCharacterizationTest {
     private HomeAssistantDiscoveryService discovery;
     private final List<WorkflowRule> rules = new ArrayList<>();
     private final Map<String, WorkflowExecution> runs = new LinkedHashMap<>();
+    private final Set<String> tracked = new HashSet<>();
     private WorkflowRuleService workflows;
 
     @BeforeEach
@@ -82,8 +86,11 @@ class W84AmbientCharacterizationTest {
             return null;
         }).when(executions).save(any());
         when(executions.findActive(anyString())).thenAnswer(call -> active(call.getArgument(0)));
+        doAnswer(call -> tracked.add(call.getArgument(0))).when(executions).markTracked(anyString());
+        when(executions.isTracked(anyString())).thenAnswer(call -> tracked.contains(call.<String>getArgument(0)));
+        when(executions.findById(anyString())).thenAnswer(call -> Optional.ofNullable(runs.get(call.<String>getArgument(0))));
         workflows = new WorkflowRuleService(ruleStore, executions, registry, new CommandCatalogService(registry),
-            new Recording());
+            new Recording(), new InMemoryFreezeSources());
     }
 
     // ---- candidate and assigned ----
@@ -135,29 +142,29 @@ class W84AmbientCharacterizationTest {
     // ---- a rule with no device filter, two sources ----
 
     @Test
-    void anotherWarmSensorClearsARunStartedByAColdOne() {
+    void anotherWarmSensorDoesNotClearARunStartedByAColdOne() {
         unfiltered("any");
         join(A);
         join(B);
         read(A, COLD);
         read(B, WARM);
 
-        observe("the run is still active while the first source is cold", active("any").isPresent(), false, true);
+        observe("the run is still active while the first source is cold", active("any").isPresent(), true, true);
     }
 
     @Test
-    void aWarmDerivedChannelClearsARunStartedByAColdSensor() {
+    void aWarmDerivedChannelDoesNotClearARunStartedByAColdSensor() {
         unfiltered("any");
         join(A);
         join(DERIVED);
         read(A, COLD);
         read(DERIVED, WARM);
 
-        observe("the run is still active while the sensor is cold", active("any").isPresent(), false, true);
+        observe("the run is still active while the sensor is cold", active("any").isPresent(), true, true);
     }
 
     @Test
-    void aSecondColdSourceIsNotRecordedAndTheFirstWarmingClearsTheRun() {
+    void aSecondColdSourceHoldsTheOneRunAfterTheFirstWarms() {
         unfiltered("any");
         join(A);
         join(B);
@@ -167,16 +174,17 @@ class W84AmbientCharacterizationTest {
         assertThat(runs.values()).allSatisfy(run -> assertThat(run.triggeredByEventId()).isEqualTo(first.eventId()));
 
         read(A, WARM);
-        observe("a run is active while the second source is cold", active("any").isPresent(), false, true);
+        observe("a run is active while the second source is cold", active("any").isPresent(), true, true);
 
-        // An unchanged reading publishes nothing, so a steady cold source does not bring the run back.
+        // An unchanged reading publishes nothing and the earlier run is simply retained.
         int before = events.published.size();
         poll(B, COLD);
         evaluateFrom(before);
-        observe("an unchanged cold poll starts a run", active("any").isPresent(), false, true);
+        observe("an unchanged cold poll keeps the run", active("any").isPresent(), true, true);
 
-        read(B, "-11");
-        observe("a changed cold reading starts a new run", active("any").isPresent(), true, true);
+        read(B, WARM);
+        observe("a run is active once every source is warm", active("any").isPresent(), false, false);
+        observe("runs recorded for the whole episode", runs.size(), 1, 1);
     }
 
     // ---- control: rules scoped to one device ----
@@ -225,6 +233,9 @@ class W84AmbientCharacterizationTest {
     /** A changed reading: what it published goes through the real rule service. */
     private CabinEvent read(String entityId, String state) {
         int before = events.published.size();
+        // Real polls are seconds apart. Back to back here they can share a clock tick, and equal times keep cold.
+        Instant earlier = before == 0 ? Instant.MIN : events.published.getLast().timestamp();
+        while (!Instant.now().isAfter(earlier)) Thread.onSpinWait();
         poll(entityId, state);
         assertThat(events.published).hasSize(before + 1);
         evaluateFrom(before);
