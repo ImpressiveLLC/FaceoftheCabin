@@ -6277,7 +6277,7 @@ export function todaysPeak(points, timeZone, now = new Date()) {
 // picked for contrast against this panel's dark background, not tied to
 // any device's own identity (a device can move between colors across
 // re-selections; the legend is what ties color back to name each render).
-const SENSOR_HISTORY_COLORS = ["#58a6ff", "#3fb950", "#f0883e", "#f85149", "#a371f7", "#39c5cf", "#d29922", "#ec6cb9"];
+const SENSOR_HISTORY_COLORS = ["var(--chart-1, #58a6ff)", "var(--chart-2, #3fb950)", "var(--chart-3, #f0883e)", "var(--chart-4, #f85149)", "var(--chart-5, #a371f7)", "var(--chart-6, #39c5cf)", "var(--chart-7, #d29922)", "var(--chart-8, #ec6cb9)"];
 
 // Outdoor baseline: the fields a nearby airport station can be compared against. Dew point is the
 // measure that tells "the weather got wetter" apart from "the building still holds moisture," so a
@@ -6290,9 +6290,9 @@ export const OUTDOOR_BASELINE_FIELDS = new Set(["humidity", "temperature"]);
 // for readings this system measured itself. Each series carries min/max beside the mean
 // (`OutdoorDailyPoint` low/high); a day from an older backend without them shows the mean alone.
 const OUTDOOR_BASELINE_STYLE = {
-  rhPct: { color: "#8b949e" },
-  tempC: { color: "#8b949e" },
-  dewpointC: { color: "#b1bac4" },
+  rhPct: { color: "var(--chart-base, #8b949e)" },
+  tempC: { color: "var(--chart-base, #8b949e)" },
+  dewpointC: { color: "var(--chart-base-2, #b1bac4)" },
 };
 const OUTDOOR_EXTREME_KEYS = {
   rhPct: ["rhMinPct", "rhMaxPct"],

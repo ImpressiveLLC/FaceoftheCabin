@@ -28,6 +28,8 @@ COPY family-hub/unicorn-pong.js family-hub/unicorn-pong.css /family-hub/
 COPY family-hub/brand/window-mark.svg /family-hub/brand/window-mark.svg
 # scrollbarWidth.test.js checks the scrollbar rules of both apps.
 COPY family-hub/touch-display.css /family-hub/touch-display.css
+# CleanTheme.test.jsx reads every stylesheet the Hub page links and fails on a missing one.
+COPY family-hub/hub-activities.css family-hub/kiosk.css family-hub/unicorn-pong-entry.css /family-hub/
 # ThemeSignal.test.jsx checks the bundled fonts in both apps (Signal theme, 2026-10-29).
 COPY family-hub/fonts /family-hub/fonts
 COPY docs/ontology.yaml /docs/ontology.yaml

@@ -10,6 +10,23 @@ function mask(css) {
     .replace(/url\(\s*[^)\s]*\s*\)/g, (m) => m.replace(/[^\n]/g, " "));
 }
 
+/** The selectors of a comma-separated list; a comma inside :is(...) or [...] does not split. */
+function selectorList(selector) {
+  const parts = [""];
+  let depth = 0;
+  for (const c of selector) {
+    if (c === "(" || c === "[") depth += 1;
+    else if (c === ")" || c === "]") depth -= 1;
+    if (c === "," && depth === 0) parts.push("");
+    else parts[parts.length - 1] += c;
+  }
+  return parts;
+}
+
+/** True when every selector of the list only matches under a theme. :not([data-theme=...]) is the opposite of that. */
+const themeScoped = (selector) =>
+  !selector.startsWith("@") && selectorList(selector).every((s) => s.replace(/:not\([^()]*\)/g, "").includes("[data-theme"));
+
 export function colorLiterals(css) {
   const masked = mask(css);
   const found = [];
@@ -21,7 +38,7 @@ export function colorLiterals(css) {
     const colon = text.indexOf(":");
     if (colon < 0 || selectors.length === 0) return;
     const property = text.slice(0, colon).trim();
-    const themed = selectors.some((s) => s.includes("[data-theme"));
+    const themed = selectors.some(themeScoped);
     const rootVariable = property.startsWith("--") && selectors.at(-1) === ":root";
     if (themed || rootVariable) return;
     for (const match of text.slice(colon + 1).matchAll(LITERAL)) {
