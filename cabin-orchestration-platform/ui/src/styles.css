@@ -236,6 +236,9 @@ body {
 .kpi-verdict span[data-state="watch"] { border-bottom-color: var(--warning); }
 .kpi-verdict span[data-state="alert"] { border-bottom-color: var(--danger); }
 .kpi-verdict span[data-attn-chip] { border-bottom: 0; }
+.kpi-verdict button { background: none; border: 0; padding: 4px 0; min-height: 32px; font: inherit; color: inherit; cursor: pointer; }
+.kpi-verdict small { font-weight: 400; }
+.kpi-verdict-ranges { margin: 2px 0 0; font-size: 0.7rem; font-weight: 400; }
 [data-theme="signal"] .kpi-tile.kpi-state-ok[data-attn="watch"] { --attn-hue: var(--attn-watch); border: calc(3 * var(--attn-u)) dotted var(--attn-hue); }
 [data-theme="signal"] .kpi-tile.kpi-state-ok[data-attn="alert"] { --attn-hue: var(--attn-alert); border: calc(4 * var(--attn-u)) solid var(--attn-hue); }
 /* A device name with no spaces (front_door_contact_monitor) must wrap, or it runs under the Signal theme's corner icon

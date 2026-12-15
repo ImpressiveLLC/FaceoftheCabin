@@ -430,6 +430,54 @@
         }
       ],
       "bindings": []
+    },
+    "pm25-sample-compare": {
+      "version": 1,
+      "element": "pm2_5_mass_concentration",
+      "feeder": null,
+      "unit": "ug/m3",
+      "domain": {
+        "min": 0,
+        "minInclusive": true,
+        "max": null,
+        "maxInclusive": false
+      },
+      "selected": "Numbers from pm25-24h-screen, applied to one reading by Nate 2026-12-14; panel vote not run",
+      "sources": [
+        "epa-pm",
+        "aqs"
+      ],
+      "note": "This compares one reading with the 24-hour ranges. It is not a 24-hour average.",
+      "bands": [
+        {
+          "state": "normal",
+          "direction": null,
+          "label": "This reading is in the lowest range",
+          "min": 0,
+          "minInclusive": true,
+          "max": 9,
+          "maxInclusive": true
+        },
+        {
+          "state": "watch",
+          "direction": "high",
+          "label": "This reading is elevated",
+          "min": 9,
+          "minInclusive": false,
+          "max": 35.4,
+          "maxInclusive": true
+        },
+        {
+          "state": "alert",
+          "direction": "high",
+          "label": "This reading is high",
+          "min": 35.4,
+          "minInclusive": false,
+          "max": null,
+          "maxInclusive": false
+        }
+      ],
+      "bindings": []
     }
   },
   "measurements": {
@@ -440,5 +488,5 @@
     }
   },
   "measurementsSha256": "2814db31f0bbadcd261809de1cf841753a6b48052386e07154c322332064763f",
-  "sourceSha256": "02fe9d732dd6c9f0adc490adee4fb76f96aa0c4f304b6fa9d5de10f0e3de871d"
+  "sourceSha256": "2e9cf5373074e88ca08078dd438b7aad00249d6e5fb424ef72b3a63e97b93f90"
 }

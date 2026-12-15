@@ -7,6 +7,7 @@ import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
 import { readingVerdicts } from "./readingScale";
+import ReadingVerdict from "./ReadingVerdict.jsx";
 import "./releaseIdentity";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
@@ -7586,6 +7587,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     .filter(({ tile }) => tile !== null);
   const locatedIds = new Set(kpiEntries.filter(entry => entry.d.location === locCfg.id).map(entry => entry.tile.deviceId));
   const scopedPreferences = shared && { ...shared, cards: shared.cards.filter(card => locatedIds.has(card.deviceId)) };
+  const checkinStatuses = useCheckinStatuses(locCfg.apiBase, auth?.authedFetch);
   // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
   const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
   const visibleEntries = shared ? applyMonitoringPreferences(kpiEntries, scopedPreferences,
@@ -7623,7 +7625,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
             <KpiTile key={tile.deviceId} {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
-              verdicts={isOutdoorDevice(entry.d) ? [] : readingVerdicts(entry.d, locDevices, tempUnit)}
+              verdicts={isOutdoorDevice(entry.d) ? [] : readingVerdicts(entry.d, locDevices, tempUnit, checkinStatuses[entry.d.deviceId])}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
@@ -8156,11 +8158,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
       {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
       {shownVerdicts.map(v => (
-        <div className="kpi-verdict" key={v.field} title={footnote ? `${v.title} ${footnote}.` : v.title}>
-          <span data-state={v.state} data-attn-chip={signal ? v.state : undefined}>
-            {shownVerdicts.length > 1 && v.label ? `${v.label}: ` : ""}{v.name}
-          </span>
-        </div>
+        <ReadingVerdict key={v.field} verdict={v} showLabel={shownVerdicts.length > 1} signal={signal} extra={footnote} />
       ))}
       {bandCue && (
         <div className="kpi-footnote" title={bandCue.title}>

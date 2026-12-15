@@ -6,20 +6,25 @@ import { readingNumber } from "./readingFormat";
 // Which profile reads which field. Adding a row is a reviewed change.
 export const SCALE_PROFILES = Object.freeze({
   temperature: "ambient-local", humidity: "indoor-rh", co2: "co2-ventilation",
-  pm2_5: "pm25-24h-screen", voc_index: "sensirion-voc", nox_index: "sensirion-nox",
+  pm2_5: "pm25-sample-compare", voc_index: "sensirion-voc", nox_index: "sensirion-nox",
 });
 const FIELDS_BY_TYPE = {
   TEMPERATURE_SENSOR: ["temperature", "humidity"], HUMIDITY_SENSOR: ["humidity"], CO2_SENSOR: ["co2"],
   PM2_5_SENSOR: ["pm2_5"], VOC_INDEX_SENSOR: ["voc_index"], NOX_INDEX_SENSOR: ["nox_index"],
 };
 const AIR_TYPES = new Set(["CO2_SENSOR", "PM2_5_SENSOR", "VOC_INDEX_SENSOR", "NOX_INDEX_SENSOR"]);
-// Temperature and humidity ranges are for occupied room air. A freezer or duct probe must not be judged by them,
-// so those two apply only where the same physical device also measures the air.
-export function isAirDevice(device, devices) {
-  const box = device.attributes?.haDeviceId;
-  return AIR_TYPES.has(device.type)
-    || (!!box && devices.some((d) => AIR_TYPES.has(d.type) && d.attributes?.haDeviceId === box));
+// Temperature and humidity ranges are for occupied room air. A freezer or duct probe must not be judged by them.
+// Sharing a physical device with an air sensor is not enough: the registry must also place it in a room or indoors.
+export function isRoomAir(device, devices) {
+  const { haDeviceId: box, placement, area } = device.attributes ?? {};
+  if (String(placement ?? "").toLowerCase() === "outdoor") return false;
+  if (String(placement ?? "").toLowerCase() !== "indoor" && !String(area ?? "").trim()) return false;
+  return !!box && devices.some((d) => AIR_TYPES.has(d.type) && d.attributes?.haDeviceId === box);
 }
+// One air reading is not an average or a lasting event, so the card says which it judged.
+const SAMPLE_ONLY = new Set(["co2", "pm2_5"]);
+// Check-in states that mean the value on screen is known to be old.
+const KNOWN_STALE = new Set(["LATE", "MISSED"]);
 
 const inside = (n, r) =>
   (r.min === null || n > r.min || (r.minInclusive && n === r.min)) &&
@@ -42,15 +47,15 @@ const STATES = [["normal", "Normal"], ["watch", "Watch"], ["alert", "Alert"]];
 const UNITS = { humidity: "%", co2: " ppm", pm2_5: " µg/m³", voc_index: "", nox_index: "" };
 const LABELS = { temperature: "Temperature", humidity: "Humidity" };
 
-// One plain verdict per reading: [{ field, label, state, name, title }]. The ranges stay in the title. A device that
-// is not online gets none. PM2.5 compares one reading with 24-hour ranges (Nate, 2026-12-14); the title says so.
-export function readingVerdicts(device, devices, tempUnit) {
-  if (!device || device.state !== "ONLINE") return [];
+// One plain verdict per reading: [{ field, label, state, name, qualifier, title }]. title carries the ranges. A device
+// that is offline, late or not responding gets none.
+export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
+  if (!device || device.state !== "ONLINE" || KNOWN_STALE.has(checkinStatus)) return [];
   return (FIELDS_BY_TYPE[device.type] || []).flatMap((field) => {
     const value = readingNumber(device.attributes?.[field]);
     const profile = data.profiles[SCALE_PROFILES[field]];
     if (value === null || !profile) return [];
-    if ((field === "temperature" || field === "humidity") && !isAirDevice(device, devices)) return [];
+    if ((field === "temperature" || field === "humidity") && !isRoomAir(device, devices)) return [];
     const band = profile.bands.find((b) => inside(value, b));
     if (!band) return [];
     const unit = field === "temperature" ? `°${tempUnit}` : UNITS[field];
@@ -59,8 +64,8 @@ export function readingVerdicts(device, devices, tempUnit) {
       const text = profile.bands.filter((b) => b.state === state).map((b) => words(b, profile, show)).join(" or ");
       return `${name} ${text.endsWith(" and up") ? text.replace(" and up", `${unit} and up`) : `${text}${unit}`}`;
     });
-    const averaged = field === "pm2_5" ? " These are 24-hour average ranges." : "";
     return [{ field, label: LABELS[field] ?? null, state: band.state, name: STATES.find(([k]) => k === band.state)[1],
-      title: `${ranges.join(". ")}.${averaged} ${profile.note}` }];
+      qualifier: SAMPLE_ONLY.has(field) ? "this reading" : null,
+      title: `${ranges.join(". ")}. ${profile.note}` }];
   });
 }

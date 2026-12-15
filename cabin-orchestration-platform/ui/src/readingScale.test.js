@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readingVerdicts } from "./readingScale";
 
-const dev = (type, attributes, state = "ONLINE") => ({ deviceId: type, type, state, attributes: { haDeviceId: "box", ...attributes } });
+const dev = (type, attributes, state = "ONLINE") => ({ deviceId: type, type, state, attributes: { haDeviceId: "box", area: "room", ...attributes } });
 const co2 = dev("CO2_SENSOR", { co2: 1200 });
 const verdicts = (device, devices = [device, co2]) => readingVerdicts(device, devices, "F");
 
@@ -10,7 +10,7 @@ describe("reading verdicts on Monitoring cards", () => {
     [dev("TEMPERATURE_SENSOR", { temperature: 21.5 }), "Normal", "Normal 59.9 to 79.9°F. Watch 37.9 to under 59.9 or over 79.9 to 95°F. Alert under 37.9 or over 95°F."],
     [dev("HUMIDITY_SENSOR", { humidity: 52 }), "Watch", "Normal 30 to 50%. Watch under 30 or over 50 to under 60%. Alert 60% and up."],
     [co2, "Watch", "Normal under 1000 ppm. Watch 1000 to 1500 ppm. Alert over 1500 ppm."],
-    [dev("PM2_5_SENSOR", { pm2_5: 50 }), "Alert", "Alert over 35.4 µg/m³. These are 24-hour average ranges."],
+    [dev("PM2_5_SENSOR", { pm2_5: 50 }), "Alert", "Alert over 35.4 µg/m³. This compares one reading with the 24-hour ranges. It is not a 24-hour average."],
     [dev("VOC_INDEX_SENSOR", { voc_index: 190 }), "Alert", "Normal up to 100. Watch over 100 to 150. Alert over 150."],
     [dev("NOX_INDEX_SENSOR", { nox_index: 1 }), "Normal", "Normal 1. Watch over 1 to 20. Alert over 20."],
   ])("%#: says whether the reading needs attention", (device, name, ranges) => {
@@ -41,5 +41,28 @@ describe("verdicts at every cut point", () => {
       return [value, verdicts(device)[0]?.name];
     });
     expect(got).toEqual(cases);
+  });
+});
+
+describe("when a card must not judge", () => {
+  it("marks CO2 and PM2.5 as one reading, and nothing else", () => {
+    expect(verdicts(co2)[0].qualifier).toBe("this reading");
+    expect(verdicts(dev("PM2_5_SENSOR", { pm2_5: 5 }))[0].qualifier).toBe("this reading");
+    expect(verdicts(dev("HUMIDITY_SENSOR", { humidity: 40 }))[0].qualifier).toBeNull();
+  });
+
+  it.each(["LATE", "MISSED"])("says nothing when the check-in status is %s", (status) => {
+    expect(readingVerdicts(co2, [co2], "F", status)).toEqual([]);
+  });
+
+  it.each([
+    ["outdoors on an air-sensing box", { placement: "outdoor" }],
+    ["with no room and no placement", { area: "" }],
+  ])("does not judge temperature %s", (_, attributes) => {
+    expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: 21, ...attributes }))).toEqual([]);
+  });
+
+  it("judges temperature placed indoors with no room name", () => {
+    expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: 21, area: "", placement: "indoor" }))[0].name).toBe("Normal");
   });
 });

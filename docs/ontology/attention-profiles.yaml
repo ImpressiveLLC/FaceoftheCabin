@@ -140,3 +140,18 @@ profiles:
       - {state: normal, range: "[0, 9]", label: "24-hour mean in the lowest range"}
       - {state: watch, direction: high, range: "(9, 35.4]", label: "24-hour mean elevated"}
       - {state: alert, direction: high, range: "(35.4, inf)", label: "24-hour mean high"}
+
+  # One PM2.5 reading against the 24-hour numbers, for a card (Nate, 2026-12-14). Not a 24-hour mean.
+  - id: pm25-sample-compare
+    version: 1
+    element: pm2_5_mass_concentration
+    unit: "ug/m3"
+    domain: "[0, inf)"
+    coverage: complete
+    selected: "Numbers from pm25-24h-screen, applied to one reading by Nate 2026-12-14; panel vote not run"
+    sources: [epa-pm, aqs]
+    note: "This compares one reading with the 24-hour ranges. It is not a 24-hour average."
+    bands:
+      - {state: normal, range: "[0, 9]", label: "This reading is in the lowest range"}
+      - {state: watch, direction: high, range: "(9, 35.4]", label: "This reading is elevated"}
+      - {state: alert, direction: high, range: "(35.4, inf)", label: "This reading is high"}

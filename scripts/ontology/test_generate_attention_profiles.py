@@ -202,7 +202,7 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.assertEqual(
             set(ga.build(self.source, self.ontology)["profiles"]),
             {"indoor-rh", "ambient-local", "freeze-precaution", "co2-ventilation", "battery-local", "aurora-forecast",
-             "sensirion-voc", "sensirion-nox", "pm25-24h-screen"},
+             "sensirion-voc", "sensirion-nox", "pm25-24h-screen", "pm25-sample-compare"},
         )
 
     def test_55_fahrenheit_is_the_exact_freeze_watch_boundary(self):
