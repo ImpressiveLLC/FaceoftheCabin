@@ -96,3 +96,13 @@ describe("Clean text faded with opacity (W-236)", () => {
     }
   });
 });
+
+describe("theme menu at high zoom", () => {
+  const css = readFileSync(path.join(here, "styles.css"), "utf8").replace(/\r\n/g, "\n");
+  const rule = css.match(/^\.theme-dropdown \{[^}]*\}/m)[0];
+
+  it("is bounded to the window and scrolls", () => {
+    expect(rule).toMatch(/max-height: calc\(100d?vh - \d+px\)/);
+    expect(rule).toContain("overflow-y: auto");
+  });
+});

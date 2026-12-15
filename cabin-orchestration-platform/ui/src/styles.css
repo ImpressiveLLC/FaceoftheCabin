@@ -1607,6 +1607,11 @@ body {
   z-index: 200;
   min-width: 160px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  /* At 200% zoom the list is taller than the window: it scrolls so the last theme stays reachable by wheel. */
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .theme-option {
   display: flex; align-items: center; gap: 8px;
