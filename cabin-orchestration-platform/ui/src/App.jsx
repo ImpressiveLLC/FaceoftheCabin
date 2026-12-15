@@ -1740,10 +1740,15 @@ export function useCheckinStatuses(apiBase, authedFetch = fetch) {
   useEffect(() => {
     let cancelled = false;
     setStatuses({}); // never carry another location's statuses over
-    const load = () => authedFetch(`${apiBase}/api/devices/checkin-status`)
-      .then(r => r.json())
-      .then(data => { if (!cancelled) setStatuses(data || {}); })
-      .catch(() => {});
+    // A failed or late answer must not undo a newer one: a known MISSED stays until a later request says otherwise.
+    let sent = 0, applied = 0;
+    const load = () => {
+      const turn = ++sent;
+      authedFetch(`${apiBase}/api/devices/checkin-status`)
+        .then(r => r.ok ? r.json() : null)
+        .then(data => { if (!cancelled && data && turn > applied) { applied = turn; setStatuses(data); } })
+        .catch(() => {});
+    };
     load();
     const t = setInterval(load, 15000);
     return () => { cancelled = true; clearInterval(t); };
