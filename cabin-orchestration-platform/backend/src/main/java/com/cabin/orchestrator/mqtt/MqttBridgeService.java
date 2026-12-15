@@ -316,7 +316,7 @@ public class MqttBridgeService implements MqttCallback {
         }
         Map<String, Object> attrs = new LinkedHashMap<>(existing.attributes());
         attrs.putAll(data);
-        String state = determineState(data, existing.type());
+        String state = determineState(data);
         registry.update(new DeviceStatus(deviceId, existing.type(), existing.name(), state,
             Instant.now(), attrs, existing.location()));
 
@@ -748,7 +748,7 @@ public class MqttBridgeService implements MqttCallback {
         return DeviceType.HOME_ASSISTANT_ENTITY;
     }
 
-    private String determineState(Map<String, Object> data, DeviceType type) {
+    private String determineState(Map<String, Object> data) {
         Object alarm = data.get("alarm");
         if (Boolean.TRUE.equals(alarm)) return "ALARM";
         return "ONLINE";

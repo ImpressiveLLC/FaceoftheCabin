@@ -562,4 +562,21 @@ class MqttBridgeServiceTest {
 
         assertTrue(registry.candidates().isEmpty());
     }
+
+    // W-245 characterization: the state of a device that reports over cabin/device/<id>/state depends only on
+    // the payload's alarm flag, not on the device's type. Pinned before the unused type parameter was removed.
+    @Test
+    void deviceStateIsAlarmOnlyWhenThePayloadAlarmIsTrue() throws Exception {
+        deliver("cabin/device/sensor-1/state", "{\"alarm\":true}");
+        assertEquals("ALARM", registry.get("sensor-1").state());
+
+        deliver("cabin/device/sensor-1/state", "{\"alarm\":false}");
+        assertEquals("ONLINE", registry.get("sensor-1").state());
+
+        deliver("cabin/device/sensor-1/state", "{\"alarm\":\"true\"}");
+        assertEquals("ONLINE", registry.get("sensor-1").state(), "only the boolean true raises ALARM");
+
+        deliver("cabin/device/sensor-1/state", "{\"temperature\":21.5}");
+        assertEquals("ONLINE", registry.get("sensor-1").state());
+    }
 }
