@@ -502,10 +502,19 @@ function Invoke-Wsl {
     if ($a -contains 'kill') { Set-Content -LiteralPath ($env:STUB_LOG + '.killed') 'x'; return }
     if ($a -contains '-l') { 'Ubuntu-24.04 Running'; return }
     if ($env:STUB_NO_IMAGE -and ($a -contains 'image')) { $global:LASTEXITCODE = 1; return }
-    if (($a -contains 'inspect') -and ($a -contains '{{.Id}}')) { if (-not $env:STUB_NO_IMAGE_ID) { 'sha256:' + ('a' * 64) }; return }
+    if (($a -contains 'inspect') -and ($a -contains '{{.Id}}')) {
+        if ($a -contains 'alpine') { if (-not $env:STUB_NO_HELPER_ID) { 'sha256:' + ('b' * 64) }; return }
+        if ($env:STUB_NO_IMAGE_ID) { return }
+        # the tag moves after its first reading when asked to
+        $seen = $env:STUB_LOG + '.tag'
+        Add-Content -LiteralPath $seen 't'
+        if ($env:STUB_TAG_MOVES -and @(Get-Content -LiteralPath $seen).Count -gt 1) { 'sha256:' + ('c' * 64) } else { 'sha256:' + ('a' * 64) }
+        return
+    }
     if (($a -contains 'inspect') -and ($a -contains '{{json .RepoDigests}}')) { '[]'; return }
     if (($a -contains 'info') -and ($a -contains '{{json .}}')) { if (-not $env:STUB_NO_DAEMON_ID) { '{"ID":"stub-daemon","ServerVersion":"1","CgroupVersion":"2","SwapLimit":true}' }; return }
     if (($a -contains 'run') -and ($a -contains '--name')) {
+        if ($env:STUB_TOUCH_LAUNCHER) { Add-Content -LiteralPath (Join-Path $PSScriptRoot 'host_ops.ps1') '# changed during the run' }
         foreach ($v in $a) { if ($v -match '^(.*):/out$') { $out = $Matches[1] } }
         if ($out -match '^/mnt/([a-z])/(.*)$') { $out = $Matches[1].ToUpper() + ':/' + $Matches[2] }
         $summary = Join-Path (Join-Path $out 'ladder') 'summary.json'
@@ -640,8 +649,31 @@ class RunFlowWithStubsTests(unittest.TestCase):
         self.assertIn(" -w /work sha256:" + "a" * 64 + " python ", run)
         self.assertSealed(self.run_dir())
 
+    def test_the_executing_launcher_is_recorded_apart_from_the_source_checkout(self):
+        proc = self.launch("-Run")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        launcher = json.loads((self.run_dir() / "provenance.json").read_text(encoding="utf-8-sig"))["launcher"]
+        self.assertFalse(launcher["in_repo_dir"])   # these tests run a copy beside a stub, not the checkout's own scripts
+        self.assertEqual(launcher["run_ladder_sha256"], hashlib.sha256(self.script.read_bytes()).hexdigest())
+        self.assertEqual(launcher["host_ops_sha256"], hashlib.sha256((self.script.parent / "host_ops.ps1").read_bytes()).hexdigest())
+
+    def test_a_change_to_the_launcher_during_the_run_is_not_done(self):
+        proc = self.launch("-Run", STUB_TOUCH_LAUNCHER="1")
+        self.assertFalse((self.run_dir() / "DONE").exists(), proc.stdout + proc.stderr)
+        self.assertIn("launcher or host operations changed", (self.run_dir() / "STOPPED").read_text(encoding="utf-8-sig"))
+
+    def test_a_moving_tag_cannot_mix_images_and_the_helper_is_used_by_id(self):
+        proc = self.launch("-Run", STUB_TAG_MOVES="1")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        calls = "\n".join(self.calls())
+        a, b = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+        self.assertIn("image inspect " + a + " --format {{json .RepoDigests}}", calls)
+        self.assertIn(" -w /work " + a + " python ", calls)
+        self.assertRegex(calls, r"run --rm --pull=never --network none -v \S+:/c:ro " + b + " test -d ")
+        self.assertNotIn("alpine test -d", calls)
+
     def test_unknown_source_image_or_daemon_is_not_run(self):
-        for stub in ({"STUB_DIRTY": " M docs/ai-assistant/training/ladder.py"}, {"STUB_NO_IMAGE_ID": "1"}, {"STUB_NO_DAEMON_ID": "1"}):
+        for stub in ({"STUB_DIRTY": " M docs/ai-assistant/training/ladder.py"}, {"STUB_NO_IMAGE_ID": "1"}, {"STUB_NO_DAEMON_ID": "1"}, {"STUB_NO_HELPER_ID": "1"}):
             with self.subTest(stub=stub):
                 proc = self.launch("-Run", **stub)
                 self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)

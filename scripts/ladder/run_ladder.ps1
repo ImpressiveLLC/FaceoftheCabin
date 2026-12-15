@@ -182,6 +182,17 @@ function Get-SourceState {
     }
     return [ordered]@{ commit = $(if ($headOk) { $head } else { $null }); status_read = $statusOk; dirty = $dirty; files = $hashes }
 }
+# The launcher that is actually executing and its host operations come from beside this script, which need not be the
+# checkout in -RepoDir. Both are recorded by hash so a different checkout is never credited with this one's launcher.
+function Get-LauncherState {
+    $repo = [IO.Path]::GetFullPath($RepoDir).TrimEnd([char]92, [char]47)
+    return [ordered]@{
+        root = $PSScriptRoot
+        in_repo_dir = ([IO.Path]::GetFullPath($PSScriptRoot).StartsWith($repo + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))
+        run_ladder_sha256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash.ToLower()
+        host_ops_sha256 = (Get-FileHash -LiteralPath $HostOps -Algorithm SHA256).Hash.ToLower()
+    }
+}
 function Read-Provenance {
     $problems = @()
     $source = Get-SourceState
@@ -190,14 +201,16 @@ function Read-Provenance {
     if ($source.dirty) { $problems += "uncommitted changes in the training or launcher code: $($source.dirty)" }
     $imageId = (Invoke-Docker image inspect $Image --format '{{.Id}}' | Out-String).Trim()
     if ($imageId -notmatch '^sha256:[0-9a-f]{64}$') { $problems += "the image id of $Image cannot be read" }
-    $digests = (Invoke-Docker image inspect $Image --format '{{json .RepoDigests}}' | Out-String).Trim()
+    # Everything else is read from the captured id, so a tag that moves in between cannot mix two images.
+    $digests = if ($imageId -match '^sha256:[0-9a-f]{64}$') { (Invoke-Docker image inspect $imageId --format '{{json .RepoDigests}}' | Out-String).Trim() } else { '' }
     $helperId = (Invoke-Docker image inspect alpine --format '{{.Id}}' | Out-String).Trim()
+    if ($helperId -notmatch '^sha256:[0-9a-f]{64}$') { $problems += 'the id of the alpine helper image cannot be read' }
     $info = $null
     try { $info = (Invoke-Docker info --format '{{json .}}' | Out-String) | ConvertFrom-Json } catch { }
     if (-not $info.ID) { $problems += 'the Docker daemon identity cannot be read' }
     $daemon = [ordered]@{}
     foreach ($k in 'ID', 'Name', 'ServerVersion', 'OperatingSystem', 'KernelVersion', 'CgroupVersion', 'CgroupDriver', 'SwapLimit') { $daemon[$k] = $info.$k }
-    $script:Provenance = [ordered]@{ source = $source; image = [ordered]@{ tag = $Image; id = $imageId; repo_digests = $digests; helper_id = $helperId }; daemon = $daemon }
+    $script:Provenance = [ordered]@{ launcher = Get-LauncherState; source = $source; image = [ordered]@{ tag = $Image; id = $imageId; repo_digests = $digests; helper_id = $helperId }; daemon = $daemon }
     return $problems
 }
 
@@ -519,7 +532,7 @@ try {
     Out-Json $script:Provenance (Join-Path $out 'provenance.json')
     Log ("source {0}; image {1}; daemon {2}" -f $script:Provenance.source.commit, $script:RunImage, $script:Provenance.daemon.ID)
     $snapshot = "/c/hub/$ModelCacheDir/snapshots/$ModelRevision"
-    Invoke-Docker run --rm --pull=never --network none -v "${ModelVolume}:/c:ro" alpine test -d $snapshot
+    Invoke-Docker run --rm --pull=never --network none -v "${ModelVolume}:/c:ro" $script:Provenance.image.helper_id test -d $snapshot
     if ($LASTEXITCODE -ne 0) { Refuse @("pinned model revision is not in volume $ModelVolume; fetching it is a download that needs Nate's yes") }
 
     $budget = Get-Budget $avail2
@@ -645,6 +658,7 @@ if ($script:Provenance) {
     try {
         $now = Get-SourceState
         if ((($now | ConvertTo-Json -Depth 4) -ne ($script:Provenance.source | ConvertTo-Json -Depth 4))) { Fail 'the training or launcher code changed during the run' }
+        if ((((Get-LauncherState) | ConvertTo-Json) -ne ($script:Provenance.launcher | ConvertTo-Json))) { Fail 'the launcher or host operations changed during the run' }
     } catch { Fail "the source could not be re-read after the run: $_" }
 }
 
