@@ -25,3 +25,21 @@ describe("reading verdicts on Monitoring cards", () => {
     expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: -18, haDeviceId: "freezer" }))).toEqual([]);
   });
 });
+
+// Each cut point and both sides, written out by hand from the ontology. Temperature is stored in Celsius.
+describe("verdicts at every cut point", () => {
+  it.each([
+    ["TEMPERATURE_SENSOR", "temperature", [[3.29, "Alert"], [3.3, "Watch"], [15.49, "Watch"], [15.5, "Normal"], [26.6, "Normal"], [26.61, "Watch"], [35, "Watch"], [35.01, "Alert"]]],
+    ["HUMIDITY_SENSOR", "humidity", [[29.9, "Watch"], [30, "Normal"], [50, "Normal"], [50.1, "Watch"], [59.9, "Watch"], [60, "Alert"]]],
+    ["CO2_SENSOR", "co2", [[999, "Normal"], [1000, "Watch"], [1500, "Watch"], [1501, "Alert"]]],
+    ["PM2_5_SENSOR", "pm2_5", [[9, "Normal"], [9.1, "Watch"], [35.4, "Watch"], [35.5, "Alert"]]],
+    ["VOC_INDEX_SENSOR", "voc_index", [[100, "Normal"], [101, "Watch"], [150, "Watch"], [151, "Alert"]]],
+    ["NOX_INDEX_SENSOR", "nox_index", [[1, "Normal"], [2, "Watch"], [20, "Watch"], [21, "Alert"]]],
+  ])("%s", (type, field, cases) => {
+    const got = cases.map(([value]) => {
+      const device = dev(type, { [field]: value });
+      return [value, verdicts(device)[0]?.name];
+    });
+    expect(got).toEqual(cases);
+  });
+});
