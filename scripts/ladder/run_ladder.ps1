@@ -120,6 +120,20 @@ function Get-GateReasons([int64]$Available) {
     return $reasons
 }
 
+# Starting WSL and Docker costs host memory: 1.92 GiB (run 9), 1.86 GiB (run 10 NOT_RUN), 1.90 GiB (run 10B). The gate is applied
+# after that startup, so a first read that looks fine can still refuse at the second. This is a warning only: it never refuses,
+# and neither gate changes.
+$StartupAllowanceBytes = [int64][math]::Round(1.9 * $GiB)
+$StartupWarnMarginBytes = [int64]($GiB / 2)
+function Get-StartupMargin([int64]$First, [int64]$Need) {
+    $predicted = $First - $StartupAllowanceBytes
+    return [ordered]@{
+        first_read_bytes = $First; need_bytes = $Need; allowance_bytes = $StartupAllowanceBytes
+        predicted_second_read_bytes = $predicted; predicted_margin_bytes = $predicted - $Need
+        warn = ($predicted -lt $Need + $StartupWarnMarginBytes)
+    }
+}
+
 function Get-Budget([int64]$Available) {
     return [int64][math]::Min($ContainerLimitBytes, $Available - $FloorBytes)
 }
@@ -509,6 +523,10 @@ try {
     Log "first read: Windows available $avail1 bytes"
     $reasons = @(Get-GateReasons $avail1)
     if ($reasons.Count -gt 0) { Refuse $reasons }
+    $startup = Get-StartupMargin $avail1 $NeedAtStartBytes
+    if ($startup.warn) {
+        Log ("warning: the first read leaves {0} bytes after the usual {1} byte startup cost, against {2} needed; the second read may refuse. Nothing is changed." -f $startup.predicted_second_read_bytes, $StartupAllowanceBytes, $NeedAtStartBytes)
+    }
 
     $engaged = $true
     Set-KeepAwake $true
@@ -529,6 +547,10 @@ try {
     $unknown = @(Read-Provenance)
     if ($unknown.Count -gt 0) { Refuse $unknown }
     $script:RunImage = $script:Provenance.image.id   # run exactly what was recorded, not whatever the tag means later
+    $startup['second_read_bytes'] = $avail2
+    $startup['observed_drop_bytes'] = $avail1 - $avail2
+    $startup['margin_after_startup_bytes'] = $avail2 - $NeedAtStartBytes
+    $script:Provenance['startup'] = $startup
     Out-Json $script:Provenance (Join-Path $out 'provenance.json')
     Log ("source {0}; image {1}; daemon {2}" -f $script:Provenance.source.commit, $script:RunImage, $script:Provenance.daemon.ID)
     $snapshot = "/c/hub/$ModelCacheDir/snapshots/$ModelRevision"

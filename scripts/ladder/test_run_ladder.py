@@ -957,6 +957,45 @@ function Read-Samples([string]$Csv, [switch]$Complete) {
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc.stdout
 
+    def startup(self, first, need):
+        script = (
+            "$ast = [Management.Automation.Language.Parser]::ParseFile($env:LADDER_SCRIPT, [ref]$null, [ref]$null); "
+            "$GiB = [int64]1073741824; "
+            "foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] "
+            "-and $n.Left.Extent.Text -in '$StartupAllowanceBytes', '$StartupWarnMarginBytes' }, $true)) { Invoke-Expression $f.Extent.Text }; "
+            "foreach ($f in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] "
+            "-and $n.Name -eq 'Get-StartupMargin' }, $true)) { Invoke-Expression $f.Extent.Text }; "
+            f"Get-StartupMargin {first} {need} | ConvertTo-Json -Compress")
+        proc = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True, timeout=120,
+                              env=dict(base_env(), LADDER_SCRIPT=str(SCRIPT), LADDER_TEST_NO_HOST="1"))
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def test_startup_warning_on_the_three_observed_first_reads(self):
+        need = 21.79 * GIB
+        for label, first, warns in (("run 9", 23.78, True), ("run 10 NOT_RUN", 22.12, True), ("run 10B", 24.39, False)):
+            got = self.startup(int(first * GIB), int(need))
+            self.assertEqual(got["warn"], warns, label)
+            self.assertEqual(got["predicted_second_read_bytes"], int(first * GIB) - round(1.9 * GIB), label)
+            self.assertEqual(got["predicted_margin_bytes"], got["predicted_second_read_bytes"] - int(need), label)
+
+    def test_the_startup_record_is_in_provenance_and_a_low_first_read_warns_without_refusing(self):
+        proc = self.launch("-Run", STUB_AVAILABLE=str(int(20.5 * GIB)))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        run_dir = self.run_dir()
+        self.assertTrue((run_dir / "DONE").exists(), proc.stdout + proc.stderr)
+        startup = json.loads((run_dir / "provenance.json").read_text(encoding="utf-8-sig"))["startup"]
+        self.assertEqual((startup["first_read_bytes"], startup["second_read_bytes"], startup["observed_drop_bytes"]),
+                         (int(20.5 * GIB), int(20.5 * GIB), 0))
+        self.assertEqual(startup["margin_after_startup_bytes"], int(20.5 * GIB) - startup["need_bytes"])
+        self.assertTrue(startup["warn"])
+        self.assertIn("warning: the first read leaves", (run_dir / "launcher.log").read_text(encoding="utf-8-sig"))
+
+    def test_a_comfortable_first_read_does_not_warn(self):
+        proc = self.launch("-Run", STUB_AVAILABLE=str(30 * GIB))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotIn("warning: the first read leaves", (self.run_dir() / "launcher.log").read_text(encoding="utf-8-sig"))
+
     def test_coverage_rules(self):
         good = ["99,5000", "105,5000", "114,5000", "123,5000", "131,5000"]
         self.assertEqual(self.coverage(good).strip(), "")
