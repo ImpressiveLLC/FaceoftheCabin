@@ -47,7 +47,7 @@ describe("useCheckinStatuses", () => {
     const fetcher = vi.fn()
       .mockReturnValueOnce(reply({ d: "MISSED" }))
       .mockReturnValueOnce(reply({ error: "boom" }, false))
-      .mockReturnValue(Promise.reject(new Error("offline")));
+      .mockImplementation(() => Promise.reject(new Error("offline")));
     const { result } = renderHook(() => useCheckinStatuses("/a", fetcher));
     await tick(30000);
     expect(fetcher).toHaveBeenCalledTimes(3);
