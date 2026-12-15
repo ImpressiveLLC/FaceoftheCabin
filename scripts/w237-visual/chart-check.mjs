@@ -93,10 +93,10 @@ if (process.argv.includes("--selftest")) {
   const cases = [
     { tag: "populated", fixtures: makeFixture(), theme: THEMES[0], want: "PASS", server },
     { tag: "theme-ignored", fixtures: makeFixture(), theme: "no-such-theme", want: "THEME_IGNORED", server },
-    { tag: "clean-ignored", fixtures: makeFixture(), theme: "clean", want: "THEME_IGNORED", server },
     { tag: "missing-data", fixtures: null, theme: THEMES[0], want: "MISSING_DATA", server },
     { tag: "seven-sensors", fixtures: makeFixture(SENSORS - 1), theme: THEMES[0], want: "DEVICE_IDS", server },
     { tag: "synthetic-composited-ground", fixtures: null, theme: "modern", want: "PASS", server: synth, page: "ok-composited.html", fixtureChecks: false },
+    { tag: "synthetic-modern-ignores-clean", fixtures: null, theme: "clean", want: "THEME_IGNORED", server: synth, page: "ok-composited.html", fixtureChecks: false },
     { tag: "synthetic-ground-unknown", fixtures: null, theme: "modern", want: "GROUND_UNKNOWN", server: synth, page: "ground-unknown.html", fixtureChecks: false },
     { tag: "synthetic-colour-unparseable", fixtures: null, theme: "modern", want: "COLOUR_UNPARSEABLE", server: synth, page: "colour-unparseable.html", fixtureChecks: false },
     { tag: "synthetic-faint-stroke", fixtures: null, theme: "modern", want: "CONTRAST_LOW", server: synth, page: "faint-stroke.html", fixtureChecks: false },
