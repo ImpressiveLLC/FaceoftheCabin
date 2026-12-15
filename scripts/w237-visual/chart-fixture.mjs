@@ -2,8 +2,9 @@
 // the guard answers with the FIRST key contained in the URL, so "/api/devices" must stay last.
 import fs from "node:fs";
 export const SENSORS = 8;
+export const expectedIds = (n = SENSORS) => Array.from({ length: n }, (_, i) => `demo-sensor-${i + 1}`);
 export function makeFixture(n = SENSORS) {
-  const ids = Array.from({ length: n }, (_, i) => `demo-sensor-${i + 1}`);
+  const ids = expectedIds(n);
   const fx = { "/api/devices/reporting-relationships": {}, "/api/events/reported-fields": Object.fromEntries(ids.map((i) => [i, ["temperature"]])) };
   ids.forEach((id, k) => {
     const points = Array.from({ length: 30 }, (_, d) => ({ day: `2026-08-${String(d + 1).padStart(2, "0")}T00:00:00Z`, avg: +(8 + 2.5 * k + Math.sin((d + 1) / 2 + k)).toFixed(2), min: +(7 + 2.5 * k).toFixed(2), max: +(10 + 2.5 * k).toFixed(2), sampleCount: 24 }));

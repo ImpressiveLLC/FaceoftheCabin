@@ -38,4 +38,4 @@ NODE_PATH=<playwright, axe-core, pngjs> node scripts/w237-visual/chart-check.mjs
 NODE_PATH=<same> node scripts/w237-visual/chart-check.mjs --ui <dir> --out <out> --selftest
 ```
 
-`--selftest` proves the failure paths: populated must PASS, missing data (no fixture) must FAIL, and a 7-sensor set must FAIL. Legend, colour-vision separation, axis labels, hover and focus are not judged and stay MANUAL. A run is evidence for the build it was run on only.
+`--selftest` proves the failure paths. Each negative control must fail with its expected reason code and no EXCEPTION code: THEME_IGNORED (an unknown theme, and `clean` on a build that does not register it), MISSING_DATA, DEVICE_IDS (7 of 8 sensors), GROUND_UNKNOWN, COLOUR_UNPARSEABLE and CONTRAST_LOW (synthetic pages), and CONTRAST_NONFINITE (unit assertion). Positive controls: the populated UI and a synthetic composited ground must PASS. Legend, colour-vision separation, axis labels, hover and focus are not judged and stay MANUAL. A run is evidence for the build it was run on only.
