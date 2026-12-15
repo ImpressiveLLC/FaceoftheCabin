@@ -2,6 +2,8 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import fs from "node:fs";
+import path from "node:path";
 import { AppContext, MnSeeView } from "./App.jsx";
 
 const co2 = { deviceId: "air", name: "Air", type: "CO2_SENSOR", state: "ONLINE", location: "cabin", attributes: { co2: 720 } };
@@ -54,5 +56,33 @@ describe("card verdict control", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Open .* in Devices$/ }));
     expect(setActivePanel).toHaveBeenCalledWith("DEVICE_MANAGER");
+  });
+
+  it("brings the ranges into view once on an explicit open, never on a refresh, and keeps focus", async () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const { goStale } = mount();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const button = verdict();
+      button.focus();
+      fireEvent.click(button);
+      expect(scroll).toHaveBeenCalledTimes(1);
+      expect(scroll.mock.contexts[0]).toBe(detail());
+      expect(document.activeElement).toBe(button);
+
+      await goStale();
+      expect(scroll).toHaveBeenCalledTimes(1);   // a poll that changes the card does not move the page
+
+      fireEvent.click(button);                    // closing does not scroll
+      expect(scroll).toHaveBeenCalledTimes(1);
+    } finally { delete Element.prototype.scrollIntoView; }
+  });
+
+  it("draws Not current without a state colour and leaves room for the floating toggle", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "styles.css"), "utf8");
+    expect(css).toMatch(/\.kpi-verdict span:not\(\[data-state\]\)\s*\{\s*border-bottom-color:\s*var\(--text-muted\)/);
+    expect(css).toMatch(/\.reading-detail\s*\{\s*scroll-margin-bottom:\s*76px/);
   });
 });

@@ -235,13 +235,14 @@ body {
 .kpi-verdict span { display: inline-block; border-bottom: 3px solid var(--success); }
 .kpi-verdict span[data-state="watch"] { border-bottom-color: var(--warning); }
 .kpi-verdict span[data-state="alert"] { border-bottom-color: var(--danger); }
+.kpi-verdict span:not([data-state]) { border-bottom-color: var(--text-muted); }   /* Not current: no verdict, so no state colour */
 .kpi-verdict span[data-attn-chip] { border-bottom: 0; }
 .kpi-verdict button { background: none; border: 0; padding: 4px 0; min-height: 32px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .kpi-verdict small { font-weight: 400; }
 .kpi-verdict-more { vertical-align: middle; margin-left: 3px; opacity: 0.8; }
 .kpi-verdict button[aria-expanded="true"] .kpi-verdict-more { transform: rotate(180deg); }
 .kpi-open { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
-.reading-detail { margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
+.reading-detail { scroll-margin-bottom: 76px; /* clear of the floating display toggle */ margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
 /* The Signal alert markers sit in the card's corners; keep the name clear of them. */
 [data-theme="signal"] .kpi-tile[data-attn="alert"] { padding-top: 24px; padding-bottom: 24px; }
 [data-theme="signal"] .kpi-tile.kpi-state-ok[data-attn="watch"] { --attn-hue: var(--attn-watch); border: calc(3 * var(--attn-u)) dotted var(--attn-hue); }
@@ -2958,6 +2959,14 @@ select option { background: var(--bg-secondary); color: var(--text); }
 }
 [data-theme="signal"] .kpi-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 [data-theme="signal"] .kpi-label { padding-right: 22px; }
+/* On a phone the cell is about 120px wide: keep a long label whole ("TEMPERATURE" must not orphan its last letter) and leave the
+   corner icon, and the alert corner marks, their own room. */
+@media (max-width: 480px) {
+  [data-theme="signal"] .kpi-tile { padding-left: 10px; padding-right: 10px; }
+  [data-theme="signal"] .kpi-tile .kpi-label { overflow-wrap: normal; word-break: normal; font-size: 10px; letter-spacing: 0.02em; padding-right: 20px; }
+  [data-theme="signal"] .kpi-tile > svg { right: 10px; }
+  [data-theme="signal"] .kpi-tile[data-attn="alert"] > svg { top: 20px; right: 18px; }
+}
 [data-theme="signal"] .kpi-tile .state-badge { align-self: flex-start; }
 /* A Normal tile keeps its thin cue border but in a quiet mix of the hue and the hairline, so a page of healthy tiles stays
    calm and the Watch (dotted) and Alert (thick, corner asterisks) tiles are what the eye lands on. The word, the icon and the

@@ -7615,6 +7615,9 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const checkinStatuses = useCheckinStatuses(locCfg.apiBase, auth?.authedFetch);
   // One detail region for the whole grid: a card opening its own would stretch its row.
   const [openReading, setOpenReading] = useState(null);
+  // Set only by an explicit tap or key press that opens a reading, never by a refresh, so the panel is brought into
+  // view once and a later poll cannot move the page.
+  const revealRef = useRef(false);
   const detailId = `reading-detail-${locCfg.id}`;
   // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
   const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
@@ -7629,6 +7632,13 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const openEntry = openReading && kpiEntries.find(e => e.tile.deviceId === openReading.deviceId);
   const openVerdict = openEntry && verdictsFor(openEntry.d).find(v => v.field === openReading.field);
   const shown = openVerdict && { verdict: openVerdict, label: openEntry.tile.label, footnote: openEntry.tile.footnote };
+  const detailOpen = Boolean(shown);
+  useEffect(() => {
+    if (!revealRef.current || !detailOpen) return;
+    revealRef.current = false;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    document.getElementById(detailId)?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [openReading, detailOpen, detailId]);
 
   return (
     <div className="location-section">
@@ -7661,8 +7671,11 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
               verdicts={verdictsFor(entry.d)}
               openField={openReading?.deviceId === tile.deviceId ? openReading.field : null}
               detailId={detailId}
-              onToggleReading={field => setOpenReading(was =>
-                was?.deviceId === tile.deviceId && was.field === field ? null : { deviceId: tile.deviceId, field })}
+              onToggleReading={field => {
+                const closing = openReading?.deviceId === tile.deviceId && openReading.field === field;
+                revealRef.current = !closing;
+                setOpenReading(closing ? null : { deviceId: tile.deviceId, field });
+              }}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
