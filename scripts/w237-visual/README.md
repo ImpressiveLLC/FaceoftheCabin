@@ -3,13 +3,20 @@
 Offline Playwright harness for the independent visual check of a light theme (W-236 stage B). It runs against a checkout you name, so it is not tied to any one head. It needs no network and no live data: every non-local request is aborted and `/api/` answers `[]` unless `--api-fixtures` maps a URL fragment to a JSON body.
 
 ```
-NODE_PATH=<dir with playwright, axe-core, pngjs> \
+NODE_PATH=<dir with playwright, axe-core, pngjs> node scripts/w237-visual/selftest.mjs
+NODE_PATH=<same> \
 node scripts/w237-visual/run.mjs --hub <family-hub dir> --ui <built ui dist dir> --out <dir> [--themes modern,clean] [--api-fixtures f.json]
 ```
 
 Matrix: Family Hub and Cabin UI, each theme, viewports 390, 768, 1280 and 1920 (kiosk size). Per cell: theme attribute applied, axe (color-contrast, label, button-name, link-name, image-alt), pixel-sampled text contrast at 4.5:1, page errors, a 12-stop Tab walk that checks a computed outline or shadow exists. Family Hub also switches theme live in both directions through `applyTheme`.
 
-Status words: `PASS`, `FAIL`, `MANUAL`, `NOT_RUN`. `MANUAL` and `NOT_RUN` are never reported as PASS.
+Files: `lib.mjs` (one page opener, one request guard, the status rules), `run.mjs` (the matrix), `selftest.mjs` (proves the rules on synthetic pages; run it first, it exits 1 on any miss).
+
+Request guard: one opener serves both the matrix and the live-switch loop. Exactly one origin is allowed, the test server's. Every other origin (including another localhost port), every WebSocket and every service worker is blocked and counted. `/api/` on the allowed origin is answered from the fixture map, else `[]`.
+
+Status words: `PASS`, `FAIL`, `INCOMPLETE` (axe could not decide a node), `MANUAL`, `NOT_RUN`. Only PASS is a pass. A contrast sample of zero text is `NOT_RUN`. A switch is PASS only if the starting theme is confirmed in the DOM and in storage, the target is applied in both, the ground colour changed, and the target survives a reload.
+
+Output is diagnostic evidence, never release sign-off: `results.json` carries `kind: diagnostic`, `release_signoff: false` and a separate `limitations` list.
 
 Known limits, so a result is not read as more than it is:
 - The pixel sample reads the background around the text box, not under it. It is noisy on pills, badges and emoji; axe results are the stronger signal, and every FAIL needs a person to look at the screenshot before it counts as a defect.
