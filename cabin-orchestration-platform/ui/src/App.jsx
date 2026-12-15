@@ -7707,8 +7707,9 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           {order.canReset && <button type="button" className="active-condition-link" onClick={order.reset}>Use everyone’s order</button>}
         </p>
       )}
+      {/* The status is not a grid cell: a cell before the tiles would shift every row and put the panel a row late on a phone. */}
+      {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
       <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={setGridNode}>
-        {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
         <ExpandableList items={order.entries} keyOf={e => e.tile.deviceId} noun="tiles"
           isPinned={entryPinned}
           renderItem={(entry) => {

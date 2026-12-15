@@ -10,13 +10,14 @@ const devices = Array.from({ length: 8 }, (_, i) => ({
   lastSeen: '2026-12-08T12:00:00Z',
   attributes: { enabled: true, [measurement.semanticField]: 42 + i },
 }));
-async function fixture(page, theme, count = 6) {
+async function fixture(page, theme, count = 6, { origin = '', preferencesFail = false } = {}) {
   let registry = devices.slice(0, count);
   await page.addInitScript(theme => localStorage.setItem('cabin-theme', theme), theme);
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.hostname === '127.0.0.1' && !url.pathname.startsWith('/api/')) return route.continue();
     const path = url.pathname;
+    if (preferencesFail && path.includes('/monitoring-preferences')) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
     let body = {};
     if (path === '/api/devices') body = registry;
     else if (path.includes('/reported-fields')) body = Object.fromEntries(registry.map(d => [d.deviceId, [measurement.semanticField]]));
@@ -28,7 +29,7 @@ async function fixture(page, theme, count = 6) {
     if (!path.startsWith('/api/') && !path.startsWith('/actuator/')) return route.abort();
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
-  await page.goto('/?panel=MONITORING');
+  await page.goto(`${origin}/?panel=MONITORING`);
   return next => { registry = next; };
 }
 for (const theme of ['modern', 'signal']) {
@@ -172,17 +173,21 @@ for (const theme of ['modern', 'signal']) {
 // W-177: the verdict control and its ranges are read together. On a phone the one panel sits directly after the active card's
 // row, and the page moves at most once, by the least amount, never so far that the control that was used leaves the visible
 // area (the scrolling region between the header and the bottom navigation).
-for (const theme of ['modern', 'signal']) {
+// 'prefs-error' is the build with shared Monitoring preferences on and the preferences read failing, which adds a status line
+// above the tiles ("Saved order unavailable"). It must not take a grid cell and shift the rows.
+const W177_ORIGINS = [['default', {}], ['prefs-error', { origin: 'http://127.0.0.1:5190', preferencesFail: true }]];
+for (const [origin, options] of W177_ORIGINS) for (const theme of ['modern', 'signal']) {
   for (const height of [844, 667]) {
-    test(`W-177 ${theme} 390x${height}: control and ranges are visible together, by keyboard and by tap`, async ({ page }) => {
+    test(`W-177 ${origin} ${theme} 390x${height}: control and ranges are visible together, by keyboard and by tap`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height });
-      const setRegistry = await fixture(page, theme);
+      const setRegistry = await fixture(page, theme, 6, options);
       // A reading gets a verdict when it is room air: indoor, with an air sensor on the same box.
       const air = { deviceId: 'fixture-air', name: 'Air', type: 'CO2_SENSOR', state: 'ONLINE', location: 'cabin', lastSeen: '2026-12-08T12:00:00Z',
         attributes: { enabled: true, co2: 720, placement: 'indoor', haDeviceId: 'fixture-box' } };
       setRegistry([...devices.slice(0, 6).map(d => ({ ...d, attributes: { ...d.attributes, placement: 'indoor', haDeviceId: 'fixture-box' } })), air]);
       await page.reload();
       await expect(page.locator('.kpi-tile').first()).toBeVisible();
+      if (origin === 'prefs-error') await expect(page.getByText('Saved order unavailable')).toBeVisible();
       const triggers = page.getByRole('button', { name: /show ranges/ });
       const count = await triggers.count();
       expect(count).toBeGreaterThan(2);
@@ -202,7 +207,8 @@ for (const theme of ['modern', 'signal']) {
           return el.contains(document.elementFromPoint(b.x + Math.min(b.width / 2, 20), b.y + b.height / 2));
         })).toBe(true);
       };
-      for (const index of [0, 1, count - 1]) {
+      let widest = 1;
+      for (let index = 0; index < count; index += 1) {   // every card: both sides of each row break
         const trigger = triggers.nth(index);
         await trigger.scrollIntoViewIfNeeded();
         await trigger.focus();
@@ -214,7 +220,20 @@ for (const theme of ['modern', 'signal']) {
         const t = await trigger.boundingBox();
         const p = await panel.boundingBox();
         if (p.y + p.height - t.y <= a.bottom - a.top - 16) await clear(panel);   // when both fit, both are in view
-        expect(await panel.evaluate((el, id) => el.previousElementSibling.contains(document.querySelectorAll('.kpi-verdict button')[id]) || el.previousElementSibling.classList.contains('kpi-tile'), index)).toBe(true);
+        // Real row geometry: the panel starts at or below the bottom of the active card's row, the cards of that row end above it,
+        // and every card of a later row starts below it. A panel a row late, or inside the row, fails one of these.
+        const geometry = await trigger.evaluate(button => {
+          const mine = button.closest('.kpi-tile').getBoundingClientRect();
+          const panelRect = document.querySelector('.reading-detail').getBoundingClientRect();
+          const tiles = [...document.querySelectorAll('.kpi-tile')].map(t => t.getBoundingClientRect());
+          const sameRow = tiles.filter(r => Math.abs(r.top - mine.top) < 2);
+          const later = tiles.filter(r => r.top > mine.top + 2);
+          return { rowBottom: Math.max(...sameRow.map(r => r.bottom)), panelTop: panelRect.top, panelBottom: panelRect.bottom,
+                   nextRowTop: later.length ? Math.min(...later.map(r => r.top)) : Infinity, rowSize: sameRow.length };
+        });
+        expect(geometry.panelTop).toBeGreaterThanOrEqual(geometry.rowBottom - 1);
+        expect(geometry.nextRowTop).toBeGreaterThanOrEqual(geometry.panelBottom - 1);
+        widest = Math.max(widest, geometry.rowSize);
         await page.keyboard.press('Space');
         await expect(panel).toBeHidden();
         await clear(trigger);
@@ -224,6 +243,7 @@ for (const theme of ['modern', 'signal']) {
         await trigger.click();
         await expect(panel).toBeHidden();
       }
+      expect(widest).toBeGreaterThan(1);   // the geometry was checked on rows holding more than one card
     });
   }
 }

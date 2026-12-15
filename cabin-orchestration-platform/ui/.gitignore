@@ -10,3 +10,4 @@ playwright-report/
 *-tests.log
 layout-baseline.log
 mobile-build.log
+dist-prefs/
