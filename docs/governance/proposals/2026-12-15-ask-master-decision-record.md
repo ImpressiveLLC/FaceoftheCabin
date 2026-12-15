@@ -50,7 +50,7 @@ R11: Nate has requested it after decomposition; scope and readiness are under re
 
 | Row | State now | Basis |
 |---|---|---|
-| N1 runtime | Superseded by the CPU-first ladder. R9 and R10B: two recorded passes through 256 for the exact C-gc configuration; R10 NOT_RUN. Capacity only, not trainer qualification, not model quality | R10B section above |
+| N1 runtime | Superseded by the CPU-first ladder. R9 and R10B: two recorded passes through 256 under the same D4 C-gc policy (limits and source receipts differ); hard swap enforcement unproven; R10 NOT_RUN. Capacity only, not trainer qualification, not model quality | R10B section above |
 | N2 | Decided: defer (above) | 7725027395 |
 | N3 | Decided: B, preparation only | 7725043877 |
 | N4 | Closed 2026-11-20 | gates status file |
