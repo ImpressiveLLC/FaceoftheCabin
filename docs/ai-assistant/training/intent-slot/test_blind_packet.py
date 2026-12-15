@@ -242,6 +242,23 @@ class BlindPacketTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bp.canonical_bytes({}, version=2)
 
+    def test_key_order_is_code_point_not_utf16(self):
+        # Spec: "sorted object keys by Unicode code point". U+FF5E sorts before the
+        # astral U+1F600 by code point, but after it by UTF-16 code unit (RFC 8785).
+        # A runtime that sorts by UTF-16 units would change every hash silently.
+        bmp, astral = "\uff5e", "\U0001f600"
+        self.assertLess(bmp, astral)
+        self.assertGreater(bmp.encode("utf-16-be"), astral.encode("utf-16-be"))
+        for value in ({astral: 1, bmp: 2}, {bmp: 2, astral: 1}):
+            self.assertEqual(bp.canonical_bytes(value),
+                             ('{"' + bmp + '":2,"' + astral + '":1}').encode("utf-8"))
+        # The same ordering reaches committed metadata: insertion order of nested
+        # keys must not change the protected metadata commitment.
+        self.rows[0]["provenance"]["extra"] = {bmp: "x", astral: "y"}
+        first = bp.strict_loads(self.build().protected_bytes)["metadata_sha256"]
+        self.rows[0]["provenance"]["extra"] = {astral: "y", bmp: "x"}
+        self.assertEqual(first, bp.strict_loads(self.build().protected_bytes)["metadata_sha256"])
+
 
 if __name__ == "__main__":
     unittest.main()
