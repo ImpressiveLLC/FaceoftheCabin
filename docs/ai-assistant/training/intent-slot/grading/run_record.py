@@ -48,6 +48,81 @@ def _blobs(value):
     return list(value)
 
 
+_PROTECTED = {"version", "recipient_id", "cohort_sha256", "metadata_sha256", "run_id", "status",
+              "source_commitments", "metadata", "family_map", "crosswalk", "mapping_sha256",
+              "packet_bytes_sha256"}
+_MAPPING = {"version", "recipient_id", "cohort_sha256", "metadata_sha256", "run_id", "entries"}
+_ENTRY = {"source_id", "row_sha256", "opaque_id", "family", "source_revision"}
+
+
+def _check_consistency(protected, mapping):
+    """Recompute every protected commitment and link from the frozen mapping's entries.
+
+    Uses the same canonical formulas as blind_packet.build_packet. Source targets are
+    not reconstructable here and are not needed: each row commitment is taken from
+    the entries and bound to the cohort hash.
+    """
+    if set(protected) != _PROTECTED or set(mapping) != _MAPPING:
+        raise ValueError("protected record or mapping fields are not the closed set")
+    for value in (protected["version"], mapping["version"]):
+        if type(value) is not int or value != VERSION:
+            raise ValueError("unsupported protected record version")
+    entries = mapping["entries"]
+    if type(entries) is not list or not entries:
+        raise ValueError("mapping has no entries")
+    seen_source, seen_opaque = set(), set()
+    for entry in entries:
+        if type(entry) is not dict or set(entry) != _ENTRY:
+            raise ValueError("invalid crosswalk fields")
+        if (type(entry["source_id"]) is not str or not entry["source_id"].strip()
+                or entry["source_id"] in seen_source):
+            raise ValueError("invalid or duplicate source ID")
+        if type(entry["opaque_id"]) is not str or not _HEX32.fullmatch(entry["opaque_id"]) \
+                or entry["opaque_id"] in seen_opaque:
+            raise ValueError("invalid or duplicate opaque ID")
+        if type(entry["row_sha256"]) is not str or not _HEX64.fullmatch(entry["row_sha256"]):
+            raise ValueError("invalid row commitment")
+        seen_source.add(entry["source_id"])
+        seen_opaque.add(entry["opaque_id"])
+    if protected["crosswalk"] != entries:
+        raise ValueError("protected crosswalk differs from the frozen mapping")
+    commitments = sorted(({"source_id": e["source_id"], "row_sha256": e["row_sha256"]} for e in entries),
+                         key=lambda item: item["source_id"])
+    if protected["source_commitments"] != commitments:
+        raise ValueError("source commitments differ from the frozen mapping")
+    if protected["cohort_sha256"] != _sha(canonical_bytes({"version": VERSION, "rows": commitments})):
+        raise ValueError("cohort commitment does not recompute")
+    metadata = protected["metadata"]
+    if (type(metadata) is not list or [m.get("source_id") if type(m) is dict else None for m in metadata]
+            != [item["source_id"] for item in commitments]):
+        raise ValueError("metadata rows differ from the cohort")
+    family_map = protected["family_map"]
+    if type(family_map) is not dict:
+        raise ValueError("family map must be an object")
+    owners = {}
+    for family, ids in family_map.items():
+        if type(ids) is not list or not ids:
+            raise ValueError("invalid family binding")
+        for source_id in ids:
+            if source_id in owners:
+                raise ValueError("duplicate family source ID")
+            owners[source_id] = family
+    if set(owners) != seen_source:
+        raise ValueError("family map must cover exactly the cohort")
+    by_source = {e["source_id"]: e for e in entries}
+    for item in metadata:
+        fields = item.get("metadata")
+        entry = by_source[item["source_id"]]
+        if (type(fields) is not dict or fields.get("group") != entry["family"]
+                or owners[item["source_id"]] != entry["family"]
+                or type(fields.get("provenance")) is not dict
+                or fields["provenance"].get("revision") != entry["source_revision"]):
+            raise ValueError("metadata or family binding differs from the frozen mapping")
+    expected = _sha(canonical_bytes({"version": VERSION, "rows": metadata, "family_map": family_map}))
+    if protected["metadata_sha256"] != expected:
+        raise ValueError("metadata commitment does not recompute")
+
+
 def _checked_packet(packet):
     """Cross-check the Packet's three byte strings; return (protected, mapping)."""
     if type(packet) is not Packet:
@@ -69,12 +144,10 @@ def _checked_packet(packet):
             raise ValueError("mapping differs from the protected record")
     if type(protected["run_id"]) is not str or not _HEX32.fullmatch(protected["run_id"]):
         raise ValueError("invalid run ID")
-    entries = mapping.get("entries")
-    if type(entries) is not list or not entries:
-        raise ValueError("mapping has no entries")
-    ids = [entry.get("opaque_id") for entry in entries if type(entry) is dict]
+    _check_consistency(protected, mapping)
+    ids = [entry["opaque_id"] for entry in mapping["entries"]]
     rows = packet.packet_bytes.removesuffix(b"\n").split(b"\n")
-    if len(ids) != len(entries) or [strict_loads(row).get("id") for row in rows] != ids:
+    if [strict_loads(row).get("id") for row in rows] != ids:
         raise ValueError("packet rows differ from the mapping")
     return protected, mapping
 

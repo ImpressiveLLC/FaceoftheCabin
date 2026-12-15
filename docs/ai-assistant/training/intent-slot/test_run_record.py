@@ -166,6 +166,89 @@ class RunRecordTests(unittest.TestCase):
             self.build(forged(rows_change=lambda r: b"".join(reversed(r.splitlines(keepends=True)))))
         self.build(forged())  # control: an unchanged forgery path builds
 
+    def test_inconsistent_protected_record_rejected_before_pinning(self):
+        # Only protected_bytes changes; mapping, packet bytes and their digests stay valid.
+        private = bp.strict_loads(self.packet.protected_bytes)
+        for key, empty in (("crosswalk", []), ("metadata", []), ("source_commitments", []), ("family_map", {})):
+            changed = copy.deepcopy(private)
+            changed[key] = empty
+            forged = dataclasses.replace(self.packet, protected_bytes=bp.canonical_bytes(changed))
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.build(forged)
+
+    def test_commitments_and_links_must_recompute(self):
+        private = bp.strict_loads(self.packet.protected_bytes)
+        mapping = bp.strict_loads(self.packet.frozen_mapping)
+        edits = {
+            "cohort hash": lambda p: p.update(cohort_sha256="0" * 64),
+            "metadata hash": lambda p: p.update(metadata_sha256="0" * 64),
+            "commitment row hash": lambda p: p["source_commitments"][0].update(row_sha256="0" * 64),
+            "commitment source id": lambda p: p["source_commitments"][0].update(source_id="invented"),
+            "commitment order": lambda p: p["source_commitments"].reverse(),
+            "crosswalk opaque id": lambda p: p["crosswalk"][0].update(opaque_id="0" * 32),
+            "crosswalk row hash": lambda p: p["crosswalk"][0].update(row_sha256="0" * 64),
+            "crosswalk order": lambda p: p["crosswalk"].reverse(),
+            "metadata group": lambda p: p["metadata"][0]["metadata"].update(group="renamed"),
+            "metadata revision": lambda p: p["metadata"][0]["metadata"]["provenance"].update(revision="r9"),
+            "metadata source id": lambda p: p["metadata"][0].update(source_id="invented"),
+            "family map ids": lambda p: p["family_map"].update({"private-family": p["family_map"]["private-family"][:-1]}),
+            "family name": lambda p: p["family_map"].update({"other": p["family_map"].pop("private-family")}),
+            "protected version": lambda p: p.update(version=2),
+            "extra protected field": lambda p: p.update(target={}),
+            "missing protected field": lambda p: p.pop("family_map"),
+        }
+        for name, edit in edits.items():
+            changed = copy.deepcopy(private)
+            edit(changed)
+            forged = dataclasses.replace(self.packet, protected_bytes=bp.canonical_bytes(changed))
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.build(forged)
+        # Mapping side, with the protected digest recomputed so only consistency can catch it.
+        for name, edit in {"mapping version": lambda m: m.update(version=2),
+                           "entry family": lambda m: m["entries"][0].update(family="renamed"),
+                           "entry revision": lambda m: m["entries"][0].update(source_revision="r9"),
+                           "extra entry field": lambda m: m["entries"][0].update(target={})}.items():
+            changed_map, changed = copy.deepcopy(mapping), copy.deepcopy(private)
+            edit(changed_map)
+            frozen = bp.canonical_bytes(changed_map)
+            changed["mapping_sha256"] = sha(frozen)
+            changed["crosswalk"] = changed_map["entries"]
+            forged = dataclasses.replace(self.packet, frozen_mapping=frozen,
+                                         protected_bytes=bp.canonical_bytes(changed))
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.build(forged)
+
+    def reforge(self, edit, recompute=True):
+        """Rewrite a Packet so every digest and link is internally re-signed after ``edit``."""
+        mapping = bp.strict_loads(self.packet.frozen_mapping)
+        private = bp.strict_loads(self.packet.protected_bytes)
+        edit(mapping, private)
+        if recompute:
+            commitments = sorted(({"source_id": e["source_id"], "row_sha256": e["row_sha256"]}
+                                  for e in mapping["entries"]), key=lambda item: item["source_id"])
+            private["source_commitments"] = commitments
+            private["cohort_sha256"] = sha(bp.canonical_bytes({"version": 1, "rows": commitments}))
+            private["metadata_sha256"] = sha(bp.canonical_bytes(
+                {"version": 1, "rows": private["metadata"], "family_map": private["family_map"]}))
+        mapping["cohort_sha256"], mapping["metadata_sha256"] = private["cohort_sha256"], private["metadata_sha256"]
+        private["crosswalk"] = mapping["entries"]
+        frozen = bp.canonical_bytes(mapping)
+        private["mapping_sha256"] = sha(frozen)
+        return dataclasses.replace(self.packet, frozen_mapping=frozen, protected_bytes=bp.canonical_bytes(private))
+
+    def test_resigned_but_inconsistent_commitments_and_links_rejected(self):
+        self.build(self.reforge(lambda m, p: None))  # control: resigning an unchanged record is accepted
+        cases = {
+            "cohort hash not recomputed": (lambda m, p: p.update(cohort_sha256="0" * 64), False),
+            "metadata hash not recomputed": (lambda m, p: p.update(metadata_sha256="0" * 64), False),
+            "metadata group differs from entry": (lambda m, p: p["metadata"][0]["metadata"].update(group="x"), True),
+            "family map owner differs from entry": (
+                lambda m, p: p.update(family_map={"other": p["family_map"]["private-family"]}), True),
+        }
+        for name, (edit, recompute) in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                self.build(self.reforge(edit, recompute))
+
     def test_only_built_not_delivered_status_accepted(self):
         for status in ("DELIVERED", "SUBMISSION_INCOMPLETE", "SUBMISSIONS_LOCKED", "", None, 1):
             private = bp.strict_loads(self.packet.protected_bytes)
