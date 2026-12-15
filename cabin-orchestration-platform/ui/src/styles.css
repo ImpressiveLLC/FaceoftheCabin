@@ -230,6 +230,25 @@ body {
 /* 2026-11-11: a tile measured outside the building says so in words and a different icon -- shape and
    wording, not a border style (the attention framework keeps dashed borders for unclassified states). */
 .kpi-outdoor-tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+/* One verdict per reading card. The word carries the meaning; color and the Signal W-109 cue repeat it. */
+.kpi-verdict { font-size: 0.85rem; font-weight: 700; color: var(--text); }
+.kpi-verdict span { display: inline-block; border-bottom: 3px solid var(--success); }
+.kpi-verdict span[data-state="watch"] { border-bottom-color: var(--warning); }
+.kpi-verdict span[data-state="alert"] { border-bottom-color: var(--danger); }
+.kpi-verdict span:not([data-state]) { border-bottom-color: var(--text-muted); }   /* Not current: no verdict, so no state colour */
+.kpi-verdict span[data-attn-chip] { border-bottom: 0; }
+.kpi-verdict button { scroll-margin: 8px 0; background: none; border: 0; padding: 4px 0; min-height: 32px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.kpi-verdict-glyph { vertical-align: -2px; margin-right: 0.35em; }
+.kpi-verdict [data-attn-chip]::before { display: none; }   /* the control draws its own severity glyph in every theme */
+.kpi-verdict [data-attn-chip] { gap: 0; }
+.kpi-verdict-more { vertical-align: middle; margin-left: 3px; opacity: 0.8; }
+.kpi-verdict button[aria-expanded="true"] .kpi-verdict-more { transform: rotate(180deg); }
+.kpi-open { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.reading-detail { grid-column: 1 / -1; /* directly after the active row on a phone */ margin: 8px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12px; }
+/* The Signal alert markers sit in the card's corners; keep the name clear of them. */
+[data-theme="signal"] .kpi-tile[data-attn="alert"] { padding-top: 24px; padding-bottom: 24px; }
+[data-theme="signal"] .kpi-tile.kpi-state-ok[data-attn="watch"] { --attn-hue: var(--attn-watch); border: calc(3 * var(--attn-u)) dotted var(--attn-hue); }
+[data-theme="signal"] .kpi-tile.kpi-state-ok[data-attn="alert"] { --attn-hue: var(--attn-alert); border: calc(4 * var(--attn-u)) solid var(--attn-hue); }
 /* A device name with no spaces (front_door_contact_monitor) must wrap, or it runs under the Signal theme's corner icon
    and past a phone-width tile (measured in a browser, 2026-12-04). */
 .kpi-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; min-width: 0; overflow-wrap: anywhere; }
@@ -2942,6 +2961,18 @@ select option { background: var(--bg-secondary); color: var(--text); }
 }
 [data-theme="signal"] .kpi-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 [data-theme="signal"] .kpi-label { padding-right: 22px; }
+/* On a phone the cell is about 120px wide: keep a long label whole ("TEMPERATURE" must not orphan its last letter) and leave the
+   corner icon, and the alert corner marks, their own room. */
+@media (max-width: 480px) {
+  [data-theme="signal"] .kpi-tile { padding-left: 10px; padding-right: 10px; }
+  [data-theme="signal"] .kpi-tile .kpi-label { overflow-wrap: break-word; word-break: normal; font-size: 10px; letter-spacing: 0.02em; padding-right: 20px; }
+  /* An alert tile's icon is moved in from the corner marks, so the label starts below it rather than under it. */
+  [data-theme="signal"] .kpi-tile[data-attn="alert"] .kpi-label { padding-right: 0; margin-top: 18px; }
+  [data-theme="signal"] .kpi-tile > svg { right: 10px; }
+}
+/* The alert corner marks sit in the tile corners; the metric icon keeps clear of them on every screen. */
+[data-theme="signal"] .kpi-tile[data-attn="alert"] > svg { top: 22px; right: 22px; }
+@media (min-width: 481px) { [data-theme="signal"] .kpi-tile[data-attn="alert"] .kpi-label { padding-right: 44px; } }   /* the icon is 16px wide at 22px in */
 [data-theme="signal"] .kpi-tile .state-badge { align-self: flex-start; }
 /* A Normal tile keeps its thin cue border but in a quiet mix of the hue and the hairline, so a page of healthy tiles stays
    calm and the Watch (dotted) and Alert (thick, corner asterisks) tiles are what the eye lands on. The word, the icon and the

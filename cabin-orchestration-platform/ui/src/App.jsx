@@ -6,6 +6,8 @@ import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, v
 import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
+import { readingVerdicts } from "./readingScale";
+import ReadingVerdict from "./ReadingVerdict.jsx";
 import "./releaseIdentity";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
@@ -1748,15 +1750,24 @@ export function deviceStateText(device, state = device?.state) {
   return state === "UNKNOWN" && awaitingFirstReport(device) ? "Waiting for report" : state;
 }
 
-function useCheckinStatuses(apiBase, authedFetch = fetch) {
+// Refreshed with the device list's period: a kiosk left open must notice a missed check-in.
+export function useCheckinStatuses(apiBase, authedFetch = fetch) {
   const [statuses, setStatuses] = useState({});
   useEffect(() => {
     let cancelled = false;
-    authedFetch(`${apiBase}/api/devices/checkin-status`)
-      .then(r => r.json())
-      .then(data => { if (!cancelled) setStatuses(data || {}); })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    setStatuses({}); // never carry another location's statuses over
+    // A failed or late answer must not undo a newer one: a known MISSED stays until a later request says otherwise.
+    let sent = 0, applied = 0;
+    const load = () => {
+      const turn = ++sent;
+      authedFetch(`${apiBase}/api/devices/checkin-status`)
+        .then(r => r.ok ? r.json() : null)
+        .then(data => { if (!cancelled && data && turn > applied) { applied = turn; setStatuses(data); } })
+        .catch(() => {});
+    };
+    load();
+    const t = setInterval(load, 15000);
+    return () => { cancelled = true; clearInterval(t); };
   }, [apiBase, authedFetch]);
   return statuses;
 }
@@ -7481,6 +7492,19 @@ const screenOrderKey = location => `order.monitoring.screen.${location}`;
 // 7294263398): tiles move only while Reorder is on. A drop is saved for everyone when the saved view has
 // loaded and this session may write; otherwise it stays on this screen. A failed save turns Reorder off.
 // Active alarms stay first and cannot be moved.
+function useMatchMedia(query) {
+  const [matches, setMatches] = useState(() => Boolean(window.matchMedia?.(query)?.matches));
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list?.addEventListener) return undefined;
+    const onChange = event => setMatches(event.matches);
+    setMatches(list.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
 function useTileOrder({ on, onSaveError, locCfg, entries, allEntries, pinned, preferences, auth, onReorder }) {
   const shared = preferences?.data;
   const forEveryone = !!shared && !monitoringWriteReason(auth);
@@ -7601,6 +7625,13 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     .filter(({ tile }) => tile !== null);
   const locatedIds = new Set(kpiEntries.filter(entry => entry.d.location === locCfg.id).map(entry => entry.tile.deviceId));
   const scopedPreferences = shared && { ...shared, cards: shared.cards.filter(card => locatedIds.has(card.deviceId)) };
+  const checkinStatuses = useCheckinStatuses(locCfg.apiBase, auth?.authedFetch);
+  // One detail region for the whole grid: a card opening its own would stretch its row.
+  const [openReading, setOpenReading] = useState(null);
+  // Set only by an explicit tap or key press on a verdict, never by a refresh, so the page moves once and a later
+  // poll cannot move it. Holds the control that was used.
+  const revealRef = useRef(null);
+  const detailId = `reading-detail-${locCfg.id}`;
   // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
   const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
   const visibleEntries = shared ? applyMonitoringPreferences(kpiEntries, scopedPreferences,
@@ -7609,6 +7640,54 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     : pinnedCount != null && entry.globalIdx < pinnedCount;
   const order = useTileOrder({ on: reorderMode, onSaveError: onReorderEnd, locCfg, entries: visibleEntries,
     allEntries: kpiEntries, pinned: entryPinned, preferences, auth, onReorder });
+
+  const verdictsFor = d => isOutdoorDevice(d) ? [] : readingVerdicts(d, locDevices, tempUnit, checkinStatuses[d.deviceId]);
+  const openEntry = openReading && kpiEntries.find(e => e.tile.deviceId === openReading.deviceId);
+  const openVerdict = openEntry && verdictsFor(openEntry.d).find(v => v.field === openReading.field);
+  const shown = openVerdict && { verdict: openVerdict, label: openEntry.tile.label, footnote: openEntry.tile.footnote };
+  // On a phone the one detail panel sits directly after the row of the active card, across every column, so the control and
+  // its ranges are read together. Elsewhere it stays under the grid.
+  const phone = useMatchMedia("(max-width: 600px)");
+  const gridNode = useRef(null);
+  const setGridNode = useCallback(node => { gridNode.current = node; order.drag.gridRef(node); }, [order.drag.gridRef]);
+  const [columns, setColumns] = useState(1);
+  useEffect(() => {
+    const node = gridNode.current;
+    if (!phone || !node) return undefined;
+    const read = () => setColumns(Math.max(1, getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length));
+    read();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const watcher = new ResizeObserver(read);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, [phone]);
+  const openIndex = openReading ? order.entries.findIndex(e => e.tile.deviceId === openReading.deviceId) : -1;
+  const panelAfter = phone && shown && openIndex >= 0
+    ? order.entries[Math.min(order.entries.length - 1, (Math.floor(openIndex / columns) + 1) * columns - 1)].tile.deviceId : null;
+  const detailPanel = shown && (
+    <div id={detailId} className="reading-detail" role="region" aria-label="Reading ranges">
+      <strong>{shown.label}: {shown.verdict.name}{shown.verdict.severity && shown.verdict.severity !== shown.verdict.name ? ` (${shown.verdict.severity})` : ""}.</strong> {shown.verdict.title}{shown.verdict.context ? ` ${shown.verdict.context}` : ""}{shown.footnote ? ` ${shown.footnote}.` : ""}
+    </div>
+  );
+  // One adjustment, once, only after a tap or key press that opens a reading (never on a refresh or a close): move the page
+  // by the least amount that brings the whole panel into the visible area, and never so far that the control that was used
+  // leaves it. The visible area is the scrolling region itself, which already excludes the header and the bottom navigation.
+  useEffect(() => {
+    const reveal = revealRef.current;
+    if (!reveal) return;
+    revealRef.current = null;
+    const panel = document.getElementById(detailId);
+    if (!reveal.opening || !panel || !reveal.trigger?.isConnected) return;
+    let scroller = panel.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const margin = 8;
+    const needed = panel.getBoundingClientRect().bottom - (area.bottom - margin);
+    if (needed <= 0) return;
+    const room = reveal.trigger.getBoundingClientRect().top - (area.top + margin);
+    const by = Math.min(needed, Math.max(room, 0));
+    if (by > 0) (scroller || window).scrollBy({ top: by, behavior: "auto" });
+  }, [openReading, detailId]);
 
   return (
     <div className="location-section">
@@ -7628,23 +7707,36 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           {order.canReset && <button type="button" className="active-condition-link" onClick={order.reset}>Use everyone’s order</button>}
         </p>
       )}
-      <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={order.drag.gridRef}>
-        {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
+      {/* The status is not a grid cell: a cell before the tiles would shift every row and put the panel a row late on a phone. */}
+      {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
+      <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={setGridNode}>
         <ExpandableList items={order.entries} keyOf={e => e.tile.deviceId} noun="tiles"
           isPinned={entryPinned}
           renderItem={(entry) => {
           const { tile } = entry;
           return (
-            <KpiTile key={tile.deviceId} {...tile}
+            <React.Fragment key={tile.deviceId}>
+            <KpiTile {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
+              verdicts={verdictsFor(entry.d)}
+              openField={openReading?.deviceId === tile.deviceId ? openReading.field : null}
+              detailId={detailId}
+              onToggleReading={(field, trigger) => {
+                const closing = openReading?.deviceId === tile.deviceId && openReading.field === field;
+                revealRef.current = { trigger, opening: !closing };
+                setOpenReading(closing ? null : { deviceId: tile.deviceId, field });
+              }}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
             />
+            {panelAfter === tile.deviceId && detailPanel}
+            </React.Fragment>
           );
         }} />
       </div>
+      {!panelAfter && detailPanel}
 
       <SensorHistoryPanel devices={locDevices}
         apiBase={locCfg.apiBase} location={locCfg.id} tempUnit={tempUnit} authedFetch={auth?.authedFetch}
@@ -8114,7 +8206,7 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
-    sourceCue, footnote, bandCue }) {
+    sourceCue, footnote, bandCue, verdicts = [], openField = null, detailId, onToggleReading }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
@@ -8131,10 +8223,15 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
     setActivePanel("DEVICE_MANAGER");
   };
   const cfg = deviceId ? displayConfigs?.[deviceId] : null;
+  // The humidity pilot cue, where bound, is the verdict for that card.
+  const shownVerdicts = bandCue ? [] : verdicts;
+  const worst = ["alert", "watch"].find(s => shownVerdicts.some(v => v.state === s));
 
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
   const stCls          = severityClass(cfg?.severityOverride) || stateColor(state);
+  // A card with a verdict button is not itself a button: opening the device moves to a button on its name.
+  const split          = canOpen && shownVerdicts.length > 0;
   const badgeLabel     = cfg?.stateLabelMap?.[state]
     || deviceStateText(devices.find(d => d.deviceId === deviceId), state) || "UNKNOWN";
 
@@ -8142,14 +8239,15 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
     <div
       className={`kpi-tile kpi-${stCls} ${outdoor ? "kpi-outdoor" : ""} ${reorderMode ? "reorder-card" : ""} ${reorderMode && !isPinned ? "kpi-movable" : ""} ${drag?.dragging ? "kpi-dragging" : ""} ${drag?.isOver ? "drag-over-card" : ""}`}
       data-tile-id={drag?.tileId}
+      data-attn={signal ? worst : undefined}
       onPointerDown={drag?.onPointerDown}
       onClickCapture={drag?.onClickCapture}
       onContextMenu={drag?.onContextMenu}
-      role={canOpen ? "button" : undefined}
-      tabIndex={canOpen ? 0 : undefined}
-      aria-label={canOpen ? `Open ${effectiveLabel} in Devices` : undefined}
+      role={canOpen && !split ? "button" : undefined}
+      tabIndex={canOpen && !split ? 0 : undefined}
+      aria-label={canOpen && !split ? `Open ${effectiveLabel} in Devices` : undefined}
       onClick={canOpen ? openUnlessSelecting : undefined}
-      onKeyDown={canOpen ? event => {
+      onKeyDown={canOpen && !split ? event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDevice(); }
       } : undefined}
       onDragStart={reorderMode ? e => e.preventDefault() : undefined}
@@ -8159,12 +8257,18 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
         : <GripVertical size={13} className="drag-handle"/>)}
       <Icon size={22} />
       <div className="kpi-label">
-        {effectiveLabel}
+        {split
+          ? <button type="button" className="kpi-open" aria-label={`Open ${effectiveLabel} in Devices`}>{effectiveLabel}</button>
+          : effectiveLabel}
         {outdoor && <span className="kpi-outdoor-tag" title="Measured outside the building, not a reading of the inside">Outdoor</span>}
       </div>
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
-      {footnote && <div className="kpi-footnote">{footnote}</div>}
+      {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
+      {shownVerdicts.map(v => (
+        <ReadingVerdict key={v.field} verdict={v} measurement={effectiveLabel} showLabel={shownVerdicts.length > 1} signal={signal}
+          open={openField === v.field} detailId={detailId} onToggle={trigger => onToggleReading(v.field, trigger)} />
+      ))}
       {bandCue && (
         <div className="kpi-footnote" title={bandCue.title}>
           <span data-attn-chip={signal ? bandCue.attn : undefined}>{bandCue.text}</span>

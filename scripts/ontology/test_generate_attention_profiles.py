@@ -167,7 +167,7 @@ class RelativeIndexContractTest(unittest.TestCase):
 """
         with tempfile.TemporaryDirectory() as tmp:
             source, ontology = Path(tmp, "source.yaml"), Path(tmp, "ontology.yaml")
-            source.write_text("profiles: []", encoding="utf-8")
+            source.write_text("direction_labels: {normal: N, watch: {low: A, high: B}, alert: {low: C, high: D}}\nprofiles: []", encoding="utf-8")
             ontology.write_text(text, encoding="utf-8")
             result = json.loads(ga.generate(source, ontology))
             self.assertIsNone(result["measurements"][self.VOC]["unit"])
@@ -198,10 +198,11 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
     def test_committed_json_equals_a_regeneration(self):
         self.assertEqual(ga.generate(), ga.lf_text(ga.OUTPUT))
 
-    def test_the_five_pilot_profiles_and_the_feeder_profile_exist(self):
+    def test_the_pilot_feeder_and_air_reading_profiles_exist(self):
         self.assertEqual(
             set(ga.build(self.source, self.ontology)["profiles"]),
-            {"indoor-rh", "ambient-local", "freeze-precaution", "co2-ventilation", "battery-local", "aurora-forecast"},
+            {"indoor-rh", "ambient-local", "freeze-precaution", "co2-ventilation", "battery-local", "aurora-forecast",
+             "sensirion-voc", "sensirion-nox", "pm25-24h-screen", "pm25-sample-compare"},
         )
 
     def test_55_fahrenheit_is_the_exact_freeze_watch_boundary(self):
@@ -295,6 +296,38 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.assert_refused("already claimed")
         self.element("contact_state")["reported_as"] = {**row, "measurement_type": "contact"}
         self.assert_refused("semantic_field 'humidity' is already claimed")
+
+    def test_the_approved_direction_wording_is_generated_verbatim(self):
+        built = ga.build(self.source, self.ontology)
+        self.assertEqual(built["directionLabels"], {"normal": "Normal", "watch": {"low": "Slightly low", "high": "Slightly high"},
+                                                    "alert": {"low": "Low", "high": "High"}})
+        self.assertNotIn("Not optimal", json.dumps(built))
+
+    def test_every_watch_and_alert_band_in_all_profiles_has_a_direction_the_wording_covers(self):
+        built = ga.build(self.source, self.ontology)
+        seen = 0
+        # the six profiles a Monitoring card reads: temperature, humidity, CO2, PM2.5 sample, VOC and NOx
+        for pid in ("ambient-local", "indoor-rh", "co2-ventilation", "pm25-sample-compare", "sensirion-voc", "sensirion-nox"):
+            profile = built["profiles"][pid]
+            for band in profile["bands"]:
+                if band["state"] == "normal":
+                    self.assertIsNone(band["direction"], pid)
+                else:
+                    seen += 1
+                    self.assertIn(band["direction"], built["directionLabels"][band["state"]], pid)
+        self.assertEqual(seen, 15)   # Nate 7727956030: all 15 Watch and Alert bands across the profiles
+
+    def test_incomplete_or_ambiguous_wording_is_refused(self):
+        for broken, message in (
+            (None, "needs exactly normal, watch and alert"),
+            ({"normal": "Normal", "watch": {"low": "Slightly low"}, "alert": {"low": "Low", "high": "High"}}, "exactly low and high"),
+            ({"normal": "Normal", "watch": {"low": "Low", "high": "High"}, "alert": {"low": "Low", "high": "High"}}, "must be different"),
+            ({"normal": " ", "watch": {"low": "a", "high": "b"}, "alert": {"low": "c", "high": "d"}}, "non-empty"),
+        ):
+            self.source["direction_labels"] = broken
+            if broken is None:
+                del self.source["direction_labels"]
+            self.assert_refused(message)
 
     def test_a_gap_is_refused(self):
         self.profile("co2-ventilation")["bands"][1]["range"] = "(1000, 1500]"

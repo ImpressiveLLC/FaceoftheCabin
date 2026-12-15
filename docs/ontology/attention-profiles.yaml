@@ -8,6 +8,17 @@
 # ontology_range names a docs/ontology.yaml normal_range key; the band must share that boundary.
 # bindings lists the exact native Zigbee device ids whose tile shows the band. Nothing is bound by name or type.
 # A changed band needs a new profile version.
+#
+# direction_labels is the approved wording of a card verdict (Nate decision #656 7727956030, confirmed 7727657090). A band's state
+# says how much attention it needs and its direction says which way the reading is off, so a card shows the direction and the
+# severity stays in the glyph and in the accessible name: Normal; Watch is "Slightly low" or "Slightly high"; Alert is "Low" or
+# "High". There is no generic "Not optimal". Not current is a neutral card state, not a band, and has no entry here. A UI consumes
+# this mapping from the generated file with one shared formatter and holds no wording or number of its own.
+direction_labels:
+  normal: "Normal"
+  watch: {low: "Slightly low", high: "Slightly high"}
+  alert: {low: "Low", high: "High"}
+
 profiles:
   - id: indoor-rh
     version: 1
@@ -96,3 +107,62 @@ profiles:
     note: "NOAA estimate for the cabin. Alert above 75%."
     bands:
       - {state: alert, direction: high, range: "(75, 100]", label: "Above the 75% alert threshold"}
+
+  # Researched in the measurement attention framework section 10.5; adopted for the reading cards by Nate on
+  # 2026-12-14. The reviewer panel has not ranked them. Readings are shown as whole numbers, so "NOx = 1" is [1, 1.5).
+  - id: sensirion-voc
+    version: 1
+    feeder: "Sensirion VOC Index on the SEN66, relative to the room's learned background (100)"
+    unit: "Sensirion_VOC_Index"
+    domain: "[1, 500]"
+    coverage: complete
+    selected: "Framework 10.5, adopted by Nate 2026-12-14; panel vote not run"
+    sources: [voc-index, sen6x]
+    note: "Relative to this room. Not a concentration or a health judgment."
+    bands:
+      - {state: normal, range: "[1, 100]", label: "At or below the learned background"}
+      - {state: watch, direction: high, range: "(100, 150]", label: "Above the learned background"}
+      - {state: alert, direction: high, range: "(150, 500]", label: "Large relative VOC event"}
+
+  - id: sensirion-nox
+    version: 1
+    feeder: "Sensirion NOx Index on the SEN66, relative to the room's learned background (1)"
+    unit: "Sensirion_NOx_Index"
+    domain: "[1, 500]"
+    coverage: complete
+    selected: "Framework 10.5, adopted by Nate 2026-12-14; panel vote not run"
+    sources: [nox-index, sen6x]
+    note: "Relative to this room. Not a concentration or a health judgment."
+    bands:
+      - {state: normal, range: "[1, 1.5)", label: "Learned background"}
+      - {state: watch, direction: high, range: "[1.5, 20]", label: "Above the learned background"}
+      - {state: alert, direction: high, range: "(20, 500]", label: "Relative NOx event"}
+
+  - id: pm25-24h-screen
+    version: 1
+    element: pm2_5_mass_concentration
+    unit: "ug/m3"
+    domain: "[0, inf)"
+    coverage: complete
+    selected: "Framework 10.5, adopted by Nate 2026-12-14; panel vote not run"
+    sources: [epa-pm, aqs]
+    note: "Ranges for a 24-hour average. A single reading is not rated."
+    bands:
+      - {state: normal, range: "[0, 9]", label: "24-hour mean in the lowest range"}
+      - {state: watch, direction: high, range: "(9, 35.4]", label: "24-hour mean elevated"}
+      - {state: alert, direction: high, range: "(35.4, inf)", label: "24-hour mean high"}
+
+  # One PM2.5 reading against the 24-hour numbers, for a card (Nate, 2026-12-14). Not a 24-hour mean.
+  - id: pm25-sample-compare
+    version: 1
+    element: pm2_5_mass_concentration
+    unit: "ug/m3"
+    domain: "[0, inf)"
+    coverage: complete
+    selected: "Numbers from pm25-24h-screen, applied to one reading by Nate 2026-12-14; panel vote not run"
+    sources: [epa-pm, aqs]
+    note: "This compares one reading with the 24-hour ranges. It is not a 24-hour average."
+    bands:
+      - {state: normal, range: "[0, 9]", label: "This reading is in the lowest range"}
+      - {state: watch, direction: high, range: "(9, 35.4]", label: "This reading is elevated"}
+      - {state: alert, direction: high, range: "(35.4, inf)", label: "This reading is high"}
