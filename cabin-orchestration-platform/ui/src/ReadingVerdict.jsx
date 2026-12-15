@@ -6,7 +6,9 @@ import { ChevronDown } from "lucide-react";
 export default function ReadingVerdict({ verdict, measurement, showLabel, signal, open, detailId, onToggle }) {
   const stop = (event) => event.stopPropagation();
   const which = showLabel && verdict.label ? `${verdict.label}: ` : "";
-  const spoken = [measurement, ": ", which, verdict.name, verdict.qualifier ? ` ${verdict.qualifier}` : "", ", show ranges"].join("");
+  // The severity is spoken whenever the visible word is a direction, so "Slightly high" is heard as "Slightly high, Watch".
+  const severity = verdict.severity && verdict.severity !== verdict.name ? ` (${verdict.severity})` : "";
+  const spoken = [measurement, ": ", which, verdict.name, severity, verdict.qualifier ? ` ${verdict.qualifier}` : "", ", show ranges"].join("");
   return (
     <div className="kpi-verdict">
       <button type="button" aria-label={spoken} aria-expanded={open} aria-controls={open ? detailId : undefined}

@@ -196,6 +196,24 @@ def index_sha256(index):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def direction_labels(raw):
+    """The approved card wording for a state and direction: Normal has none, Watch and Alert have exactly low and high."""
+    if not isinstance(raw, dict) or set(raw) != {"normal", "watch", "alert"}:
+        raise ProfileError("direction_labels: needs exactly normal, watch and alert")
+    for key in ("normal",):
+        if not isinstance(raw[key], str) or not raw[key].strip():
+            raise ProfileError(f"direction_labels.{key}: needs non-empty text")
+    for key in ("watch", "alert"):
+        if not isinstance(raw[key], dict) or set(raw[key]) != {"low", "high"} or not all(isinstance(v, str) and v.strip() for v in raw[key].values()):
+            raise ProfileError(f"direction_labels.{key}: needs non-empty text for exactly low and high")
+    labels = {"normal": raw["normal"], "watch": {"low": raw["watch"]["low"], "high": raw["watch"]["high"]},
+              "alert": {"low": raw["alert"]["low"], "high": raw["alert"]["high"]}}
+    names = [labels["normal"], *labels["watch"].values(), *labels["alert"].values()]
+    if len(set(names)) != len(names):
+        raise ProfileError("direction_labels: every wording must be different, or two severities look the same")
+    return labels
+
+
 def build(source, ontology):
     elements = {}
     for element in ontology["elements"]:
@@ -258,9 +276,11 @@ def build(source, ontology):
             "bands": bands, "bindings": bindings,
         }
     measurements = build_measurements(elements, profiles)
+    labels = direction_labels(source.get("direction_labels"))
     return {
         "generatedBy": "scripts/ontology/generate_attention_profiles.py",
         "source": "docs/ontology/attention-profiles.yaml",
+        "directionLabels": labels,
         "profiles": profiles,
         "measurements": measurements,
         "measurementsSha256": index_sha256(measurements),

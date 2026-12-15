@@ -8,6 +8,17 @@
 # ontology_range names a docs/ontology.yaml normal_range key; the band must share that boundary.
 # bindings lists the exact native Zigbee device ids whose tile shows the band. Nothing is bound by name or type.
 # A changed band needs a new profile version.
+#
+# direction_labels is the approved wording of a card verdict (Nate decision #656 7727956030, confirmed 7727657090). A band's state
+# says how much attention it needs and its direction says which way the reading is off, so a card shows the direction and the
+# severity stays in the glyph and in the accessible name: Normal; Watch is "Slightly low" or "Slightly high"; Alert is "Low" or
+# "High". There is no generic "Not optimal". Not current is a neutral card state, not a band, and has no entry here. A UI consumes
+# this mapping from the generated file with one shared formatter and holds no wording or number of its own.
+direction_labels:
+  normal: "Normal"
+  watch: {low: "Slightly low", high: "Slightly high"}
+  alert: {low: "Low", high: "High"}
+
 profiles:
   - id: indoor-rh
     version: 1

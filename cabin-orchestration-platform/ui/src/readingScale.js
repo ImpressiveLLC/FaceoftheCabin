@@ -59,10 +59,22 @@ function words(band, profile, show) {
 }
 
 const STATES = [["normal", "Normal"], ["watch", "Watch"], ["alert", "Alert"]];
+
+// The one place a verdict is worded. A card shows the direction ("Slightly high", "Low") and keeps the severity ("Watch",
+// "Alert") in its glyph and its accessible name. The wording is the ontology profile contract's direction_labels, generated into
+// attentionProfiles.json: nothing here writes a word or a number of its own. A Watch or Alert band whose direction is missing or
+// not one the contract names shows the severity name, never a guess and never a generic "not optimal".
+export function verdictWording(state, direction) {
+  const labels = data.directionLabels;
+  if (state === "normal") return labels.normal;
+  const byDirection = labels[state];
+  if (byDirection && typeof direction === "string" && Object.hasOwn(byDirection, direction)) return byDirection[direction];
+  return STATES.find(([key]) => key === state)?.[1] ?? "Not current";
+}
 const UNITS = { humidity: "%", co2: " ppm", pm2_5: " µg/m³", voc_index: "", nox_index: "" };
 const LABELS = { temperature: "Temperature", humidity: "Humidity" };
 
-// One plain verdict per reading: [{ field, label, state, name, qualifier, title }]. title carries the ranges, the one
+// One plain verdict per reading: [{ field, label, state, name, severity, qualifier, title }]. title carries the ranges, the one
 // that applies first. A device that is offline, late or not responding keeps the control, says "Not current" and has no
 // state, so nothing is claimed about now and keyboard focus has somewhere to stay.
 export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
@@ -85,7 +97,8 @@ export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
       const text = profile.bands.filter((b) => b.state === state).map((b) => words(b, profile, show)).join(" or ");
       return `${name} ${text.endsWith(" and up") ? text.replace(" and up", `${unit} and up`) : `${text}${unit}`}`;
     });
-    return [{ field, label: LABELS[field] ?? null, state: band.state, name: STATES.find(([k]) => k === band.state)[1],
+    const severity = STATES.find(([k]) => k === band.state)[1];
+    return [{ field, label: LABELS[field] ?? null, state: band.state, name: verdictWording(band.state, band.direction), severity,
       qualifier: SAMPLE_ONLY.has(field) ? "this reading" : null,
       title: `${ranges.join(". ")}. ${profile.note}` }];
   });
