@@ -287,14 +287,6 @@ groups:
         locked: "16.3.2"
         track: series
         sources: [cabin-orchestration-platform/ui/package.json]
-      - id: fe.jest-dom
-        name: jest-dom (tests)
-        kind: npm
-        keys: ["@testing-library/jest-dom"]
-        declared: "^6"
-        locked: "6.9.1"
-        track: series
-        sources: [cabin-orchestration-platform/ui/package.json]
       - id: fe.mqtt
         name: MQTT.js (telemetry backup, network scan and Blink relay agents)
         kind: npm
