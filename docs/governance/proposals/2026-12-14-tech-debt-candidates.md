@@ -4,7 +4,7 @@ Status: proposed, docs only. Snapshot 2026-12-14 21:58 CST, main `f5ed6b81`. Nat
 
 ## Proposed, pending review (confident, small, verified locally)
 
-- PR #854 (open, held by Codex for lockfile churn, repaired and awaiting re-review; not on main): removes the unused `@testing-library/jest-dom` devDependency from `cabin-orchestration-platform/ui` (no import, no setup file; the Playwright `toBeVisible` hits in `e2e/` are Playwright's own matchers). Lockfile changed by removal and `dev` flags only. `npm ci` then `vitest run`: 64 files, 1472 tests pass. Review by Codex pending. No other package in the six `package.json` files has a dependency with zero references (static grep, not a tool run).
+- PR #854 (open, Codex CLEAN at `a8fb14d7`, merge and release sequencing pending; not on main): removes the unused `@testing-library/jest-dom` devDependency from `cabin-orchestration-platform/ui` (no import, no setup file; the Playwright `toBeVisible` hits in `e2e/` are Playwright's own matchers). Lockfile changed by removal and `dev` flags only. `npm ci` then `vitest run`: 64 files, 1472 tests pass. Review by Codex pending. No other package in the six `package.json` files has a dependency with zero references (static grep, not a tool run).
 
 ## Not sure, so not changed
 
