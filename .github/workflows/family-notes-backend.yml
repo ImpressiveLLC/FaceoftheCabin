@@ -1,7 +1,13 @@
 name: Family notes backend PR checks
 on:
   pull_request:
-    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/backend/**', '.github/workflows/family-notes-backend.yml']
+    # PlatformSpecsGuardTest also reads the UI dependency manifest and lockfile.
+    paths:
+      - 'cabin-orchestration-platform/contracts/**'
+      - 'cabin-orchestration-platform/backend/**'
+      - 'cabin-orchestration-platform/ui/package.json'
+      - 'cabin-orchestration-platform/ui/package-lock.json'
+      - '.github/workflows/family-notes-backend.yml'
 permissions:
   contents: read
 jobs:
