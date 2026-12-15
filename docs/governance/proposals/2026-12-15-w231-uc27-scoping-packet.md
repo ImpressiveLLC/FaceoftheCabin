@@ -8,11 +8,11 @@ This packet authorizes nothing. It states what is known, what is missing, and a 
 
 | Source | What it establishes | Limits |
 |---|---|---|
-| #803 to #806 | Stored events carry `provenance.receivedKeys` and a version; a retained replay is marked and never counted as a new observation | Applies to the Zigbee2MQTT adapter path only |
+| #803 to #806 | Stored events carry `provenance.receivedKeys` and a version, so a stored row can say which keys were received in that message | Applies to the Zigbee2MQTT adapter path only. A retained replay is recognized by the adapter, which updates its cache and returns before writing any `cabin_event` row (`Zigbee2MqttAdapter.java` lines 633 to 637), so no replay row exists to find later |
 | #817 (merged 2026-12-13) | The authenticated events read can return `power` as a reported field: only events whose `receivedKeys` contain it, with a numeric value | Qualifies the selected field only; other fields in the same event are still cached copies. Observations stamped with hub receipt time |
 | #818 (merged 2026-12-13) | Telemetry archives keep provenance, so archived rows can still tell measured from cached | Rows archived before it landed have no provenance (not measured here) |
 | #819 (merged 2026-12-13) | Stable paging for events of equal time | Ordering within the same millisecond is stable, not meaningful |
-| Code evidence review, comment 7671607014 | Synthetic eight-message trace: zero is distinguishable from omitted, cached and retained; text values excluded; explicit null cannot be told from never reported | Offline synthetic probe; no live device |
+| Code evidence review, comment 7671607014 | Synthetic eight-message trace: zero is distinguishable from omitted and cached values; text values excluded; an explicit null cannot be told, after the fact, from never reported. In that trace a retained replay produced no stored event at all | Offline synthetic probe; no live device |
 | Codex interval acceptance notes, comment 7672076427 | Binding resolved per observation; receipt separate from sampling; arithmetic tested on preclassified intervals; policy pinned separately | Planning notes; nothing implemented |
 
 ## 2. Missing evidence against acceptance 5
@@ -23,7 +23,7 @@ Acceptance 5 asks Code to supply seven things before the pilot can leave "scopin
 |---|---|---|---|---|
 | 1 | Actual signal schema | PARTIAL. The adapter stores the vendor `power` key, merged over cached attributes, with `receivedKeys`. No unit is stored; "watts" rests on the vendor definition. | A unit declared in the ontology definition and checked against the device's exposes at binding time | Codex (definition), Code (check) |
 | 2 | Event timestamp semantics | KNOWN. Event time is hub receipt (`Instant.now()` in the adapter). Source time, device clock and clock skew are NOT_MEASURED. | Decide to label intervals "by hub receipt", or measure source time on one device | Codex decision; measuring needs a host read |
-| 3 | Retained resolution | NOT_MEASURED. Reporting cadence of any heater plug is unknown; hot retention is three months by default and the API windows are bounded (60 days history, 48 hours for `reportedField`), but deployed values were not read. | Read-only host query of deployed settings and one device's sample spacing | Needs Nate's go for the host read |
+| 3 | Retained resolution | NOT_MEASURED. Reporting cadence of any heater plug is unknown; hot retention is configured at 36 months (`application.yml` lines 218 to 220, `TELEMETRY_ARCHIVAL_HOT_MONTHS`; `TelemetryArchivalService.java` line 81 falls back to 3 months only if the property is absent) and the API windows are bounded (60 days default history, 48 hours for `reportedField`), but the values actually deployed were not read. | Read-only host query of deployed settings and one device's sample spacing | Needs Nate's go for the host read |
 | 4 | One eligible binding | ABSENT. `z2m-heater_mech_room` is an ontology entry, not a verified live binding. The uncommissioned heat relay is not a substitute. No stable binding with a location at measurement is recorded: `cabin_event` has no location or binding version. | A verified registry binding, effective-dated, with site and unit, for one metered heater | Nate (which device), Code (binding record) |
 | 5 | Recommended threshold, debounce, freshness with evidence | ABSENT. No governed cut point, hysteresis, debounce or maximum age exists anywhere. No value may be inferred from daily summaries or the example plug. | A governed ontology definition: unit, threshold equality rule, hysteresis, debounce, transition-time policy, maximum evidence age | Codex and the ontology owner, with evidence from item 3 |
 | 6 | Missing instrumentation | KNOWN gaps: (a) explicit null is dropped from `receivedKeys`, so it looks like never reported; (b) no per-observation binding or location; (c) pre-#818 archive rows lack provenance; (d) Home Assistant power publishes only on change with no acquisition time or provenance, so it cannot qualify | Decide whether null must end a span; if so record null keys (adapter and provenance change) | Codex decision; Code builds |
@@ -36,10 +36,10 @@ Flags requested by Codex: there is **no verified binding** (item 4) and there ar
 | Situation | Distinguishable today | Note |
 |---|---|---|
 | Power is 0 with the key received | Yes | A zero is evidence; classification still needs the policy |
-| Power omitted in a message | Yes | Cached copy; cannot refresh a span |
-| Retained replay | Yes, while provenance exists | Cannot start a span |
+| Power omitted in a message | Yes | The cache keeps the old value; the stored row carries it but `receivedKeys` does not list `power`, so it cannot refresh a span |
+| Retained replay | Not from stored rows | The adapter recognizes it and writes no `cabin_event` row (lines 633 to 637). Exclusion happens at the adapter; a historical reader cannot identify a replay row that was never written, and nothing in the stored history shows that one occurred |
 | Non-numeric text | Yes | Excluded from the reported-field read |
-| Explicit null | **No** | Dropped from `receivedKeys`; looks like never reported |
+| Explicit null | **No** | A null clears the cached power: the stored row has no `power` and `receivedKeys` omits it, so after the fact it looks like never reported. This differs from omission, which preserves the cached value. Neither qualifies as received power |
 | Expired value | **No evidence** | No maximum age exists; the adapter cache persists while the process runs |
 | Receipt time vs sample time | **No** | Only receipt time is stored |
 | Binding change | **No** | Nothing records which device or site a reading belonged to at that moment |
@@ -82,7 +82,7 @@ These need governed parameters, so the table uses symbols. `T` threshold, `H` hy
 | P4 | Switch state ON with power missing or stale | Unknown. Switch state is context, never proof of heating |
 | P5 | First sample after a gap | Starts a span at its own time; it never fills the gap behind it |
 | P6 | Daily rollup or bucket mean says the device ran | Ignored; rollups cannot create runtime |
-| P7 | Retained replay or missing provenance | Cannot start or extend a span |
+| P7 | Missing provenance (a pre-#803 or pre-#818 row) | Cannot start or extend a span. A retained replay needs no test here: it is stopped in the adapter and never stored, which the adapter tests already cover |
 | P8 | Explicit null | Today indistinguishable from omitted; either the pilot states "null is treated as no observation" or null is recorded. Needs a decision |
 | P9 | Two observations at the same receipt time with different values | Conflict: unknown with reason; ordering by event id is stable (#819) but not meaningful |
 | P10 | Observation received late (receipt time after a later sample's receipt) | Labeled by receipt time; device time is NOT_MEASURED, so a late sample is not reordered |
