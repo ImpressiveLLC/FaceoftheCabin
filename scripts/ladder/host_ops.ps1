@@ -8,6 +8,9 @@ function Assert-HostOpsAllowed {
 
 function Invoke-Wsl { Assert-HostOpsAllowed; & wsl @args }
 
+# Read-only git facts about the checkout whose files the container mounts.
+function Invoke-Git { Assert-HostOpsAllowed; & git @args }
+
 function Get-HostAvailableBytes { Assert-HostOpsAllowed; return [int64](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory * 1024 }
 
 function Get-DockerDesktopProcessNames { return @('Docker Desktop', 'com.docker.backend', 'com.docker.build') }

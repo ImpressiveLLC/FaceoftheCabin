@@ -502,6 +502,9 @@ function Invoke-Wsl {
     if ($a -contains 'kill') { Set-Content -LiteralPath ($env:STUB_LOG + '.killed') 'x'; return }
     if ($a -contains '-l') { 'Ubuntu-24.04 Running'; return }
     if ($env:STUB_NO_IMAGE -and ($a -contains 'image')) { $global:LASTEXITCODE = 1; return }
+    if (($a -contains 'inspect') -and ($a -contains '{{.Id}}')) { if (-not $env:STUB_NO_IMAGE_ID) { 'sha256:' + ('a' * 64) }; return }
+    if (($a -contains 'inspect') -and ($a -contains '{{json .RepoDigests}}')) { '[]'; return }
+    if (($a -contains 'info') -and ($a -contains '{{json .}}')) { if (-not $env:STUB_NO_DAEMON_ID) { '{"ID":"stub-daemon","ServerVersion":"1","CgroupVersion":"2","SwapLimit":true}' }; return }
     if (($a -contains 'run') -and ($a -contains '--name')) {
         foreach ($v in $a) { if ($v -match '^(.*):/out$') { $out = $Matches[1] } }
         if ($out -match '^/mnt/([a-z])/(.*)$') { $out = $Matches[1].ToUpper() + ':/' + $Matches[2] }
@@ -531,6 +534,13 @@ function Invoke-Wsl {
         if ($env:STUB_EXIT) { $global:LASTEXITCODE = [int]$env:STUB_EXIT }
         'container output'
     }
+}
+function Invoke-Git {
+    $global:LASTEXITCODE = 0
+    if ($args -contains 'rev-parse') { return ('b' * 40) }
+    Add-Content -LiteralPath ($env:STUB_LOG + '.git') 's'
+    if ($env:STUB_DIRTY) { return $env:STUB_DIRTY }
+    if ($env:STUB_DIRTY_LATER -and @(Get-Content -LiteralPath ($env:STUB_LOG + '.git')).Count -gt 1) { return ' M docs/ai-assistant/training/ladder.py' }
 }
 function Get-HostAvailableBytes {
     if ($env:STUB_END_SAMPLER -and (Test-Path -LiteralPath ($env:STUB_LOG + '.endsampler'))) {
@@ -616,6 +626,33 @@ class RunFlowWithStubsTests(unittest.TestCase):
         calls = self.calls()
         for needed in ("keep-awake True", "stop-docker-desktop", "wsl --shutdown", "keep-awake False", "beep"):
             self.assertIn(needed, calls)
+
+    def test_provenance_is_sealed_and_the_container_runs_by_image_id(self):
+        proc = self.launch("-Run")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        record = json.loads((self.run_dir() / "provenance.json").read_text(encoding="utf-8-sig"))
+        self.assertEqual(record["source"]["commit"], "b" * 40)
+        ladder = HERE.parent.parent / "docs" / "ai-assistant" / "training" / "ladder.py"
+        self.assertEqual(record["source"]["files"]["ladder.py"], hashlib.sha256(ladder.read_bytes()).hexdigest())
+        self.assertEqual(record["image"]["id"], "sha256:" + "a" * 64)
+        self.assertEqual(record["daemon"]["ID"], "stub-daemon")
+        run = next(c for c in self.calls() if " run " in c and " --name " in c)
+        self.assertIn(" -w /work sha256:" + "a" * 64 + " python ", run)
+        self.assertSealed(self.run_dir())
+
+    def test_unknown_source_image_or_daemon_is_not_run(self):
+        for stub in ({"STUB_DIRTY": " M docs/ai-assistant/training/ladder.py"}, {"STUB_NO_IMAGE_ID": "1"}, {"STUB_NO_DAEMON_ID": "1"}):
+            with self.subTest(stub=stub):
+                proc = self.launch("-Run", **stub)
+                self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
+                self.assertFalse(any(" run " in c and " --name " in c for c in self.calls()))
+                shutil.rmtree(self.out)
+                self.log.unlink()
+
+    def test_a_change_to_the_code_during_the_run_is_not_done(self):
+        proc = self.launch("-Run", STUB_DIRTY_LATER="1")
+        self.assertFalse((self.run_dir() / "DONE").exists(), proc.stdout + proc.stderr)
+        self.assertIn("changed during the run", (self.run_dir() / "STOPPED").read_text(encoding="utf-8-sig"))
 
     @unittest.skipUnless(sys.platform == "win32", "Windows file-sharing semantics required")
     def test_monitor_sharing_exception_cleans_up_and_seals_explicit_stop(self):
@@ -871,7 +908,7 @@ function Read-Samples([string]$Csv, [switch]$Complete) {
         self.assertEqual(self.launch("-Run").returncode, 0)
         [line] = self.launched()
         for needed in ("--rm --pull=never --name ladder-", "--memory=22g --memory-swap=22g --network none",
-                       ":/work:ro", ":/out -w /work fotc-dev-sft-r1:stage2 python ladder.py run --model pinned",
+                       ":/work:ro", ":/out -w /work sha256:" + "a" * 64 + " python ladder.py run --model pinned",
                        "--container-cap fixed", "--paging-rule v1"):
             self.assertIn(needed, line)
 

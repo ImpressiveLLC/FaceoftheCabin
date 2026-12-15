@@ -159,7 +159,7 @@ function Get-DockerArgv([string]$Name, [string]$OutDir, [int64]$Budget, [int64]$
         '-v', "${ModelVolume}:/root/.cache/huggingface",
         '-v', ((ConvertTo-WslPath $TrainingDir) + ':/work:ro'),
         '-v', ((ConvertTo-WslPath $OutDir) + ':/out'),
-        '-w', '/work', $Image,
+        '-w', '/work', $(if ($script:RunImage) { $script:RunImage } else { $Image }),
         'python', 'ladder.py', 'run', '--model', 'pinned',
         '--budget-bytes', "$Budget", '--out', '/out/ladder', '--rungs', $Rungs,
         '--ceiling-metric', $CeilingMetric,
@@ -167,6 +167,38 @@ function Get-DockerArgv([string]$Name, [string]$OutDir, [int64]$Budget, [int64]$
         '--paging-rule', $PagingRule,
         '--host-available-start', "$AvailableAtStart", '--host-csv', '/out/host.csv'
     ) + $(if ($EvidenceMode) { @('--evidence-mode') } else { @() }) + $(if ($GradientCheckpointing) { @('--gradient-checkpointing') } else { @() }) + $(if ($PagingRule -eq 'v2') { @('--paging-max-train-refaults-per-s', "$PagingMaxTrainRefaultsPerSecond") } else { @() })
+}
+
+# What a run was made of: commit and file hashes of the mounted code, the image by id, the daemon. Read-only.
+# Returns the reasons it cannot be established; nothing returned means $script:Provenance is filled in.
+function Get-SourceState {
+    $head = (Invoke-Git -C $RepoDir rev-parse HEAD | Out-String).Trim()
+    $headOk = ($LASTEXITCODE -eq 0) -and ($head -match '^[0-9a-f]{40}$')
+    $dirty = (Invoke-Git -C $RepoDir status --porcelain -- docs/ai-assistant/training scripts/ladder | Out-String).Trim()
+    $statusOk = ($LASTEXITCODE -eq 0)
+    $hashes = [ordered]@{}
+    Get-ChildItem -LiteralPath $TrainingDir -Recurse -File -Filter *.py | Sort-Object FullName | ForEach-Object {
+        $hashes[$_.FullName.Substring($TrainingDir.Length + 1).Replace('\', '/')] = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()
+    }
+    return [ordered]@{ commit = $(if ($headOk) { $head } else { $null }); status_read = $statusOk; dirty = $dirty; files = $hashes }
+}
+function Read-Provenance {
+    $problems = @()
+    $source = Get-SourceState
+    if (-not $source.commit) { $problems += 'the checkout commit cannot be read' }
+    if (-not $source.status_read) { $problems += 'the checkout status cannot be read' }
+    if ($source.dirty) { $problems += "uncommitted changes in the training or launcher code: $($source.dirty)" }
+    $imageId = (Invoke-Docker image inspect $Image --format '{{.Id}}' | Out-String).Trim()
+    if ($imageId -notmatch '^sha256:[0-9a-f]{64}$') { $problems += "the image id of $Image cannot be read" }
+    $digests = (Invoke-Docker image inspect $Image --format '{{json .RepoDigests}}' | Out-String).Trim()
+    $helperId = (Invoke-Docker image inspect alpine --format '{{.Id}}' | Out-String).Trim()
+    $info = $null
+    try { $info = (Invoke-Docker info --format '{{json .}}' | Out-String) | ConvertFrom-Json } catch { }
+    if (-not $info.ID) { $problems += 'the Docker daemon identity cannot be read' }
+    $daemon = [ordered]@{}
+    foreach ($k in 'ID', 'Name', 'ServerVersion', 'OperatingSystem', 'KernelVersion', 'CgroupVersion', 'CgroupDriver', 'SwapLimit') { $daemon[$k] = $info.$k }
+    $script:Provenance = [ordered]@{ source = $source; image = [ordered]@{ tag = $Image; id = $imageId; repo_digests = $digests; helper_id = $helperId }; daemon = $daemon }
+    return $problems
 }
 
 function New-RunId { if ($RunId) { return $RunId } else { return (Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ') } }
@@ -368,7 +400,7 @@ if ($DryRun) {
         out_dir = $outDir
         docker_argv = @(if ($reasons.Count -eq 0) { Get-DockerArgv "ladder-$id" '/out-dir' $budget $avail })
         steps = @('preflight gate', 'keep awake', 'quit Docker Desktop if running', 'wsl --shutdown', 'wait for the Docker daemon inside the WSL distro',
-            'second gate read', 'check the image and the model cache are present offline', 'start sampler and watchdog', 'docker run', 'summary, marker, manifest')
+            'second gate read', 'check the image and the model cache are present offline', 'record source, image id and daemon', 'start sampler and watchdog', 'docker run', 'summary, marker, manifest')
     }
     if ($EvidenceMode) { $plan.evidence_mode = $EvidenceNotice }
     if ($GradientCheckpointing) { $plan.gradient_checkpointing = $CheckpointingNotice }
@@ -481,6 +513,11 @@ try {
     if ($reasons.Count -gt 0) { Refuse $reasons }
     Invoke-Docker image inspect $Image *> $null
     if ($LASTEXITCODE -ne 0) { Refuse @("image $Image is not present in $Distro; building it is a separate step") }
+    $unknown = @(Read-Provenance)
+    if ($unknown.Count -gt 0) { Refuse $unknown }
+    $script:RunImage = $script:Provenance.image.id   # run exactly what was recorded, not whatever the tag means later
+    Out-Json $script:Provenance (Join-Path $out 'provenance.json')
+    Log ("source {0}; image {1}; daemon {2}" -f $script:Provenance.source.commit, $script:RunImage, $script:Provenance.daemon.ID)
     $snapshot = "/c/hub/$ModelCacheDir/snapshots/$ModelRevision"
     Invoke-Docker run --rm --pull=never --network none -v "${ModelVolume}:/c:ro" alpine test -d $snapshot
     if ($LASTEXITCODE -ne 0) { Refuse @("pinned model revision is not in volume $ModelVolume; fetching it is a download that needs Nate's yes") }
@@ -601,6 +638,14 @@ finally {
         $problems = @(Complete-Bundle)
         if ($problems.Count -gt 0) { Write-Host ('MANIFEST DOES NOT VERIFY: ' + ($problems -join '; ')) -ForegroundColor Red; exit 5 }
     }
+}
+
+# The working tree is mounted live: a change during the run means the recorded source is not what ran.
+if ($script:Provenance) {
+    try {
+        $now = Get-SourceState
+        if ((($now | ConvertTo-Json -Depth 4) -ne ($script:Provenance.source | ConvertTo-Json -Depth 4))) { Fail 'the training or launcher code changed during the run' }
+    } catch { Fail "the source could not be re-read after the run: $_" }
 }
 
 # Terminal status. A child's own success never outranks anything the launcher saw go wrong.
