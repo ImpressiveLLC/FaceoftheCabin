@@ -238,7 +238,9 @@ body {
 .kpi-verdict span:not([data-state]) { border-bottom-color: var(--text-muted); }   /* Not current: no verdict, so no state colour */
 .kpi-verdict span[data-attn-chip] { border-bottom: 0; }
 .kpi-verdict button { scroll-margin: 8px 0; background: none; border: 0; padding: 4px 0; min-height: 32px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
-.kpi-verdict small { font-weight: 400; }
+.kpi-verdict-glyph { vertical-align: -2px; margin-right: 0.35em; }
+.kpi-verdict [data-attn-chip]::before { display: none; }   /* the control draws its own severity glyph in every theme */
+.kpi-verdict [data-attn-chip] { gap: 0; }
 .kpi-verdict-more { vertical-align: middle; margin-left: 3px; opacity: 0.8; }
 .kpi-verdict button[aria-expanded="true"] .kpi-verdict-more { transform: rotate(180deg); }
 .kpi-open { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }

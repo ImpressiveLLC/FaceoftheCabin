@@ -100,6 +100,7 @@ export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
     const severity = STATES.find(([k]) => k === band.state)[1];
     return [{ field, label: LABELS[field] ?? null, state: band.state, name: verdictWording(band.state, band.direction), severity,
       qualifier: SAMPLE_ONLY.has(field) ? "this reading" : null,
+      context: SAMPLE_ONLY.has(field) ? "This judges the one reading shown, not an average or a lasting condition." : null,
       title: `${ranges.join(". ")}. ${profile.note}` }];
   });
 }

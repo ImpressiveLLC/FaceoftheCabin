@@ -7666,7 +7666,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     ? order.entries[Math.min(order.entries.length - 1, (Math.floor(openIndex / columns) + 1) * columns - 1)].tile.deviceId : null;
   const detailPanel = shown && (
     <div id={detailId} className="reading-detail" role="region" aria-label="Reading ranges">
-      <strong>{shown.label}: {shown.verdict.name}{shown.verdict.severity && shown.verdict.severity !== shown.verdict.name ? ` (${shown.verdict.severity})` : ""}.</strong> {shown.verdict.title}{shown.footnote ? ` ${shown.footnote}.` : ""}
+      <strong>{shown.label}: {shown.verdict.name}{shown.verdict.severity && shown.verdict.severity !== shown.verdict.name ? ` (${shown.verdict.severity})` : ""}.</strong> {shown.verdict.title}{shown.verdict.context ? ` ${shown.verdict.context}` : ""}{shown.footnote ? ` ${shown.footnote}.` : ""}
     </div>
   );
   // One adjustment, once, only after a tap or key press that opens a reading (never on a refresh or a close): move the page

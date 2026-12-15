@@ -129,4 +129,9 @@ describe("card verdict control", () => {
     expect(css).toMatch(/\.reading-detail\s*\{\s*grid-column:\s*1 \/ -1/);
     expect(css).toMatch(/\.kpi-tile\[data-attn="alert"\] > svg \{ top: 22px; right: 22px; \}/);   // clear of the 6px corner marks
   });
+  it("the panel carries the sample context the control no longer shows, and the signal chip draws no second icon", () => {
+    const css = fs.readFileSync(path.resolve(__dirname, "styles.css"), "utf8");
+    expect(css).toMatch(/\.kpi-verdict \[data-attn-chip\]::before \{ display: none; \}/);
+    expect(fs.readFileSync(path.resolve(__dirname, "readingScale.js"), "utf8")).toContain("not an average or a lasting condition");
+  });
 });
