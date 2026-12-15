@@ -2067,5 +2067,30 @@ class StallWatcherTests(StallTraceCase):
                     self.assertEqual(list(dict.fromkeys(phases)), ["load", "train", "save"])
 
 
+class CgroupSnapshotTests(unittest.TestCase):
+    """The record keeps each limit and counter as read, so swap current, swap peak and swap max are never merged."""
+
+    def snapshot(self, files):
+        import ladder_rung
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                (Path(tmp) / name).write_text(text)
+            old, ladder_rung.CGROUP = ladder_rung.CGROUP, Path(tmp)
+            try:
+                return ladder_rung.cgroup_snapshot()
+            finally:
+                ladder_rung.CGROUP = old
+
+    def test_each_value_is_kept_apart_and_max_stays_a_word(self):
+        got = self.snapshot({"memory.max": "max\n", "memory.swap.max": "0\n", "memory.swap.current": "0\n",
+                             "memory.swap.peak": "630784\n", "memory.events": "oom 0\noom_kill 0\n"})
+        self.assertEqual((got["memory.max"], got["memory.swap.max"], got["memory.swap.current"], got["memory.swap.peak"]),
+                         ("max", "0", "0", "630784"))
+        self.assertEqual(got["memory.events"], {"oom": 0, "oom_kill": 0})
+
+    def test_unreadable_is_none_not_zero(self):
+        self.assertEqual(set(self.snapshot({}).values()), {None})
+
+
 if __name__ == "__main__":
     unittest.main()

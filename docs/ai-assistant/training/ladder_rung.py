@@ -60,6 +60,20 @@ def _read_events(path):
     return out
 
 
+def cgroup_snapshot():
+    """The limits and counters as the kernel reports them, each separately, for the record. An unreadable file is None,
+    never zero, and "max" is kept as the word. Evidence only: it decides nothing."""
+    def text(name):
+        try:
+            return (CGROUP / name).read_text().strip() or None
+        except OSError:
+            return None
+    snapshot = {name: text(name) for name in
+                ("memory.max", "memory.current", "memory.peak", "memory.swap.max", "memory.swap.current", "memory.swap.peak")}
+    snapshot["memory.events"] = _read_events(CGROUP / "memory.events") or None
+    return snapshot
+
+
 PHASE = "load"   # load -> train -> save; read by the watcher, set by PhaseCallback
 WATCHER = None   # the running Watcher, so a phase change takes one sample right at the boundary
 
@@ -392,7 +406,7 @@ def main(argv=None):
               "synthetic_only": True, "budget_bytes": args.budget_bytes, "ceiling_metric": args.ceiling_metric,
               "configuration_label": ladder.CEILING_METRICS[args.ceiling_metric],
               "cgroup_memory_max": _read_int(CGROUP / "memory.max"),
-              "oom_events_start": _read_events(CGROUP / "memory.events")}
+              "oom_events_start": _read_events(CGROUP / "memory.events"), "cgroup_at_start": cgroup_snapshot()}
     if args.gradient_checkpointing:
         record["configuration_label"] = ladder.CHECKPOINTING_LABEL
         record["gradient_checkpointing"] = {"requested": True, "active": False, "calls": 0, "expected_calls": None,
@@ -405,7 +419,7 @@ def main(argv=None):
         record.update(failure=f"memory {peak} ({args.ceiling_metric}) above {int(ladder.CEILING_FRACTION * 100)} percent of budget {effective} (effective)",
                       memory_peak_bytes=peak, wall_seconds=time.monotonic() - started,
                       oom_events=oom_delta(record["oom_events_start"], _read_events(CGROUP / "memory.events")),
-                      **watcher.breakdown(), **watcher.evidence())
+                      cgroup_at_end=cgroup_snapshot(), **watcher.breakdown(), **watcher.evidence())
         write_record(args.out, record)
         os._exit(3)
 
@@ -476,6 +490,7 @@ def main(argv=None):
         # None (not readable, or reset): judge_rung treats that as missing evidence
         record["oom_events"] = oom_delta(record["oom_events_start"], _read_events(CGROUP / "memory.events"))
         record["wall_seconds"] = time.monotonic() - started
+        record["cgroup_at_end"] = cgroup_snapshot()
         write_record(args.out, record)
     return 0 if record["completed"] else 2
 
