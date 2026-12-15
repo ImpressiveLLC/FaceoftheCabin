@@ -2834,6 +2834,8 @@ select option { background: var(--bg-secondary); color: var(--text); }
 [data-theme="clean"] .category-badge { background: #efe9fb; color: #5b2fb0; }
 /* The gold crest is pale on white; same hue, darker. */
 [data-theme="clean"] .nav-logo { filter: brightness(.72); }
+/* A hint faded with opacity drops under 4.5:1 on a white ground. */
+[data-theme="clean"] .mn-profile-hint { opacity: 1; }
 
 /* ═══════════════════════════════════════════════════════════════════
    SIGNAL THEME ([data-theme="signal"]) -- 2026-10-29, rebuilt from Nate's reference dashboards (the "Signal Room" Home Assistant

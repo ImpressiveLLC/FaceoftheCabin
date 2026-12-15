@@ -64,3 +64,35 @@ describe("Family Hub colors outside its style blocks (W-236)", () => {
     }
   });
 });
+
+// Opacity fades text toward the ground, which the token contrast checks above cannot see (W-237 found three).
+describe("Clean text faded with opacity (W-236)", () => {
+  const cabinCss = readFileSync(path.join(here, "styles.css"), "utf8");
+  const hubCss = styleBlocks(html).map((b) => b.css).join("\n");
+  const rules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  const names = (selector, target) => new RegExp(`${target}(?![\\w-])`).test(selector);
+  const opacityIn = (list) => list.map((r) => r.body.match(/(?:^|[;\s])opacity\s*:\s*([\d.]+)/)?.[1]).filter(Boolean).pop();
+  // A clean-scoped rule outranks the base rule; without either the text is solid.
+  const effectiveOpacity = (css, target) => {
+    const all = rules(css).filter((r) => names(r.selector, target));
+    return Number(opacityIn(all.filter((r) => r.selector.startsWith('[data-theme="clean"]')))
+      ?? opacityIn(all.filter((r) => !r.selector.includes("[data-theme"))) ?? 1);
+  };
+  const blend = (ink, ground, a) => "#" + [1, 3, 5]
+    .map((i) => Math.round(parseInt(ink.slice(i, i + 2), 16) * a + parseInt(ground.slice(i, i + 2), 16) * (1 - a))
+      .toString(16).padStart(2, "0")).join("");
+  const v = THEMES.clean.vars;
+
+  it.each([
+    ["Cabin profile hint", cabinCss, "\\.mn-profile-hint", v["--text-dim"]],
+    ["Family Hub brand line", hubCss, "#brand-sub", v["--accent"]],
+    ["Family Hub kid expander", hubCss, "\\.kid-compact-expand", v["--accent"]],
+  ])("%s keeps 4.5:1 as drawn", (_, css, target, ink) => {
+    expect(rules(css).some((r) => names(r.selector, target))).toBe(true);
+    for (const ground of [v["--bg"], v["--bg-secondary"]]) {
+      const drawn = blend(ink, ground, effectiveOpacity(css, target));
+      expect(contrastRatio(drawn, ground), `${drawn} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

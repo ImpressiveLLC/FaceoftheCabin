@@ -221,6 +221,8 @@
     }
     /* The gold crest is pale on white; same hue, darker. */
     [data-theme="clean"] :is(.auth-crest, #brand-crest, .title-crest) { filter:brightness(.72); }
+    /* Text faded with opacity drops under 4.5:1 on a white ground. */
+    [data-theme="clean"] :is(#brand-sub, .kid-compact-expand) { opacity:1; }
 
     html, body {
       width:100%; height:100%;
