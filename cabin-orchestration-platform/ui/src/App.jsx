@@ -6,7 +6,7 @@ import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, v
 import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
-import { readingScales } from "./readingScale";
+import { readingVerdicts } from "./readingScale";
 import "./releaseIdentity";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
@@ -7623,7 +7623,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
             <KpiTile key={tile.deviceId} {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
-              scales={isOutdoorDevice(entry.d) ? [] : readingScales(entry.d, locDevices, tempUnit)}
+              verdicts={isOutdoorDevice(entry.d) ? [] : readingVerdicts(entry.d, locDevices, tempUnit)}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
@@ -8100,7 +8100,7 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
-    sourceCue, footnote, bandCue, scales = [] }) {
+    sourceCue, footnote, bandCue, verdicts = [] }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
@@ -8117,6 +8117,9 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
     setActivePanel("DEVICE_MANAGER");
   };
   const cfg = deviceId ? displayConfigs?.[deviceId] : null;
+  // The humidity pilot cue, where bound, is the verdict for that card.
+  const shownVerdicts = bandCue ? [] : verdicts;
+  const worst = ["alert", "watch"].find(s => shownVerdicts.some(v => v.state === s));
 
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
@@ -8128,6 +8131,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
     <div
       className={`kpi-tile kpi-${stCls} ${outdoor ? "kpi-outdoor" : ""} ${reorderMode ? "reorder-card" : ""} ${reorderMode && !isPinned ? "kpi-movable" : ""} ${drag?.dragging ? "kpi-dragging" : ""} ${drag?.isOver ? "drag-over-card" : ""}`}
       data-tile-id={drag?.tileId}
+      data-attn={signal ? worst : undefined}
       onPointerDown={drag?.onPointerDown}
       onClickCapture={drag?.onClickCapture}
       onContextMenu={drag?.onContextMenu}
@@ -8150,23 +8154,20 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       </div>
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
-      {footnote && <div className="kpi-footnote">{footnote}</div>}
+      {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
+      {shownVerdicts.map(v => (
+        <div className="kpi-verdict" key={v.field} title={footnote ? `${v.title} ${footnote}.` : v.title}>
+          <span data-state={v.state} data-attn-chip={signal ? v.state : undefined}>
+            {shownVerdicts.length > 1 && v.label ? `${v.label}: ` : ""}{v.name}
+          </span>
+        </div>
+      ))}
       {bandCue && (
         <div className="kpi-footnote" title={bandCue.title}>
           <span data-attn-chip={signal ? bandCue.attn : undefined}>{bandCue.text}</span>
           {bandCue.age && <div>{bandCue.age}</div>}
         </div>
       )}
-      {scales.map(scale => (
-        <ul className="kpi-scale" key={scale.field} title={scale.title} aria-label={`${scale.field.replace("_", " ")} ranges`}>
-          {scale.rows.map(row => (
-            <li key={row.state} data-state={row.state} className={row.here ? "here" : undefined}>
-              <b>{row.name}</b> {row.range}{row.here && <span> · last value</span>}
-            </li>
-          ))}
-          {scale.note && <li className="kpi-scale-note">{scale.note}</li>}
-        </ul>
-      ))}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>
     </div>
   );
