@@ -24,3 +24,18 @@ Known limits, so a result is not read as more than it is:
 - Cabin UI live switching, hover walk, populated charts, camera and alert rows, real displays and devices, screen readers, Safari, 200 percent zoom and forced colours are `MANUAL` or `NOT_RUN`. Populated charts need fixtures that nobody has supplied.
 - The Tab walk proves an indicator exists, not that it is visible against the ground.
 - A run is evidence for the head it was run on and nothing else.
+
+## Populated chart check
+
+`chart-fixture.mjs` builds synthetic Sensor History data (8 temperature sensors, 30 days, no real device or reading). `chart-check.mjs` serves a Cabin UI build, answers its API calls from that fixture through the same guarded opener, and asserts: the device and per-sensor history fixtures were hit, the chart renders, there are 8 series with 8 distinct strokes, every line is at least 3:1 (WCAG 1.4.11) against the chart ground, and there are no page errors.
+
+The Cabin build must be same-origin or its calls never reach the fixture:
+
+```
+cd cabin-orchestration-platform/ui
+VITE_CABIN_API_BASE=. VITE_HOME_API_BASE=. npx vite build --outDir <dir>
+NODE_PATH=<playwright, axe-core, pngjs> node scripts/w237-visual/chart-check.mjs --ui <dir> --out <out> [--themes modern,clean]
+NODE_PATH=<same> node scripts/w237-visual/chart-check.mjs --ui <dir> --out <out> --selftest
+```
+
+`--selftest` proves the failure paths. Each negative control must fail with its expected reason code and no EXCEPTION code: THEME_IGNORED (an unknown theme on the real UI, and `clean` requested of a synthetic page fixed to Modern, so the control holds whether or not the UI under test registers Clean), MISSING_DATA, DEVICE_IDS (7 of 8 sensors), GROUND_UNKNOWN, COLOUR_UNPARSEABLE and CONTRAST_LOW (synthetic pages), and CONTRAST_NONFINITE (unit assertion). Positive controls: the populated UI and a synthetic composited ground must PASS. Legend, colour-vision separation, axis labels, hover and focus are not judged and stay MANUAL. A run is evidence for the build it was run on only.

@@ -947,5 +947,28 @@ function Read-Samples([string]$Csv, [switch]$Complete) {
             self.assertIn(flag, text)
 
 
+@unittest.skipUnless(PWSH and sys.platform == "win32", "Windows file-sharing semantics required")
+class RungCapTests(unittest.TestCase):
+    def rungs(self, *extra):
+        proc, p = plan(22, "-Run", *extra)
+        self.assertEqual(proc.returncode, 0)
+        argv = p["docker_argv"]
+        self.assertEqual(argv.count("--rungs"), 1)
+        return argv[argv.index("--rungs") + 1]
+
+    def test_the_dry_run_plan_stops_at_256(self):
+        self.assertEqual(self.rungs(), "128,256")
+
+    def test_a_shorter_ladder_can_be_asked_for(self):
+        self.assertEqual(self.rungs("-Rungs", "128"), "128")
+
+    def test_anything_past_256_or_malformed_is_refused_with_no_plan(self):
+        for bad in ("128,256,512", "512", "1024", "256,128", "128, 256", ""):
+            with self.subTest(rungs=bad):
+                proc = run("-Run", "-DryRun", "-FakeAvailableBytes", str(22 * GIB), "-RunId", "t1", "-Rungs", bad)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertNotIn("docker_argv", proc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

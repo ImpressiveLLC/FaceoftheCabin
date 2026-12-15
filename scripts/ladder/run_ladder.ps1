@@ -59,6 +59,8 @@ param(
     [ValidateSet('original', 'anon_shmem')][string]$CeilingMetric = 'original',
     [ValidateSet('fixed', 'budget')][string]$ContainerCap = 'fixed',
     [ValidateSet('v1', 'v2', 'v2-stall')][string]$PagingRule = 'v1',
+    # Run 10 stops at 256: 512 is not to be retried, so the launcher cannot ask for it.
+    [ValidateSet('128', '128,256')][string]$Rungs = '128,256',
     [double]$PagingMaxTrainRefaultsPerSecond = -1,
     [string]$Image = 'fotc-dev-sft-r1:stage2',
     [string]$ModelVolume = 'fotc-hf-cache',
@@ -159,7 +161,7 @@ function Get-DockerArgv([string]$Name, [string]$OutDir, [int64]$Budget, [int64]$
         '-v', ((ConvertTo-WslPath $OutDir) + ':/out'),
         '-w', '/work', $Image,
         'python', 'ladder.py', 'run', '--model', 'pinned',
-        '--budget-bytes', "$Budget", '--out', '/out/ladder',
+        '--budget-bytes', "$Budget", '--out', '/out/ladder', '--rungs', $Rungs,
         '--ceiling-metric', $CeilingMetric,
         '--container-cap', $ContainerCap, '--container-memory-bytes', "$limit",
         '--paging-rule', $PagingRule,

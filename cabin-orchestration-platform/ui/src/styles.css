@@ -1623,6 +1623,11 @@ body {
   z-index: 200;
   min-width: 160px;
   box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  /* At 200% zoom the list is taller than the window: it scrolls so the last theme stays reachable by wheel. */
+  max-height: calc(100vh - 140px);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .theme-option {
   display: flex; align-items: center; gap: 8px;
@@ -2305,6 +2310,8 @@ select option { background: var(--bg-secondary); color: var(--text); }
 .helpdesk-message { display: flex; }
 .helpdesk-user { justify-content: flex-end; }
 .helpdesk-assistant { justify-content: flex-start; }
+.helpdesk-assistant:has(.helpdesk-edit) { flex-direction: column; align-items: flex-start; }
+.helpdesk-edit { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; min-height: 44px; font-size: 12px; }
 .helpdesk-bubble {
   max-width: 75%;
   padding: 10px 14px;
@@ -2840,6 +2847,18 @@ select option { background: var(--bg-secondary); color: var(--text); }
   [data-attn-chip], [data-theme="signal"] :is(.state-badge.state-ok, .state-badge.state-warn, .state-badge.state-late, .state-badge.state-unknown, .state-badge.state-alarm, .state-badge.state-offline, .state-badge.state-not-configured) { forced-color-adjust: none; background: Canvas; color: CanvasText; outline: 1px solid CanvasText; outline-offset: -1px; }
 }
 /* </attention-cues> */
+
+/* W-236 Clean: darker chart series and the one badge that paints its own dark ground. */
+:root[data-theme="clean"] {
+  --chart-1: #0559b3; --chart-2: #166d2f; --chart-3: #b35309; --chart-4: #c41e1e;
+  --chart-5: #6f42c1; --chart-6: #0a6e6e; --chart-7: #8a5a00; --chart-8: #a8327d;
+  --chart-base: #5f615b; --chart-base-2: #7a7c75;
+}
+[data-theme="clean"] .category-badge { background: #efe9fb; color: #5b2fb0; }
+/* The gold crest is pale on white; same hue, darker. */
+[data-theme="clean"] .nav-logo { filter: brightness(.72); }
+/* A hint faded with opacity drops under 4.5:1 on a white ground. */
+[data-theme="clean"] .mn-profile-hint { opacity: 1; }
 
 /* ═══════════════════════════════════════════════════════════════════
    SIGNAL THEME ([data-theme="signal"]) -- 2026-10-29, rebuilt from Nate's reference dashboards (the "Signal Room" Home Assistant
