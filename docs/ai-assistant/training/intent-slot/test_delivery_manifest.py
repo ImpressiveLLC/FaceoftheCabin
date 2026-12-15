@@ -22,7 +22,8 @@ def manifest():
 
 class DeliveryManifestTests(unittest.TestCase):
     def expected(self, **overrides):
-        args = dict(run_id=RUN, delivery_id=DELIVERY, row_count=3, rubric_version=RUBRIC)
+        args = dict(run_id=RUN, delivery_id=DELIVERY, row_count=3, rubric_version=RUBRIC,
+                    expected_manifest_sha256=hashlib.sha256(manifest()).hexdigest())
         args.update(overrides)
         return args
 
@@ -53,7 +54,8 @@ class DeliveryManifestTests(unittest.TestCase):
         raw = dm.build_delivery_manifest([built.packet_bytes], run_id=mapping["run_id"],
                                          delivery_id=DELIVERY, rubric_version=RUBRIC)
         dm.verify_delivery_manifest(raw, [built.packet_bytes], run_id=mapping["run_id"],
-                                    delivery_id=DELIVERY, row_count=2, rubric_version=RUBRIC)
+                                    delivery_id=DELIVERY, row_count=2, rubric_version=RUBRIC,
+                                    expected_manifest_sha256=hashlib.sha256(raw).hexdigest())
         for hidden in (b"src-", b"fam", b"cohort_sha256", b"crosswalk", b"mapping", b'"target"'):
             self.assertNotIn(hidden, raw)
 
@@ -98,7 +100,9 @@ class DeliveryManifestTests(unittest.TestCase):
             value = copy.deepcopy(good)
             edit(value)
             with self.subTest(index=index), self.assertRaises(ValueError):
-                dm.verify_delivery_manifest(bp.canonical_bytes(value), files(), **self.expected())
+                changed = bp.canonical_bytes(value)
+                dm.verify_delivery_manifest(changed, files(), **self.expected(
+                    expected_manifest_sha256=hashlib.sha256(changed).hexdigest()))
 
     def test_manifest_bytes_must_be_canonical_strict_json(self):
         good = bp.strict_loads(manifest())
@@ -106,7 +110,8 @@ class DeliveryManifestTests(unittest.TestCase):
         for raw in (pretty, bp.canonical_bytes(good) + b"\n", b"\xef\xbb\xbf" + bp.canonical_bytes(good),
                     b'{"a":1,"a":2}', b"[]", b"", b"\xff"):
             with self.subTest(raw=raw[:20]), self.assertRaises(ValueError):
-                dm.verify_delivery_manifest(raw, files(), **self.expected())
+                dm.verify_delivery_manifest(raw, files(), **self.expected(
+                    expected_manifest_sha256=hashlib.sha256(raw).hexdigest()))
 
     def test_malformed_packet_rows_rejected_even_when_digest_matches(self):
         bad_packets = [
@@ -133,9 +138,10 @@ class DeliveryManifestTests(unittest.TestCase):
         forged = {"format_version": 1, "run_id": RUN, "delivery_id": DELIVERY, "row_count": 1,
                   "files": [{"name": "packet-0001.jsonl", "sha256": hashlib.sha256(packets[0]).hexdigest()}],
                   "projection_fields": ["id", "text", "card_target"], "rubric_version": RUBRIC}
+        changed = bp.canonical_bytes(forged)
         with self.assertRaises(ValueError):
-            dm.verify_delivery_manifest(bp.canonical_bytes(forged), packets,
-                                        **self.expected(row_count=1))
+            dm.verify_delivery_manifest(changed, packets, **self.expected(
+                row_count=1, expected_manifest_sha256=hashlib.sha256(changed).hexdigest()))
 
     def test_builder_input_validation(self):
         good = dict(run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
@@ -166,11 +172,15 @@ class DeliveryManifestTests(unittest.TestCase):
         b = [line("5" * 32) + line("6" * 32), line("7" * 32)]
         raw_a = dm.build_delivery_manifest(a, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
         raw_b = dm.build_delivery_manifest(b, run_id="c" * 32, delivery_id="d" * 32, rubric_version=RUBRIC)
+        pin_b = hashlib.sha256(raw_b).hexdigest()
         with self.assertRaises(ValueError):
             dm.verify_delivery_manifest(raw_a, b, **self.expected())
         with self.assertRaises(ValueError):
             dm.verify_delivery_manifest(raw_b, b, **self.expected())
-        dm.verify_delivery_manifest(raw_b, b, **self.expected(run_id="c" * 32, delivery_id="d" * 32))
+        with self.assertRaises(ValueError):
+            dm.verify_delivery_manifest(raw_b, b, **self.expected(run_id="c" * 32, delivery_id="d" * 32))
+        dm.verify_delivery_manifest(raw_b, b, **self.expected(
+            run_id="c" * 32, delivery_id="d" * 32, expected_manifest_sha256=pin_b))
 
     def test_inputs_not_mutated_and_pure(self):
         packets = files()
@@ -179,6 +189,68 @@ class DeliveryManifestTests(unittest.TestCase):
         b = dm.build_delivery_manifest(packets, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
         self.assertEqual(a, b)
         self.assertEqual(packets, before)
+
+    def test_substitute_with_recomputed_hashes_fails_the_trusted_pin(self):
+        original_pin = hashlib.sha256(manifest()).hexdigest()
+        substitute = [line("1" * 32, text="synthetiC text") + line("2" * 32), line("3" * 32)]
+        forged = dm.build_delivery_manifest(substitute, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
+        self.assertEqual(len(forged), len(manifest()))
+        # Internally consistent and under the original IDs, but not the assigned build.
+        with self.assertRaisesRegex(ValueError, "pin"):
+            dm.verify_delivery_manifest(forged, substitute, **self.expected(expected_manifest_sha256=original_pin))
+        other = [line("5" * 32) + line("6" * 32), line("7" * 32)]
+        swapped = dm.build_delivery_manifest(other, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
+        with self.assertRaisesRegex(ValueError, "pin"):
+            dm.verify_delivery_manifest(swapped, other, **self.expected(expected_manifest_sha256=original_pin))
+        dm.verify_delivery_manifest(forged, substitute, **self.expected(
+            expected_manifest_sha256=hashlib.sha256(forged).hexdigest()))
+
+    def test_pin_must_be_a_lowercase_sha256_and_is_required(self):
+        raw = manifest()
+        for pin in (None, "", "A" * 64, "0" * 63, 7, b"0" * 64):
+            with self.subTest(pin=pin), self.assertRaises(ValueError):
+                dm.verify_delivery_manifest(raw, files(), **self.expected(expected_manifest_sha256=pin))
+        args = self.expected()
+        del args["expected_manifest_sha256"]
+        with self.assertRaises(TypeError):
+            dm.verify_delivery_manifest(raw, files(), **args)
+
+    def test_card_target_must_pass_the_request_contract(self):
+        legit = {"device_name": "synthetic lamp", "location": "test room", "site": "test"}
+        packet = [line("1" * 32, card=legit)]
+        raw = dm.build_delivery_manifest(packet, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
+        dm.verify_delivery_manifest(raw, packet, run_id=RUN, delivery_id=DELIVERY, row_count=1,
+                                    rubric_version=RUBRIC, expected_manifest_sha256=hashlib.sha256(raw).hexdigest())
+        forbidden = [{**legit, "target": {"intent": "set_device_state"}}, {**legit, "label": "x"},
+                     {"target": {"intent": "x"}}, {}, {"device_name": 5}]
+        for card in forbidden:
+            bad = [line("1" * 32, card=card)]
+            with self.subTest(card=sorted(card)), self.assertRaises(ValueError) as caught:
+                dm.build_delivery_manifest(bad, run_id=RUN, delivery_id=DELIVERY, rubric_version=RUBRIC)
+            self.assertNotIn("set_device_state", str(caught.exception))
+            self.assertNotIn("synthetic lamp", str(caught.exception))
+            # The verifier refuses the same bytes even when a forged manifest carries their digest.
+            forged = {"format_version": 1, "run_id": RUN, "delivery_id": DELIVERY, "row_count": 1,
+                      "files": [{"name": "packet-0001.jsonl", "sha256": hashlib.sha256(bad[0]).hexdigest()}],
+                      "projection_fields": ["id", "text", "card_target"], "rubric_version": RUBRIC}
+            raw_forged = bp.canonical_bytes(forged)
+            with self.subTest(verify=sorted(card)), self.assertRaises(ValueError) as caught:
+                dm.verify_delivery_manifest(raw_forged, bad, run_id=RUN, delivery_id=DELIVERY, row_count=1,
+                                            rubric_version=RUBRIC,
+                                            expected_manifest_sha256=hashlib.sha256(raw_forged).hexdigest())
+            self.assertNotIn("set_device_state", str(caught.exception))
+
+    def test_equal_run_and_delivery_ids_refused_on_both_paths(self):
+        with self.assertRaises(ValueError):
+            dm.build_delivery_manifest(files(), run_id=RUN, delivery_id=RUN, rubric_version=RUBRIC)
+        forged = {"format_version": 1, "run_id": RUN, "delivery_id": RUN, "row_count": 3,
+                  "files": [{"name": f"packet-000{n}.jsonl", "sha256": hashlib.sha256(f).hexdigest()}
+                            for n, f in enumerate(files(), 1)],
+                  "projection_fields": ["id", "text", "card_target"], "rubric_version": RUBRIC}
+        raw = bp.canonical_bytes(forged)
+        with self.assertRaises(ValueError):
+            dm.verify_delivery_manifest(raw, files(), run_id=RUN, delivery_id=RUN, row_count=3,
+                                        rubric_version=RUBRIC, expected_manifest_sha256=hashlib.sha256(raw).hexdigest())
 
 
 if __name__ == "__main__":

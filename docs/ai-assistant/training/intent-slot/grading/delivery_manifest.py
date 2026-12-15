@@ -9,6 +9,7 @@ version from its own record; none is read from the manifest being verified.
 import hashlib
 import re
 
+from contract import request_content
 from .blind_packet import VERSION, canonical_bytes, strict_loads
 
 PROJECTION_FIELDS = ["id", "text", "card_target"]
@@ -35,6 +36,21 @@ def _rubric(value):
     return value
 
 
+def _assignment(run_id, delivery_id, rubric_version):
+    """One validator for the coordinator's assignment, used by build and verify."""
+    _opaque(run_id, "run ID")
+    _opaque(delivery_id, "delivery ID")
+    if run_id == delivery_id:
+        raise ValueError("run ID and delivery ID must differ")
+    _rubric(rubric_version)
+
+
+def _pin(value):
+    if type(value) is not str or not _HEX64.fullmatch(value):
+        raise ValueError("trusted manifest SHA-256 pin required")
+    return value
+
+
 def _count(value):
     if type(value) is not int or value < 1:
         raise ValueError("row count must be a positive integer")
@@ -56,6 +72,11 @@ def _packet_rows(packet_files, seen):
         _opaque(row["id"], "row id")
         if type(row["text"]) is not str or not (row["card_target"] is None or type(row["card_target"]) is dict):
             raise ValueError("packet row has wrong field types")
+        try:
+            request_content(row["text"], row["card_target"])
+        except Exception:
+            # Do not echo the row or the schema error: either may carry sensitive text.
+            raise ValueError("packet row fails the request contract") from None
         if row["id"] in seen:
             raise ValueError("duplicate row id")
         seen.add(row["id"])
@@ -73,11 +94,7 @@ def _inspect_files(packet_files):
 
 def build_delivery_manifest(packet_files, *, run_id, delivery_id, rubric_version):
     """Canonical manifest bytes (no terminal LF) derived from the exact packet bytes."""
-    _opaque(run_id, "run ID")
-    _opaque(delivery_id, "delivery ID")
-    if run_id == delivery_id:
-        raise ValueError("run ID and delivery ID must differ")
-    _rubric(rubric_version)
+    _assignment(run_id, delivery_id, rubric_version)
     total = _inspect_files(packet_files)
     return canonical_bytes({
         "format_version": VERSION, "run_id": run_id, "delivery_id": delivery_id,
@@ -88,18 +105,21 @@ def build_delivery_manifest(packet_files, *, run_id, delivery_id, rubric_version
 
 
 def verify_delivery_manifest(manifest_bytes, packet_files, *, run_id, delivery_id,
-                             row_count, rubric_version):
+                             row_count, rubric_version, expected_manifest_sha256):
     """Verify manifest and packet bytes against the coordinator's expected assignment.
 
-    Returns the parsed manifest, or raises ValueError. Never trusts the manifest for
-    its own expectations.
+    ``expected_manifest_sha256`` is the SHA-256 of the canonical manifest bytes taken
+    from the coordinator's own independent build record, never from the delivery. The
+    digests inside the manifest only show internal consistency; this pin is what ties
+    the bytes to the assigned build. Returns the parsed manifest, or raises ValueError.
     """
-    _opaque(run_id, "run ID")
-    _opaque(delivery_id, "delivery ID")
-    _rubric(rubric_version)
+    _assignment(run_id, delivery_id, rubric_version)
     _count(row_count)
+    _pin(expected_manifest_sha256)
     if type(manifest_bytes) is not bytes:
         raise ValueError("manifest must be bytes")
+    if hashlib.sha256(manifest_bytes).hexdigest() != expected_manifest_sha256:
+        raise ValueError("manifest differs from the trusted pin")
     value = strict_loads(manifest_bytes)
     if canonical_bytes(value) != manifest_bytes:
         raise ValueError("manifest is not canonical bytes")
