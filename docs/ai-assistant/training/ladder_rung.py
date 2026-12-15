@@ -74,6 +74,7 @@ def cgroup_snapshot():
     return snapshot
 
 
+SWAP_LIMIT_CHANGES_KEPT = 10
 PHASE = "load"   # load -> train -> save; read by the watcher, set by PhaseCallback
 WATCHER = None   # the running Watcher, so a phase change takes one sample right at the boundary
 
@@ -149,6 +150,15 @@ class Watcher(threading.Thread):
         self.peak = 0
         self.swap_peak = None          # None until memory.swap.current has been read: unread is not zero
         self.swap_missing = 0
+        # The swap LIMIT, read on every sample. Run 10B recorded memory.swap.max going from 0 to max inside a rung although the
+        # container was started with no swap, so the first reading, every change (first ones kept, with phase and time) and the
+        # reads that failed are all recorded. Evidence only: it decides nothing and no rule reads it.
+        self.swap_limit_first = None
+        self.swap_limit_last = None
+        self.swap_limit_reads = 0
+        self.swap_limit_missing = {}   # phase -> reads that failed
+        self.swap_limit_changes = []   # first SWAP_LIMIT_CHANGES_KEPT changes
+        self.swap_limit_change_count = 0
         self.pressure_samples = []     # (phase, monotonic time, memory and io stall totals)
         self.kernel_peak = None        # the kernel's memory.peak: catches excursions between samples (container-wide)
         self.kernel_peak_start = _read_int(CGROUP / "memory.peak")
@@ -188,6 +198,7 @@ class Watcher(threading.Thread):
         for key, attr in (("anon", "anon_peak"), ("file", "file_peak")):
             if key in stat and (getattr(self, attr) is None or stat[key] > getattr(self, attr)):
                 setattr(self, attr, stat[key])
+        self._read_swap_limit()
         swap = _read_int(CGROUP / "memory.swap.current")
         if swap is None:
             self.swap_missing += 1
@@ -221,6 +232,25 @@ class Watcher(threading.Thread):
         if self.ceiling and judged > self.ceiling:
             self.on_breach(judged)
 
+    def _read_swap_limit(self):
+        try:
+            text = (CGROUP / "memory.swap.max").read_text().strip() or None
+        except OSError:
+            text = None
+        if text is None:
+            self.swap_limit_missing[PHASE] = self.swap_limit_missing.get(PHASE, 0) + 1
+            return
+        self.swap_limit_reads += 1
+        if self.swap_limit_first is None:
+            self.swap_limit_first = text
+        elif text != self.swap_limit_last:
+            self.swap_limit_change_count += 1
+            if len(self.swap_limit_changes) < SWAP_LIMIT_CHANGES_KEPT:
+                self.swap_limit_changes.append({"from": self.swap_limit_last, "to": text, "phase": PHASE,
+                                                "seconds_since_start": round(time.monotonic() - self.clock_start[1], 3),
+                                                "read_number": self.swap_limit_reads})
+        self.swap_limit_last = text
+
     def peak_now(self, cur, rss, stat):
         """The figure the ceiling is judged on, per --ceiling-metric. `original` is the larger of memory.current and RSS.
         `anon_shmem` is cgroup anon plus shmem; if memory.stat cannot be read it falls back to the original figure (the
@@ -251,7 +281,12 @@ class Watcher(threading.Thread):
         with self.lock:
             pressure = ladder.pressure_summary(list(self.pressure_samples), judged=self.stall_judged)
         return {"pressure": pressure, "kernel_memory_peak_bytes": self.kernel_peak, "kernel_memory_peak_at_start_bytes": self.kernel_peak_start,
-                "swap_peak_bytes": self.swap_peak, "swap_missing_samples": self.swap_missing}
+                "swap_peak_bytes": self.swap_peak, "swap_missing_samples": self.swap_missing,
+                "swap_limit": {"first_read": self.swap_limit_first, "last_read": self.swap_limit_last,
+                               "readable_samples": self.swap_limit_reads, "unreadable_samples_by_phase": dict(self.swap_limit_missing),
+                               "change_count": self.swap_limit_change_count, "changes_kept": list(self.swap_limit_changes),
+                               "note": "A limit that changed means swap was not capped for the whole run, even when no swap was used. "
+                                       "Not used by any stop rule."}}
 
     def run(self):
         while not self.stop.is_set():

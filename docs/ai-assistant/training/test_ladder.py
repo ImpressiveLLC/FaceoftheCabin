@@ -1092,6 +1092,79 @@ class PressureWatcherTests(unittest.TestCase):
         self.assertIn("pressure", watcher.evidence())   # the ceiling-breach record uses evidence()
 
 
+class SwapLimitRecordTests(unittest.TestCase):
+    """Run 10B: memory.swap.max read 0 at the start of a rung and max at its end. The limit is now read on every sample so the
+    first reading, the first changes (with phase and time) and the reads that failed are in the record. Evidence only."""
+
+    def watcher(self, swap_max):
+        import ladder_rung
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(setattr, ladder_rung, "PHASE", "load")
+        self.addCleanup(setattr, ladder_rung, "CGROUP", ladder_rung.CGROUP)
+        ladder_rung.CGROUP = Path(tmp.name)
+        self.dir = Path(tmp.name)
+        if swap_max is not None:
+            (self.dir / "memory.swap.max").write_text(swap_max)
+        return ladder_rung.Watcher(10 ** 12, 0.9, lambda peak: None)
+
+    def limit(self, watcher):
+        return watcher.evidence()["swap_limit"]
+
+    def test_a_steady_limit_has_no_changes(self):
+        watcher = self.watcher("0\n")
+        for _ in range(3):
+            watcher.sample()
+        got = self.limit(watcher)
+        self.assertEqual((got["first_read"], got["last_read"], got["readable_samples"], got["change_count"]), ("0", "0", 3, 0))
+        self.assertEqual((got["changes_kept"], got["unreadable_samples_by_phase"]), ([], {}))
+
+    def test_the_first_change_keeps_both_limits_with_phase_and_time(self):
+        watcher = self.watcher("0\n")
+        watcher.sample()
+        watcher.set_phase("train")
+        (self.dir / "memory.swap.max").write_text("max\n")
+        watcher.sample()
+        watcher.set_phase("save")
+        got = self.limit(watcher)
+        self.assertEqual((got["first_read"], got["last_read"], got["change_count"]), ("0", "max", 1))
+        [change] = got["changes_kept"]
+        self.assertEqual((change["from"], change["to"], change["phase"]), ("0", "max", "train"))
+        self.assertGreaterEqual(change["seconds_since_start"], 0)
+        self.assertIn("not capped", got["note"])
+
+    def test_only_the_first_changes_are_kept_but_all_are_counted(self):
+        import ladder_rung
+        watcher = self.watcher("0\n")
+        watcher.sample()
+        for i in range(ladder_rung.SWAP_LIMIT_CHANGES_KEPT + 5):
+            (self.dir / "memory.swap.max").write_text("max\n" if i % 2 == 0 else "0\n")
+            watcher.sample()
+        got = self.limit(watcher)
+        self.assertEqual(got["change_count"], ladder_rung.SWAP_LIMIT_CHANGES_KEPT + 5)
+        self.assertEqual(len(got["changes_kept"]), ladder_rung.SWAP_LIMIT_CHANGES_KEPT)
+
+    def test_an_unreadable_limit_is_counted_by_phase_and_is_never_zero(self):
+        watcher = self.watcher(None)
+        watcher.sample()
+        watcher.set_phase("train")
+        got = self.limit(watcher)
+        self.assertEqual((got["first_read"], got["last_read"], got["readable_samples"]), (None, None, 0))
+        self.assertEqual(got["unreadable_samples_by_phase"], {"load": 2, "train": 1})
+        (self.dir / "memory.swap.max").write_text("0\n")
+        watcher.sample()
+        got = self.limit(watcher)
+        self.assertEqual((got["first_read"], got["change_count"]), ("0", 0))   # a first readable value is not a change
+
+    def test_the_limit_does_not_touch_any_stop_rule_or_the_existing_swap_fields(self):
+        watcher = self.watcher("max\n")
+        (self.dir / "memory.swap.current").write_text("0\n")
+        watcher.sample()
+        evidence = watcher.evidence()
+        self.assertEqual((evidence["swap_peak_bytes"], evidence["swap_missing_samples"]), (0, 0))
+        self.assertIn("swap_limit", evidence)
+
+
 class PressureNeverJudgesTests(unittest.TestCase):
     """No verdict under v1 or v2 may consume this evidence. Only rule v2-stall reads it, in stall_reasons."""
 
