@@ -29,6 +29,17 @@ describe("color literal scan", () => {
     `)).toEqual([]);
   });
 
+  it("does not excuse a base selector because it shares a list with a theme-scoped one", () => {
+    expect(literals(`
+      .a, [data-theme="pacman"] .b { color: #111 }
+      .c:not([data-theme="pacman"]) { color: #222 }
+      @media print { .d,
+        [data-theme="signal"] .e { color: #333 } }
+      [data-theme="signal"] :is(.f, .g), [data-theme="pacman"] .h { color: #444 }
+      [data-theme="signal"] { .i, .j { color: #555 } }
+    `)).toEqual(["#111", "#222", "#333"]);
+  });
+
   it("still reports a literal that is not a variable inside :root", () => {
     expect(literals(":root { color: #fff; }")).toEqual(["#fff"]);
   });
