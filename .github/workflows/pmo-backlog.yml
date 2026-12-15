@@ -1,0 +1,22 @@
+name: PMO backlog integrity
+on:
+  pull_request:
+    paths:
+      - docs/governance/backlog.md
+      - .claude/skills/orchestration-hub-wingman/scripts/pmo-build*.mjs
+      - .claude/skills/orchestration-hub-wingman/assets/pmo-template.html
+      - .github/workflows/pmo-backlog.yml
+permissions:
+  contents: read
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the WSJF table and render the dashboard
+        run: |
+          scripts=.claude/skills/orchestration-hub-wingman/scripts
+          node --test "$scripts/pmo-build.test.mjs"
+          node "$scripts/pmo-build.mjs" --check
+          node "$scripts/pmo-build.mjs" --out "$RUNNER_TEMP/pmo.html"
