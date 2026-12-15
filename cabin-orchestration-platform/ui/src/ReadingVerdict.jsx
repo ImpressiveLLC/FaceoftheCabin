@@ -10,7 +10,7 @@ export default function ReadingVerdict({ verdict, measurement, showLabel, signal
   return (
     <div className="kpi-verdict">
       <button type="button" aria-label={spoken} aria-expanded={open} aria-controls={open ? detailId : undefined}
-        onPointerDown={stop} onKeyDown={stop} onClick={(event) => { stop(event); onToggle(); }}>
+        onPointerDown={stop} onKeyDown={stop} onClick={(event) => { stop(event); onToggle(event.currentTarget); }}>
         <span data-state={verdict.state ?? undefined} data-attn-chip={signal ? verdict.state ?? undefined : undefined}>
           {which}{verdict.name}
         </span>

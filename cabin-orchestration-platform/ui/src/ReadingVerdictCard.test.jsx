@@ -68,15 +68,17 @@ describe("card verdict control", () => {
       const button = verdict();
       button.focus();
       fireEvent.click(button);
-      expect(scroll).toHaveBeenCalledTimes(1);
-      expect(scroll.mock.contexts[0]).toBe(detail());
+      expect(scroll).toHaveBeenCalledTimes(2);
+      expect(scroll.mock.contexts[0]).toBe(detail());   // the ranges come into view,
+      expect(scroll.mock.contexts[1]).toBe(button);     // then the focused control, so it is never left out of sight
       expect(document.activeElement).toBe(button);
 
       await goStale();
-      expect(scroll).toHaveBeenCalledTimes(1);   // a poll that changes the card does not move the page
+      expect(scroll).toHaveBeenCalledTimes(2);   // a poll that changes the card does not move the page
 
-      fireEvent.click(button);                    // closing does not scroll
-      expect(scroll).toHaveBeenCalledTimes(1);
+      fireEvent.click(button);                    // closing keeps the control in view and nothing else
+      expect(scroll).toHaveBeenCalledTimes(3);
+      expect(scroll.mock.contexts[2]).toBe(button);
     } finally { delete Element.prototype.scrollIntoView; }
   });
 
@@ -84,5 +86,6 @@ describe("card verdict control", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "styles.css"), "utf8");
     expect(css).toMatch(/\.kpi-verdict span:not\(\[data-state\]\)\s*\{\s*border-bottom-color:\s*var\(--text-muted\)/);
     expect(css).toMatch(/\.reading-detail\s*\{\s*scroll-margin-bottom:\s*76px/);
+    expect(css).toMatch(/\.kpi-tile\[data-attn="alert"\] > svg \{ top: 22px; right: 22px; \}/);   // clear of the 6px corner marks
   });
 });

@@ -7615,9 +7615,9 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const checkinStatuses = useCheckinStatuses(locCfg.apiBase, auth?.authedFetch);
   // One detail region for the whole grid: a card opening its own would stretch its row.
   const [openReading, setOpenReading] = useState(null);
-  // Set only by an explicit tap or key press that opens a reading, never by a refresh, so the panel is brought into
-  // view once and a later poll cannot move the page.
-  const revealRef = useRef(false);
+  // Set only by an explicit tap or key press on a verdict, never by a refresh, so the page moves once and a later
+  // poll cannot move it. Holds the control that was used.
+  const revealRef = useRef(null);
   const detailId = `reading-detail-${locCfg.id}`;
   // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
   const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
@@ -7632,13 +7632,16 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const openEntry = openReading && kpiEntries.find(e => e.tile.deviceId === openReading.deviceId);
   const openVerdict = openEntry && verdictsFor(openEntry.d).find(v => v.field === openReading.field);
   const shown = openVerdict && { verdict: openVerdict, label: openEntry.tile.label, footnote: openEntry.tile.footnote };
-  const detailOpen = Boolean(shown);
   useEffect(() => {
-    if (!revealRef.current || !detailOpen) return;
-    revealRef.current = false;
+    const reveal = revealRef.current;
+    if (!reveal) return;
+    revealRef.current = null;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    document.getElementById(detailId)?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
-  }, [openReading, detailOpen, detailId]);
+    // On open the ranges come into view; the control that has focus is brought back last, so when both cannot fit the
+    // focused control stays visible (opening or closing can otherwise leave it scrolled out of sight).
+    if (reveal.opening) document.getElementById(detailId)?.scrollIntoView?.({ block: "nearest", behavior: "auto" });
+    if (reveal.trigger?.isConnected) reveal.trigger.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [openReading, detailId]);
 
   return (
     <div className="location-section">
@@ -7671,9 +7674,9 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
               verdicts={verdictsFor(entry.d)}
               openField={openReading?.deviceId === tile.deviceId ? openReading.field : null}
               detailId={detailId}
-              onToggleReading={field => {
+              onToggleReading={(field, trigger) => {
                 const closing = openReading?.deviceId === tile.deviceId && openReading.field === field;
-                revealRef.current = !closing;
+                revealRef.current = { trigger, opening: !closing };
                 setOpenReading(closing ? null : { deviceId: tile.deviceId, field });
               }}
               drag={order.drag.tileProps(tile.deviceId)}
@@ -8218,7 +8221,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
       {shownVerdicts.map(v => (
         <ReadingVerdict key={v.field} verdict={v} measurement={effectiveLabel} showLabel={shownVerdicts.length > 1} signal={signal}
-          open={openField === v.field} detailId={detailId} onToggle={() => onToggleReading(v.field)} />
+          open={openField === v.field} detailId={detailId} onToggle={trigger => onToggleReading(v.field, trigger)} />
       ))}
       {bandCue && (
         <div className="kpi-footnote" title={bandCue.title}>
