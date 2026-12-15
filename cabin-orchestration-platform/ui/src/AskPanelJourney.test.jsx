@@ -158,7 +158,7 @@ describe("Ask panel journeys (Tier 1, scripted stub)", () => {
     net.assertNoViolations();
     const m = observeJourney(document.body);
     expect(m).toEqual({ userTurns: 1, clarifications: 0, citationShown: false, recoveryOffered: false, finalAnswerShown: true, errorVisible: false });
-    recorder.record("source-gap-recovery", m, { productCapability: "GAP", gap: "no useful recovery guidance when no source supports the answer" });
+    recorder.record("source-gap-recovery", m, { productCapability: "GAP", gap: "no guidance on why no source supports the answer; the panel only offers to edit the question" });
   });
 
   it("Model unavailable: fallback note shown and sources still listed", async () => {
@@ -253,5 +253,69 @@ describe("Ask journey network guards", () => {
     expect(net.authedFetch).not.toHaveBeenCalled();
     expect(() => net.assertNoViolations()).toThrow(/global-fetch/);
     recorder.guardPassed("global-fetch-fallback");
+  });
+});
+
+describe("Edit question (uncited answer and failed request)", () => {
+  const box = () => screen.getByPlaceholderText("Ask a question…");
+  const edit = () => screen.getByRole("button", { name: "Edit question" });
+  const sent = (net) => net.authedFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+
+  it("Source gap: restores the exact question and focuses it; only the resubmit sends", async () => {
+    const q = "What is the warranty on the dehumidifier?";
+    const reworded = "Which dehumidifier manual is on file?";
+    const net = scriptedNetwork(vi, [
+      { question: q, body: answer(q, "I don't know.", { sources: [] }) },
+      { question: reworded, body: answer(reworded, "The basement one.", { sources: [DEADMAN] }) },
+    ]);
+    renderPanel(signedIn(net));
+
+    ask(q);
+    await settled();
+    fireEvent.click(edit());
+    expect(box().value).toBe(q);
+    expect(document.activeElement).toBe(box());
+    expect(net.authedFetch).toHaveBeenCalledTimes(1);
+    expect(bubbles("assistant")[0].textContent).toBe("I don't know.");
+
+    ask(reworded);
+    await screen.findByText("The basement one.");
+    expect(sent(net)).toEqual([{ question: q }, { question: reworded }]);
+    net.assertNoViolations();
+  });
+
+  it("Request failure: restores the question for a retry and never overwrites a new draft", async () => {
+    const q = "Is the CO sensor online?";
+    const net = scriptedNetwork(vi, [
+      { question: q, status: 503, body: "Service Unavailable" },
+      { question: q, body: answer(q, "Yes, it reported a minute ago.") },
+    ]);
+    renderPanel(signedIn(net));
+
+    ask(q);
+    await screen.findByText("Service Unavailable");
+    fireEvent.change(box(), { target: { value: "something new" } });
+    fireEvent.click(edit());
+    expect(box().value).toBe("something new");
+    fireEvent.change(box(), { target: { value: "" } });
+    fireEvent.click(edit());
+    expect(box().value).toBe(q);
+    expect(document.activeElement).toBe(box());
+    expect(net.authedFetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await screen.findByText("Yes, it reported a minute ago.");
+    expect(sent(net)).toEqual([{ question: q }, { question: q }]);
+    net.assertNoViolations();
+  });
+
+  it("offers nothing on a cited answer", async () => {
+    const q = "What does the external dead-man monitor do?";
+    const net = scriptedNetwork(vi, [{ question: q, body: answer(q, "It alerts you.", { sources: [DEADMAN] }) }]);
+    renderPanel(signedIn(net));
+
+    ask(q);
+    await screen.findByText("It alerts you.");
+    expect(screen.queryByRole("button", { name: "Edit question" })).toBeNull();
   });
 });

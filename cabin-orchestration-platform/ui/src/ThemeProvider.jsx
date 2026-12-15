@@ -495,6 +495,39 @@ export const THEMES = {
     // Layer hues, largest object -> smallest (see surfaceLayers.js / docs Visual system).
     layers: { hues: ['--accent', '--success', '#ffffff'], shadow: 'hard', edgeHue: 0, widths: ['3px', '3px', '2px'], tints: [0, 0.4, 0.5] },
   },
+
+  // Clean (W-236): off-white ground, white cards, ink text, hairlines. From the reference Nate supplied (intake R-CL-1, R-CL-2).
+  // Selectable only; "modern" stays the default. Same values in family-hub.html.
+  clean: {
+    id: "clean",
+    label: "Clean",
+    vars: {
+      "--bg":           "#f5f4ef",
+      "--bg-secondary": "#ffffff",
+      "--bg-tertiary":  "#eceae3",
+      "--surface":      "#ffffff",
+      "--border":       "#d8d6cd",
+      "--border-focus": "#6b6d66",
+      "--text":         "#11110f",
+      "--text-muted":   "#4f514c",
+      "--text-dim":     "#5f615b",
+      "--accent":       "#0559b3",
+      "--accent-hover": "#0457ad",
+      "--success":      "#166d2f",
+      "--warning":      "#8a5a00",
+      "--danger":       "#c41e1e",
+      "--font-display": "'Inter', system-ui, sans-serif",
+      "--font-mono":    "'JetBrains Mono', 'Fira Code', monospace",
+      "--radius":       "10px",
+      "--radius-sm":    "6px",
+      // Darker than the dark themes' hues so each still reads on white (attentionTokens.js).
+      "--attn-normal": "#084068", "--attn-normal-ink": "#ffffff",
+      "--attn-watch": "#8e740b", "--attn-watch-ink": "#ffffff",
+      "--attn-alert": "#711d14", "--attn-alert-ink": "#ffffff",
+      "--attn-cue-scale": "1",
+    },
+    layers: { hues: ['--accent', '--text', '--success'], tints: [0, 0, 0], edgeHue: 0 },
+  },
 };
 
 const STORAGE_KEY = "cabin-theme";
