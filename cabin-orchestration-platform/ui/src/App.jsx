@@ -48,7 +48,7 @@ import {
   AlertTriangle, CheckCircle, Circle, ArrowLeft,
   Eye, Edit2, UserPlus, Minus, ExternalLink,
   Radio, Clock, Battery, MapPin, GripVertical, BarChart2,
-  Lightbulb, ThumbsUp, ThumbsDown, ShoppingCart, Wrench, Send, Search, Bell,
+  Lightbulb, ThumbsUp, ThumbsDown, ShoppingCart, Wrench, Send, Search, Bell, Pencil,
   Wind, MessageCircle, Link2, Info, Cloud, CloudSun, DoorOpen, DoorClosed, Download, Power, Car
 } from "lucide-react";
 import "./styles.css";
@@ -1524,6 +1524,17 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState(null);
   const bottomRef = useRef(null);
+  const inputRef = useRef(null);
+  // Puts an earlier question back in the composer to be reworded. Sends nothing, and a draft already there stays.
+  const editQuestion = (earlier) => {
+    setQuestion(draft => (draft.trim() ? draft : earlier));
+    inputRef.current?.focus();
+  };
+  const editButton = (earlier) => (
+    <button type="button" className="btn-ghost helpdesk-edit" disabled={asking} onClick={() => editQuestion(earlier)}>
+      <Pencil size={13}/> Edit question
+    </button>
+  );
 
   useEffect(() => {
     // Optional chaining on the call itself, not just bottomRef.current --
@@ -1534,7 +1545,8 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
 
   const submit = async (e) => {
     e.preventDefault();
-    const q = question.trim();
+    const typed = question;
+    const q = typed.trim();
     if (!q || asking) return;
     setMessages(m => [...m, { role: "user", text: q }]);
     setQuestion("");
@@ -1557,9 +1569,10 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
         text: data.answer,
         sources: data.sources || [],
         answeredByModel: data.answeredByModel,
+        asked: typed,
       }]);
     } catch (err) {
-      setError(err.message || "Couldn't reach the Tiny Helpdesk.");
+      setError({ message: err.message || "Couldn't reach the Tiny Helpdesk.", asked: typed });
     } finally {
       setAsking(false);
     }
@@ -1606,6 +1619,7 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
                 </div>
               )}
             </div>
+            {m.role === "assistant" && !m.sources?.length && editButton(m.asked)}
           </div>
         ))}
         {asking && (
@@ -1616,10 +1630,12 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
         <div ref={bottomRef} />
       </div>
 
-      {error && <p className="add-place-error">{error}</p>}
+      {error && <p className="add-place-error">{error.message}</p>}
+      {error && editButton(error.asked)}
 
       <form className="helpdesk-input-row" onSubmit={submit}>
         <input
+          ref={inputRef}
           className="helpdesk-input"
           value={question}
           onChange={e => setQuestion(e.target.value)}
