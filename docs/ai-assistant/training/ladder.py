@@ -47,6 +47,7 @@ CEILING_FRACTION = 0.90
 STAGE2_PEAK_BYTES = round(14.21 * 1024 ** 3)   # measured Stage 2 peak; a real run must fit it under the ceiling
 CEILING_POLICY = "90 percent of the lower of the fixed usable budget and the container memory limit (Codex 7096272556)"
 CGROUP_MEMORY_MAX = Path("/sys/fs/cgroup/memory.max")
+CGROUP_SWAP_MAX = Path("/sys/fs/cgroup/memory.swap.max")
 HOST_WINDOW = "sampler lines added while the rung ran, plus the last one before it; chosen by position, not by clock"
 EVIDENCE_MODE_ON = "evidence mode on; not a qualification"
 EVIDENCE_MODE_CONTINUED = "evidence mode, paging-only failure continued; not a qualification"
@@ -466,6 +467,31 @@ def is_count(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
 
 
+def read_swap_limit(path=CGROUP_SWAP_MAX) -> dict:
+    """One reading of the container cgroup's memory.swap.max, taken here in the parent before any rung is started. The text is kept
+    as read ("0", "max" or a number). An unreadable file is `readable: False` with no value: it is never taken as zero. Evidence
+    only: no gate or stop rule reads it, and what the file holds here says nothing about limits set on an ancestor cgroup."""
+    try:
+        text = Path(path).read_text(encoding="utf-8").strip()
+    except OSError:
+        return {"readable": False, "read": None}
+    return {"readable": bool(text), "read": text or None}
+
+
+def swap_limit_boundary(container_start, rung_record) -> dict:
+    """Joins the parent's reading from before the rung with what the rung's own watcher saw, so a change before the watcher's first
+    sample (the boundary) is told apart from changes between samples (the rung's change_count)."""
+    sampled = (rung_record or {}).get("swap_limit")
+    start = (container_start or {}).get("read")
+    first = (sampled or {}).get("first_read")
+    return {"container_start": container_start, "sampled": sampled,
+            "changed_before_first_sample": None if start is None or first is None else start != first,
+            "note": "container_start is read once by the parent before any rung. changed_before_first_sample compares it with the "
+                    "watcher's first read (null when either is unreadable); sampled.change_count counts changes between samples. "
+                    "Observed values only: a changed finite limit does not mean swap was unlimited, and a value read here does not "
+                    "establish limits on an ancestor cgroup."}
+
+
 def cap_gate(budget_bytes, container_memory_bytes, cgroup_memory_max) -> list:
     """Admission for a real run: the container limit is declared, matches what the kernel enforces, and the ceiling under
     the effective budget still holds the measured Stage 2 peak."""
@@ -623,7 +649,7 @@ def host_start_gate(host_available_bytes) -> list:
 
 # ---------------------------------------------------------------- parent runner
 def run_ladder(*, rungs, budget_bytes, out_dir: Path, model="pinned", steps=3, rung_timeout=RUNG_TIMEOUT_SECONDS,
-               host_available_start=None, host_available_end_of_rung=None, host_log=None, ceiling_metric="original", container_cap="fixed", container_memory_bytes=None, paging_rule="v1", paging_limit=None, cgroup_memory_max=None, require_cgroup_evidence=False,
+               host_available_start=None, host_available_end_of_rung=None, host_log=None, ceiling_metric="original", container_cap="fixed", container_memory_bytes=None, paging_rule="v1", paging_limit=None, cgroup_memory_max=None, require_cgroup_evidence=False, swap_limit_reader=None,
                child_command=None, evidence_mode=False, gradient_checkpointing=False) -> dict:
     """Runs rungs in order in separate processes. `child_command(rung, rung_dir)` -> argv list (tests inject a stub).
     `host_available_end_of_rung(rung)` -> bytes or None, supplied by the operator's host reader.
@@ -666,6 +692,8 @@ def run_ladder(*, rungs, budget_bytes, out_dir: Path, model="pinned", steps=3, r
         summary["host_start_gate"] += cap_gate(budget_bytes, container_memory_bytes, cgroup_memory_max)
     if model != "pinned":
         summary["note"] = "synthetic tiny model: mechanics only, never host qualification"
+    container_swap_limit = (swap_limit_reader or read_swap_limit)()   # once, before any rung is started
+    summary["container_swap_limit_at_start"] = container_swap_limit
     stopped = bool(summary["host_start_gate"])
     if stopped:
         summary["stopped_at"] = "start gate"
@@ -721,7 +749,8 @@ def run_ladder(*, rungs, budget_bytes, out_dir: Path, model="pinned", steps=3, r
                      wall_seconds=round(record.get("wall_seconds", wall), 1),
                      memory_trace=summarize_trace(rung_dir / "memory-trace.csv"),
                      paging=record.get("paging") or paging_from_trace(rung_dir / "memory-trace.csv"),
-                     pressure=record.get("pressure"))   # recorded after the verdict above is already decided
+                     pressure=record.get("pressure"),   # recorded after the verdict above is already decided
+                     swap_limit=swap_limit_boundary(container_swap_limit, record))
         if stall_rule:
             entry["paging_stall"] = stall
         if gradient_checkpointing:

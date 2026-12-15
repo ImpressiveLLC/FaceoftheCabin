@@ -1092,6 +1092,83 @@ class PressureWatcherTests(unittest.TestCase):
         self.assertIn("pressure", watcher.evidence())   # the ceiling-breach record uses evidence()
 
 
+class ContainerSwapLimitBoundaryTests(unittest.TestCase):
+    """Codex HOLD on ab4a0a40: the parent reads memory.swap.max once, before any rung, so a change before the rung watcher's first
+    sample is told apart from a change between samples. Evidence only; nothing here reaches a verdict."""
+
+    def summary(self, reader, rung_limit, rungs=(128,)):
+        record = dict(good_record())
+        if rung_limit is not None:
+            record["swap_limit"] = rung_limit
+        order = []
+        def spy(rung, rung_dir):
+            order.append("child")
+            return stub(record)(rung, rung_dir)
+        def read():
+            order.append("parent")
+            return reader()
+        with tempfile.TemporaryDirectory() as tmp:
+            out = ladder.run_ladder(rungs=list(rungs), budget_bytes=BUDGET, out_dir=Path(tmp), model="pinned", child_command=spy,
+                                    host_available_start=8 * GIB, swap_limit_reader=read)
+        return out, order
+
+    def sampled(self, first, last=None, changes=0):
+        return {"first_read": first, "last_read": last or first, "readable_samples": 3, "unreadable_samples_by_phase": {},
+                "change_count": changes, "changes_kept": []}
+
+    def test_the_parent_reads_once_before_any_rung_is_started(self):
+        out, order = self.summary(lambda: {"readable": True, "read": "0"}, self.sampled("0"), rungs=(128, 256))
+        self.assertEqual(order, ["parent", "child", "child"])
+        self.assertEqual(out["container_swap_limit_at_start"], {"readable": True, "read": "0"})
+
+    def test_parent_zero_then_first_sample_max_is_a_change_before_the_first_sample(self):
+        out, _ = self.summary(lambda: {"readable": True, "read": "0"}, self.sampled("max", changes=0))
+        got = out["rungs"][0]["swap_limit"]
+        self.assertTrue(got["changed_before_first_sample"])
+        self.assertEqual(got["sampled"]["change_count"], 0)      # sampled changes stay separate from the boundary change
+        self.assertEqual(got["container_start"]["read"], "0")
+
+    def test_parent_zero_then_stable_zero_is_no_change_at_the_boundary(self):
+        out, _ = self.summary(lambda: {"readable": True, "read": "0"}, self.sampled("0"))
+        self.assertFalse(out["rungs"][0]["swap_limit"]["changed_before_first_sample"])
+
+    def test_parent_max_then_stable_max_is_no_change(self):
+        out, _ = self.summary(lambda: {"readable": True, "read": "max"}, self.sampled("max"))
+        self.assertFalse(out["rungs"][0]["swap_limit"]["changed_before_first_sample"])
+
+    def test_a_change_between_samples_is_counted_by_the_rung_and_not_at_the_boundary(self):
+        out, _ = self.summary(lambda: {"readable": True, "read": "0"}, self.sampled("0", "max", changes=1))
+        got = out["rungs"][0]["swap_limit"]
+        self.assertFalse(got["changed_before_first_sample"])
+        self.assertEqual(got["sampled"]["change_count"], 1)
+
+    def test_an_unreadable_parent_is_explicit_and_never_zero(self):
+        out, _ = self.summary(lambda: {"readable": False, "read": None}, self.sampled("0"))
+        self.assertEqual(out["container_swap_limit_at_start"], {"readable": False, "read": None})
+        self.assertIsNone(out["rungs"][0]["swap_limit"]["changed_before_first_sample"])
+
+    def test_a_rung_with_no_swap_limit_record_gives_null_not_a_pass_or_failure_signal(self):
+        out, _ = self.summary(lambda: {"readable": True, "read": "0"}, None)
+        self.assertIsNone(out["rungs"][0]["swap_limit"]["changed_before_first_sample"])
+        self.assertEqual(out["rungs"][0]["status"], "PASS")     # evidence only: the verdict is untouched
+
+    def test_the_note_records_observation_not_interpretation(self):
+        note = self.summary(lambda: {"readable": True, "read": "0"}, self.sampled("0"))[0]["rungs"][0]["swap_limit"]["note"]
+        self.assertIn("does not mean swap was unlimited", note)
+        self.assertIn("ancestor cgroup", note)
+
+    def test_the_real_reader_distinguishes_unreadable_from_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "memory.swap.max"
+            self.assertEqual(ladder.read_swap_limit(path), {"readable": False, "read": None})
+            path.write_text("0\n")
+            self.assertEqual(ladder.read_swap_limit(path), {"readable": True, "read": "0"})
+            path.write_text("max\n")
+            self.assertEqual(ladder.read_swap_limit(path), {"readable": True, "read": "max"})
+            path.write_text("")
+            self.assertEqual(ladder.read_swap_limit(path), {"readable": False, "read": None})
+
+
 class SwapLimitRecordTests(unittest.TestCase):
     """Run 10B: memory.swap.max read 0 at the start of a rung and max at its end. The limit is now read on every sample so the
     first reading, the first changes (with phase and time) and the reads that failed are in the record. Evidence only."""
@@ -1131,7 +1208,8 @@ class SwapLimitRecordTests(unittest.TestCase):
         [change] = got["changes_kept"]
         self.assertEqual((change["from"], change["to"], change["phase"]), ("0", "max", "train"))
         self.assertGreaterEqual(change["seconds_since_start"], 0)
-        self.assertIn("not capped", got["note"])
+        self.assertIn("between samples only", got["note"])
+        self.assertIn("does not establish ancestor", got["note"])
 
     def test_only_the_first_changes_are_kept_but_all_are_counted(self):
         import ladder_rung
@@ -1251,7 +1329,8 @@ class EvidenceModeTests(unittest.TestCase):
         self.assertEqual(sorted(summary), sorted(["kind", "model", "synthetic_only", "pinned_model", "qualification_decision",
                                                   "budget_bytes", "effective_budget_bytes", "ceiling_bytes", "ceiling_policy",
                                                   "cgroup_memory_max_bytes", "steps", "configuration", "rungs", "stopped_at",
-                                                  "host_window", "host_start_gate", "host_available_start", "complete"]))
+                                                  "host_window", "host_start_gate", "host_available_start", "complete",
+                                                  "container_swap_limit_at_start"]))
         self.assertEqual(sorted(summary["rungs"][1]), ["reasons", "rung", "status"])
 
     def test_paging_only_failure_continues_and_stays_a_failure(self):
@@ -2049,7 +2128,14 @@ class StallOtherRulesUnchangedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ladder.run_ladder(rungs=[128, 256, 512], budget_bytes=BUDGET, out_dir=Path(tmp), model="pinned",
                               host_available_start=8 * GIB, child_command=command, paging_rule=rule, paging_limit=limit)
-            text = (Path(tmp) / "summary.json").read_text(encoding="utf-8")
+            data = json.loads((Path(tmp) / "summary.json").read_text(encoding="utf-8"))
+        # The swap-limit evidence is the one addition (Codex 7745399342 option a); everything else must be byte for byte as before.
+        self.assertIn("container_swap_limit_at_start", data)
+        del data["container_swap_limit_at_start"]
+        for entry in data["rungs"]:
+            if "swap_limit" in entry:
+                del entry["swap_limit"]
+        text = json.dumps(data, indent=2, sort_keys=True) + "\n"
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def test_v1_and_v2_summaries_are_byte_for_byte_as_before(self):

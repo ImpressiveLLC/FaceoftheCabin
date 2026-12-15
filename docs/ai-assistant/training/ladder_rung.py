@@ -285,8 +285,10 @@ class Watcher(threading.Thread):
                 "swap_limit": {"first_read": self.swap_limit_first, "last_read": self.swap_limit_last,
                                "readable_samples": self.swap_limit_reads, "unreadable_samples_by_phase": dict(self.swap_limit_missing),
                                "change_count": self.swap_limit_change_count, "changes_kept": list(self.swap_limit_changes),
-                               "note": "A limit that changed means swap was not capped for the whole run, even when no swap was used. "
-                                       "Not used by any stop rule."}}
+                               "note": "Sampled reads of this container's memory.swap.max. change_count counts changes between samples only; the parent's "
+                                       "reading from before the rung is in the summary. Observed values, not an interpretation: a changed "
+                                       "finite limit does not mean swap was unlimited, and a value read here does not establish ancestor "
+                                       "limits. Not used by any stop rule."}}
 
     def run(self):
         while not self.stop.is_set():
