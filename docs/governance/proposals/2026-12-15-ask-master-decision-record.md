@@ -22,16 +22,35 @@ Status: record only, proposed by Cowork for Codex review. Snapshot 2026-12-15 11
 | Item | Status | Evidence |
 |---|---|---|
 | R10 `20261215T165115Z` | **NOT_RUN** (a start-condition failure, not a rung failure) | Empty ladder output, manifest verified by Codex. Memory headroom before and after WSL and Docker startup was 22.12 to 20.26 GiB against 21.79 required (Run 9 was 23.78 to 21.86) |
-| R10B `20261215T171225Z` | Launcher reports 128 and 256 PASS. Not yet independently graded by Cowork | Manifest SHA-256 `872225e41f0ae1ced3e2d23f1dcef142c056a18a3008a44b37d38a98be237f6f` verified by Codex (7743874060). Code is reviewing host and swap evidence |
+| R10B `20261215T171225Z` | Launcher reports 128 and 256 PASS; Code read the records (7743955376): 3 optimizer steps each, adapter reload-equal, 0 OOM, swap peak 0. Cowork read is static only | Manifest SHA-256 `872225e41f0ae1ced3e2d23f1dcef142c056a18a3008a44b37d38a98be237f6f` verified by Codex (7743874060). Code is reviewing host and swap evidence |
 | R9 `20261209T180450Z` | 128 PASS, 256 PASS, 512 FAIL solely on recorded swap (630784 bytes), 1024 and 2048 NOT_RUN | Codex 7575777727 |
 
 NOT_RUN for R10 is not counted as a failure of any rung and not as evidence about the configuration.
+
+## R9, R10, R10B independent read (static, from #656 comments only; Cowork has no host access)
+
+Sources: Code 7743955376 (read-only host evidence review), Codex 7743874060 and 7743969134, Codex 7575777727 (R9). Cowork did not open the run folder, recompute the manifest hash or read pressure traces row by row.
+
+| Question | Reading |
+|---|---|
+| Does R10B count as the repeat of R9 through 256? | Yes, as the authorized repeat under D4 (Codex 7743969134), for the exact C-gc configuration: gradient checkpointing in the rung only, `anon_shmem` ceiling, container limit 17,705,762,816 bytes, paging rule v2-stall, pinned commit b0c9da36. Two recorded passes through 256 for that configuration |
+| What it does not show | Any trainer without checkpointing (`train_sft.py` has none), model quality, a host maximum, 512 or above, the 2048-token plan, or long-run reliability. It says nothing about the real trainer path |
+| Headroom | About 1.59 GiB (10.7 percent) at 256 against the ceiling. Thin. Two passes show the same pass, not a stable margin on other boots |
+| Open uncertainty A | `memory.swap.max` read "0" at the start of rung 128 and "max" at its end, with no rung-code write and a launch flag that should hold it at 0. Swap peak and current stayed 0. Cause unknown. Until located, a hard swap cap cannot be relied on, which matches Codex's R11 goal |
+| `memory.peak` | Equals `memory.max` in both rungs (file cache fills it). Not a pass metric. `anon_shmem` is |
+| Start gate | WSL and Docker startup cost about 1.9 GiB in all three runs. R10 NOT_RUN (22.12 to 20.26 against 21.79) is a start-condition failure, not a rung failure. R10B passed the gate only because the first read was higher |
+
+**Reliance boundary (proposed):** the C-gc ladder may be cited as two recorded passes through 256 for that exact configuration and nothing broader. No reliance on a hard swap cap until uncertainty A is located. No reliance for any claim about the real trainer.
+
+**Remaining shared eval gates:** (1) swap-limit enforcement uncertainty A, now R11's goal; (2) trainer parity (gradient checkpointing flag in `train_sft.py`, an offline test that rung and trainer enable it the same way, a labelled trainer-path rung), proposed by Code as R12 prerequisite work; (3) launcher environment label (Ubuntu-24.04 versus Docker Desktop); (4) 512 swap cause unknown, still no 512; (5) the 256-token capacity pass cannot qualify the 2048-token plan (N9); (6) pre-launch headroom warning (Code draft PR, warning only, ETA 13:00).
+
+R11 is Codex's call: not a third identical blind repeat; its goal is to resolve the enforcement uncertainty. Nate is the launcher. Nothing here authorizes a launch.
 
 ## Final gate audit (replaces partial 7724214925; read at main `cd2529d4`)
 
 | Row | State now | Basis |
 |---|---|---|
-| N1 runtime | Superseded by the CPU-first ladder. R9 qualifying pass through 256 for the exact configuration; R10 NOT_RUN; R10B 128 and 256 reported PASS, grading pending. Capacity only, not trainer qualification, not model quality | above |
+| N1 runtime | Superseded by the CPU-first ladder. R9 and R10B: two recorded passes through 256 for the exact C-gc configuration; R10 NOT_RUN. Capacity only, not trainer qualification, not model quality | R10B section above |
 | N2 | Decided: defer (above) | 7725027395 |
 | N3 | Decided: B, preparation only | 7725043877 |
 | N4 | Closed 2026-11-20 | gates status file |
