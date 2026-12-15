@@ -46,7 +46,7 @@ describe("color literal scan", () => {
 });
 
 describe("Family Hub base rules (W-236)", () => {
-  it.skipIf(!hubPath)("write no color literal a theme could not repaint", () => {
+  it("write no color literal a theme could not repaint", () => {
     const html = readFileSync(hubPath, "utf8");
     const blocks = styleBlocks(html);
     expect(blocks.length).toBeGreaterThan(0);

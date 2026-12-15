@@ -1,7 +1,7 @@
 name: Cabin UI PR checks
 on:
   pull_request:
-    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', '.github/workflows/kiosk-cabin-ui.yml', 'docs/governance/verification/measurement-attention/**', 'docs/ontology.yaml', 'docs/ontology/**', 'scripts/ontology/**', 'docs/governance/proposals/2026-12-08-mobile-layout-acceptance.md']
+    paths: ['cabin-orchestration-platform/contracts/**', 'cabin-orchestration-platform/ui/**', 'family-hub/**', '.github/workflows/kiosk-cabin-ui.yml', 'docs/governance/verification/measurement-attention/**', 'docs/ontology.yaml', 'docs/ontology/**', 'scripts/ontology/**', 'docs/governance/proposals/2026-12-08-mobile-layout-acceptance.md']
 permissions:
   contents: read
 jobs:

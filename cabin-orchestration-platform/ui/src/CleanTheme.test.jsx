@@ -28,7 +28,7 @@ describe("Clean theme (W-236)", () => {
     }
   });
 
-  it.skipIf(!hubPath)("repaints every color variable the Family Hub base rules use", () => {
+  it("repaints every color variable the Family Hub base rules use", () => {
     const css = styleBlocks(html).map((b) => b.css).join("\n");
     const used = new Set([...html.matchAll(/var\((--c-[a-z0-9-]+)\)/g)].map((m) => m[1]));
     const block = css.match(/:root\[data-theme="clean"\]\s*\{([^}]*)\}/)[1];
@@ -36,26 +36,31 @@ describe("Clean theme (W-236)", () => {
     expect([...used].filter((n) => !painted.has(n))).toEqual([]);
   });
 
-  it.skipIf(!hubPath)("sets the same Family Hub variables as modern, which keeps none behind on a theme switch", () => {
+  it("sets the same Family Hub variables as modern, which keeps none behind on a theme switch", () => {
     const hub = familyHubThemes(html);
     expect(Object.keys(hub.clean.vars).sort()).toEqual(Object.keys(hub.modern.vars).sort());
   });
 });
 
 describe("Family Hub colors outside its style blocks (W-236)", () => {
-  it.skipIf(!hubPath)("markup built in script writes no color literal into a style attribute", () => {
+  it("markup built in script writes no color literal into a style attribute", () => {
     const found = [...html.matchAll(/style="[^"\n]*?(?:color|background|border)[a-z-]*:[^";]*?(?<!var\()(#[0-9a-fA-F]{3,8}\b|rgba?\([\d., ]+\))/g)]
       .map((m) => m[0]);
     expect(found).toEqual([]);
   });
 
-  // The pong game draws its own sky on a canvas and keeps its own chrome, so it is the one stylesheet left as it was.
-  it.skipIf(!hubPath)("linked stylesheets write no color literal", () => {
-    const dir = path.dirname(hubPath);
-    const sheets = [...html.matchAll(/<link[^>]+href="\.\/([\w-]+\.css)/g)].map((m) => m[1]);
-    expect(sheets).toContain("hub-activities.css");
-    for (const name of sheets.filter((n) => n !== "unicorn-pong.css" && existsSync(path.join(dir, n)))) {
-      expect(colorLiterals(readFileSync(path.join(dir, name), "utf8")).map((f) => `${name}: ${f.selector} ${f.literal}`)).toEqual([]);
+  // Left unchecked on purpose: the pong game draws its own sky and keeps its own chrome; the other two only declare
+  // font faces. Every other sheet the page links must be there to be read, or this fails.
+  const EXEMPT = ["unicorn-pong.css", "css2.css", "fonts/retro-fonts.css"];
+
+  it("linked stylesheets are all present and write no color literal", () => {
+    const sheets = [...html.matchAll(/<link\b[^>]*?href="(?:\.\/)?([^":]+?\.css)(?:\?[^"]*)?"/g)].map((m) => m[1]);
+    expect(sheets).toEqual(expect.arrayContaining(["hub-activities.css", "kiosk.css", "unicorn-pong-entry.css"]));
+    const required = sheets.filter((name) => !EXEMPT.includes(name));
+    expect(required.filter((name) => !existsSync(path.join(path.dirname(hubPath), name)))).toEqual([]);
+    for (const name of required) {
+      const css = readFileSync(path.join(path.dirname(hubPath), name), "utf8");
+      expect(colorLiterals(css).map((f) => `${name}: ${f.selector} ${f.literal}`)).toEqual([]);
     }
   });
 });
