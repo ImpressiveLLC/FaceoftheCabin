@@ -37,7 +37,9 @@ function unitFits(device, field) {
 // One air reading is not an average or a lasting event, so the card says which it judged.
 const SAMPLE_ONLY = new Set(["co2", "pm2_5"]);
 // Check-in states that mean the value on screen is known to be old.
-const KNOWN_STALE = new Set(["LATE", "MISSED"]);
+const KNOWN_STALE = { LATE: "The device is late checking in.", MISSED: "The device is not responding." };
+const staleReason = (device, checkinStatus) =>
+  (device.state !== "ONLINE" ? "The device is not online." : KNOWN_STALE[checkinStatus] ?? null);
 
 const inside = (n, r) =>
   (r.min === null || n > r.min || (r.minInclusive && n === r.min)) &&
@@ -60,10 +62,12 @@ const STATES = [["normal", "Normal"], ["watch", "Watch"], ["alert", "Alert"]];
 const UNITS = { humidity: "%", co2: " ppm", pm2_5: " µg/m³", voc_index: "", nox_index: "" };
 const LABELS = { temperature: "Temperature", humidity: "Humidity" };
 
-// One plain verdict per reading: [{ field, label, state, name, qualifier, title }]. title carries the ranges. A device
-// that is offline, late or not responding gets none.
+// One plain verdict per reading: [{ field, label, state, name, qualifier, title }]. title carries the ranges, the one
+// that applies first. A device that is offline, late or not responding keeps the control, says "Not current" and has no
+// state, so nothing is claimed about now and keyboard focus has somewhere to stay.
 export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
-  if (!device || device.state !== "ONLINE" || KNOWN_STALE.has(checkinStatus)) return [];
+  if (!device) return [];
+  const stale = staleReason(device, checkinStatus);
   return (FIELDS_BY_TYPE[device.type] || []).flatMap((field) => {
     const value = readingNumber(device.attributes?.[field]);
     const profile = data.profiles[SCALE_PROFILES[field]];
@@ -73,7 +77,11 @@ export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
     if (!band) return [];
     const unit = field === "temperature" ? `°${tempUnit}` : UNITS[field];
     const show = (n) => Math.round((field === "temperature" && tempUnit === "F" ? n * 9 / 5 + 32 : n) * 10) / 10;
-    const ranges = STATES.map(([state, name]) => {
+    if (stale) {
+      return [{ field, label: LABELS[field] ?? null, state: null, name: "Not current", qualifier: null,
+        title: `${stale} The reading shown is the last one received.` }];
+    }
+    const ranges = [...STATES].sort((a, b) => (b[0] === band.state) - (a[0] === band.state)).map(([state, name]) => {
       const text = profile.bands.filter((b) => b.state === state).map((b) => words(b, profile, show)).join(" or ");
       return `${name} ${text.endsWith(" and up") ? text.replace(" and up", `${unit} and up`) : `${text}${unit}`}`;
     });

@@ -7597,6 +7597,9 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const locatedIds = new Set(kpiEntries.filter(entry => entry.d.location === locCfg.id).map(entry => entry.tile.deviceId));
   const scopedPreferences = shared && { ...shared, cards: shared.cards.filter(card => locatedIds.has(card.deviceId)) };
   const checkinStatuses = useCheckinStatuses(locCfg.apiBase, auth?.authedFetch);
+  // One detail region for the whole grid: a card opening its own would stretch its row.
+  const [openReading, setOpenReading] = useState(null);
+  const detailId = `reading-detail-${locCfg.id}`;
   // W-177 P3: a band line for the devices a meaning profile binds; none otherwise.
   const bandCues = useBandCues(locDevices, locCfg.apiBase, auth?.authedFetch, !!auth?.signedIn && !auth?.demo);
   const visibleEntries = shared ? applyMonitoringPreferences(kpiEntries, scopedPreferences,
@@ -7605,6 +7608,11 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
     : pinnedCount != null && entry.globalIdx < pinnedCount;
   const order = useTileOrder({ on: reorderMode, onSaveError: onReorderEnd, locCfg, entries: visibleEntries,
     allEntries: kpiEntries, pinned: entryPinned, preferences, auth, onReorder });
+
+  const verdictsFor = d => isOutdoorDevice(d) ? [] : readingVerdicts(d, locDevices, tempUnit, checkinStatuses[d.deviceId]);
+  const openEntry = openReading && kpiEntries.find(e => e.tile.deviceId === openReading.deviceId);
+  const openVerdict = openEntry && verdictsFor(openEntry.d).find(v => v.field === openReading.field);
+  const shown = openVerdict && { verdict: openVerdict, label: openEntry.tile.label, footnote: openEntry.tile.footnote };
 
   return (
     <div className="location-section">
@@ -7634,7 +7642,11 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
             <KpiTile key={tile.deviceId} {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
-              verdicts={isOutdoorDevice(entry.d) ? [] : readingVerdicts(entry.d, locDevices, tempUnit, checkinStatuses[entry.d.deviceId])}
+              verdicts={verdictsFor(entry.d)}
+              openField={openReading?.deviceId === tile.deviceId ? openReading.field : null}
+              detailId={detailId}
+              onToggleReading={field => setOpenReading(was =>
+                was?.deviceId === tile.deviceId && was.field === field ? null : { deviceId: tile.deviceId, field })}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
@@ -7642,6 +7654,11 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           );
         }} />
       </div>
+      {shown && (
+        <div id={detailId} className="reading-detail" role="region" aria-label="Reading ranges">
+          <strong>{shown.label}: {shown.verdict.name}.</strong> {shown.verdict.title}{shown.footnote ? ` ${shown.footnote}.` : ""}
+        </div>
+      )}
 
       <SensorHistoryPanel devices={locDevices}
         apiBase={locCfg.apiBase} location={locCfg.id} tempUnit={tempUnit} authedFetch={auth?.authedFetch}
@@ -8111,7 +8128,7 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
-    sourceCue, footnote, bandCue, verdicts = [] }) {
+    sourceCue, footnote, bandCue, verdicts = [], openField = null, detailId, onToggleReading }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
@@ -8135,6 +8152,8 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
   const stCls          = severityClass(cfg?.severityOverride) || stateColor(state);
+  // A card with a verdict button is not itself a button: opening the device moves to a button on its name.
+  const split          = canOpen && shownVerdicts.length > 0;
   const badgeLabel     = cfg?.stateLabelMap?.[state]
     || deviceStateText(devices.find(d => d.deviceId === deviceId), state) || "UNKNOWN";
 
@@ -8146,11 +8165,11 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       onPointerDown={drag?.onPointerDown}
       onClickCapture={drag?.onClickCapture}
       onContextMenu={drag?.onContextMenu}
-      role={canOpen ? "button" : undefined}
-      tabIndex={canOpen ? 0 : undefined}
-      aria-label={canOpen ? `Open ${effectiveLabel} in Devices` : undefined}
+      role={canOpen && !split ? "button" : undefined}
+      tabIndex={canOpen && !split ? 0 : undefined}
+      aria-label={canOpen && !split ? `Open ${effectiveLabel} in Devices` : undefined}
       onClick={canOpen ? openUnlessSelecting : undefined}
-      onKeyDown={canOpen ? event => {
+      onKeyDown={canOpen && !split ? event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDevice(); }
       } : undefined}
       onDragStart={reorderMode ? e => e.preventDefault() : undefined}
@@ -8160,14 +8179,17 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
         : <GripVertical size={13} className="drag-handle"/>)}
       <Icon size={22} />
       <div className="kpi-label">
-        {effectiveLabel}
+        {split
+          ? <button type="button" className="kpi-open" aria-label={`Open ${effectiveLabel} in Devices`}>{effectiveLabel}</button>
+          : effectiveLabel}
         {outdoor && <span className="kpi-outdoor-tag" title="Measured outside the building, not a reading of the inside">Outdoor</span>}
       </div>
       <KpiValue value={effectiveValue} />
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
       {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
       {shownVerdicts.map(v => (
-        <ReadingVerdict key={v.field} verdict={v} showLabel={shownVerdicts.length > 1} signal={signal} extra={footnote} />
+        <ReadingVerdict key={v.field} verdict={v} measurement={effectiveLabel} showLabel={shownVerdicts.length > 1} signal={signal}
+          open={openField === v.field} detailId={detailId} onToggle={() => onToggleReading(v.field)} />
       ))}
       {bandCue && (
         <div className="kpi-footnote" title={bandCue.title}>

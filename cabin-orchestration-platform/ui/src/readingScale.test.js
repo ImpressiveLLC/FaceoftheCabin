@@ -16,11 +16,12 @@ describe("reading verdicts on Monitoring cards", () => {
   ])("%#: says whether the reading needs attention", (device, name, ranges) => {
     const [v] = verdicts(device);
     expect(v.name).toBe(name);
-    expect(v.title).toContain(ranges);
+    expect(v.title.startsWith(`${name} `)).toBe(true);
+    for (const sentence of ranges.split(/(?<=\.) /)) expect(v.title).toContain(sentence);
   });
 
-  it("says nothing for a device that is offline, has no value, or is a temperature probe outside an air box", () => {
-    expect(verdicts(dev("CO2_SENSOR", { co2: 500 }, "OFFLINE"))).toEqual([]);
+  it("claims nothing for an offline device, and says nothing with no value or is a temperature probe outside an air box", () => {
+    expect(verdicts(dev("CO2_SENSOR", { co2: 500 }, "OFFLINE"))[0]).toMatchObject({ state: null, name: "Not current" });
     expect(verdicts(dev("CO2_SENSOR", {}))).toEqual([]);
     expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: -18, haDeviceId: "freezer" }))).toEqual([]);
   });
@@ -51,8 +52,10 @@ describe("when a card must not judge", () => {
     expect(verdicts(dev("HUMIDITY_SENSOR", { humidity: 40 }))[0].qualifier).toBeNull();
   });
 
-  it.each(["LATE", "MISSED"])("says nothing when the check-in status is %s", (status) => {
-    expect(readingVerdicts(co2, [co2], "F", status)).toEqual([]);
+  it.each(["LATE", "MISSED"])("claims no present condition when the check-in status is %s", (status) => {
+    const [v] = readingVerdicts(co2, [co2], "F", status);
+    expect([v.state, v.name, v.qualifier]).toEqual([null, "Not current", null]);
+    expect(v.title).not.toContain("ppm");
   });
 
   it.each([
