@@ -157,3 +157,5 @@ CASAS remains deferred behavioral research, not an intent corpus.
 - Requested Karpathy skill was not found in accessible skill catalogs/checkouts; no claim it was applied.
 
 Code review and current main integration of the separate POC2 contract remain pending.
+
+`grading.delivery_manifest` builds and verifies the minimal recipient manifest in memory only: format version, opaque run and delivery IDs, row count, numbered packet names with SHA-256 of the exact bytes, the fixed projection field list and a pinned rubric token. The coordinator supplies the expected assignment and a separately held SHA-256 pin of the canonical manifest bytes (the digests inside the manifest prove only internal consistency); nothing is read from the manifest being checked. Row cards are checked against the request contract. It writes no file, publishes nothing and grants no access. The protected run manifest, crosswalk, commitments and eligibility records stay separate and are never part of it. Manifest bytes are canonical JSON without a terminal LF; the LF rule applies to the JSONL packet files.
