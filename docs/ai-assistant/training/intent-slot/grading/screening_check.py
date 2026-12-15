@@ -64,6 +64,33 @@ def _inputs(families, candidates, authors, audit_sample):
     return families, audit_sample
 
 
+def _closure(name, candidates):
+    """Full ancestor closure of one candidate: (ids, missing ids, cyclic).
+
+    Depth-first with an on-path set, so a shared ancestor reached twice (a diamond)
+    is not a cycle, while a path back to a node already on the current path is.
+    """
+    ids, missing, state = set(), set(), {}
+    cyclic = False
+
+    def visit(node):
+        nonlocal cyclic
+        for parent in candidates[node]["lineage"]:
+            ids.add(parent)
+            if state.get(parent) == "path" or parent == name:
+                cyclic = True
+            elif parent not in candidates:
+                missing.add(parent)
+            elif parent not in state:
+                state[parent] = "path"
+                visit(parent)
+                state[parent] = "done"
+
+    state[name] = "path"
+    visit(name)
+    return ids, missing, cyclic
+
+
 def check_screening(assignments, *, families, candidates, authors, audit_sample):
     """Return a sorted tuple of (code, reference) findings; empty means consistent."""
     rows = _rows(assignments)
@@ -76,6 +103,7 @@ def check_screening(assignments, *, families, candidates, authors, audit_sample)
         found.add(("EMPTY_SAMPLE", ""))
     for family in sample - cohort:
         found.add(("SAMPLE_NOT_IN_COHORT", family))
+    closures = {name: _closure(name, candidates) for name in candidates}
     slots = {}
     seen = set()
     for row in rows:
@@ -102,16 +130,16 @@ def check_screening(assignments, *, families, candidates, authors, audit_sample)
             continue
         # Exposure is inherited: evidence is unioned over the candidate and its lineage,
         # and a lineage member with no record leaves inherited context unknown.
-        members = [evidence]
-        for parent in evidence["lineage"]:
-            if parent in candidates:
-                members.append(candidates[parent])
-            else:
-                found.add(("MISSING_EVIDENCE", parent))
+        ancestors, missing, cyclic = closures[candidate]
+        members = [evidence] + [candidates[parent] for parent in sorted(ancestors) if parent in candidates]
+        for parent in missing:
+            found.add(("MISSING_EVIDENCE", parent))
+        if cyclic:
+            found.add(("LINEAGE_CYCLE", candidate))
         exposed = {f for m in members for key in ("label_exposure", "labeled", "trained_on") for f in m[key]}
         unknown = {f for m in members for f in m["unknown_exposure"]}
         own_work = {f for m in members for key in ("labeled", "trained_on") for f in m[key]}
-        if ({candidate, *evidence["lineage"]} & set(authors.get(family, []))):
+        if ({candidate, *ancestors} & set(authors.get(family, []))):
             found.add(("AUTHOR_CONFLICT", family))
         if family in exposed:
             found.add(("PRIOR_EXPOSURE", family))
@@ -136,8 +164,7 @@ def check_screening(assignments, *, families, candidates, authors, audit_sample)
         for a in first:
             for b in second:
                 if a != b and a in candidates and b in candidates and (
-                        a in candidates[b]["lineage"] or b in candidates[a]["lineage"]
-                        or set(candidates[a]["lineage"]) & set(candidates[b]["lineage"])):
+                        a in closures[b][0] or b in closures[a][0] or closures[a][0] & closures[b][0]):
                     found.add(("LINEAGE_OVERLAP", family))
     for family in sample & cohort:
         auditors = slots.get((family, "auditor"), set())

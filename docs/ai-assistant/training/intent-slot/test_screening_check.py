@@ -221,6 +221,58 @@ class ScreeningTests(unittest.TestCase):
         self.kw["candidates"]["lab-a"]["lineage"] = ["unrecorded-parent"]     # inherited context unknown
         self.assertIn(("MISSING_EVIDENCE", "unrecorded-parent"), self.check())
 
+    def chain(self, name, *parents):
+        self.kw["candidates"][name] = person(lineage=list(parents))
+        return self.kw["candidates"][name]
+
+    def test_two_hop_ancestry_is_resolved_once_for_every_check(self):
+        c = self.kw["candidates"]
+        self.chain("grand"), self.chain("spare", "grand")
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertEqual(self.check(), ())                       # valid two-hop chain, clean
+        self.setUp(); c = self.kw["candidates"]
+        c["grand"] = person(label_exposure=["fam-1"]); self.chain("spare", "grand")
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertIn(("PRIOR_EXPOSURE", "fam-1"), self.check())            # inherited two hops up
+        self.setUp(); c = self.kw["candidates"]
+        c["grand"] = person(unknown_exposure=["fam-2"]); self.chain("spare", "grand")
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertIn(("UNKNOWN_EXPOSURE_NOT_HELD", "fam-2"), self.check())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("spare", "grand")                                          # grand has no record
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertIn(("MISSING_EVIDENCE", "grand"), self.check())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("grand"), self.chain("spare", "grand"), self.chain("spare-b", "grand")
+        c["lab-a"]["lineage"] = ["spare"]
+        c["lab-b"]["lineage"] = ["spare-b"]                                   # both descend from grand
+        self.assertIn(("LINEAGE_OVERLAP", "fam-1"), self.check())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("spare", "author-1")                                       # coauthor two hops up
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertIn(("AUTHOR_CONFLICT", "fam-1"), self.check())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("spare", "lab-a")                                          # spare points back to lab-a
+        c["lab-a"]["lineage"] = ["spare"]
+        self.assertIn(("LINEAGE_CYCLE", "lab-a"), self.check())
+
+    def test_cycles_are_found_wherever_they_sit_and_diamonds_are_not_cycles(self):
+        c = self.kw["candidates"]
+        self.chain("x", "y"), self.chain("y", "x")                            # cycle not touching the candidate
+        c["lab-a"]["lineage"] = ["x"]
+        self.assertTrue(any(code == "LINEAGE_CYCLE" for code, _ in self.check()))
+        self.setUp(); c = self.kw["candidates"]
+        c["lab-a"]["lineage"] = ["lab-a"]                                     # self parent
+        self.assertIn(("LINEAGE_CYCLE", "lab-a"), self.check())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("root"), self.chain("p1", "root"), self.chain("p2", "root")
+        c["lab-a"]["lineage"] = ["p1", "p2"]                                  # diamond, shared ancestor only
+        self.assertEqual(self.check(), ())
+        self.setUp(); c = self.kw["candidates"]
+        self.chain("root"), self.chain("p1", "root"), self.chain("p2", "root", "p1")
+        c["lab-a"]["lineage"] = ["p1", "p2", "root"]
+        self.assertEqual(self.check(), ())
+
     def test_exactly_one_eligible_candidate_per_labeler_slot(self):
         self.rows.append({"role": "labeler_a", "candidate": "spare", "family": "fam-2", "decision": "ELIGIBLE"})
         self.assertIn(("DUPLICATE_ELIGIBLE_SLOT", "fam-2"), self.check())
