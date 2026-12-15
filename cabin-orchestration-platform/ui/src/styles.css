@@ -2825,6 +2825,16 @@ select option { background: var(--bg-secondary); color: var(--text); }
 }
 /* </attention-cues> */
 
+/* W-236 Clean: darker chart series and the one badge that paints its own dark ground. */
+:root[data-theme="clean"] {
+  --chart-1: #0559b3; --chart-2: #166d2f; --chart-3: #b35309; --chart-4: #c41e1e;
+  --chart-5: #6f42c1; --chart-6: #0a6e6e; --chart-7: #8a5a00; --chart-8: #a8327d;
+  --chart-base: #5f615b; --chart-base-2: #7a7c75;
+}
+[data-theme="clean"] .category-badge { background: #efe9fb; color: #5b2fb0; }
+/* The gold crest is pale on white; same hue, darker. */
+[data-theme="clean"] .nav-logo { filter: brightness(.72); }
+
 /* ═══════════════════════════════════════════════════════════════════
    SIGNAL THEME ([data-theme="signal"]) -- 2026-10-29, rebuilt from Nate's reference dashboards (the "Signal Room" Home Assistant
    wall panel). What the references do, and what this block does about it:

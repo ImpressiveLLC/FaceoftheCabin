@@ -42,6 +42,9 @@
     /* W-236: every color a base rule uses, by role, so a theme can repaint it. Each value is the literal
        that rule had. ink = text, fill = backgrounds, line = borders, shade = shadows and filters. */
     :root {
+      --c-ink-e08080: #e08080;
+      --c-ink-e88: #e88;
+      --c-line-week: rgba(255,255,255,.06);
       --c-ink-0d0d0d: #0D0D0D;
       --c-ink-111: #111;
       --c-ink-6ee7b7: #6EE7B7;
@@ -126,6 +129,98 @@
       --c-paint-w-1: rgba(255,255,255,.1);
       --c-paint-w-15: rgba(255,255,255,.15);
     }
+
+    /* W-236 Clean: the light values of every --c-* above. */
+    :root[data-theme="clean"] {
+      --c-fill-060b10: #f5f4ef;
+      --c-fill-k-72: rgba(245,244,239,.9);
+      --c-fill-k-08: rgba(245,244,239,.4);
+      --c-fill-k-55: rgba(245,244,239,.72);
+      --c-shade-k-75: rgba(255,255,255,.95);
+      --c-shade-w-07: transparent;
+      --c-line-w-055: #d8d6cd;
+      --c-ink-f5edd8-78: #11110f;
+      --c-shade-k-85: rgba(255,255,255,.95);
+      --c-line-w-048: #d8d6cd;
+      --c-line-w-2: #6b6d66;
+      --c-fill-w-1: rgba(17,17,15,.1);
+      --c-ink-6ee7b7: #166d2f;
+      --c-fill-w-25: rgba(17,17,15,.28);
+      --c-line-w-12: #d8d6cd;
+      --c-line-w-3: #11110f;
+      --c-fill-080c12-96: rgba(245,244,239,.97);
+      --c-paint-w-1: #d8d6cd;
+      --c-fill-w-045: rgba(17,17,15,.045);
+      --c-fill-6ee7b7-1: rgba(22,109,47,.1);
+      --c-line-6ee7b7-2: rgba(22,109,47,.35);
+      --c-fill-e8b84b-08: rgba(138,90,0,.1);
+      --c-fill-w-04: rgba(17,17,15,.04);
+      --c-fill-w-03: rgba(17,17,15,.03);
+      --c-fill-4aace8-07: rgba(5,89,179,.06);
+      --c-line-4aace8-18: rgba(5,89,179,.25);
+      --c-fill-4bc8c8-12: rgba(10,110,110,.12);
+      --c-line-4bc8c8-25: rgba(10,110,110,.4);
+      --c-line-w-08: #d8d6cd;
+      --c-ink-w-35: #5f615b;
+      --c-fill-w-06: rgba(17,17,15,.06);
+      --c-line-4bc8c8-4: #0a6e6e;
+      --c-fill-w-035: rgba(17,17,15,.035);
+      --c-line-w-22: #6b6d66;
+      --c-shade-4bc8c8-4: rgba(17,17,15,.14);
+      --c-line-w-1: #d8d6cd;
+      --c-fill-4bc8c8-08: rgba(10,110,110,.08);
+      --c-line-ff6464-25: rgba(196,30,30,.4);
+      --c-fill-c8a44a-08: rgba(5,89,179,.06);
+      --c-line-c8a44a-22: #d8d6cd;
+      --c-fill-111827: #ffffff;
+      --c-fill-080c12-98: rgba(245,244,239,.98);
+      --c-line-e8b84b-5: #0559b3;
+      --c-ink-w-22: #5f615b;
+      --c-ink-0d0d0d: #ffffff;
+      --c-shade-e8b84b-4: rgba(17,17,15,.14);
+      --c-line-c8a44a-2: #d8d6cd;
+      --c-ink-f5f0e2-45: #4f514c;
+      --c-line-w-15: #d8d6cd;
+      --c-ink-f5f0e2-6: #4f514c;
+      --c-line-e05555: #c41e1e;
+      --c-ink-e05555: #c41e1e;
+      --c-fill-w-05: rgba(17,17,15,.05);
+      --c-fill-080c12-93: rgba(245,244,239,.95);
+      --c-ink-111: #ffffff;
+      --c-shade-k-4: rgba(17,17,15,.14);
+      --c-shade-k-5: rgba(17,17,15,.14);
+      --c-fill-w-09: rgba(17,17,15,.09);
+      --c-fill-w-2: rgba(17,17,15,.28);
+      --c-line-w-05: #d8d6cd;
+      --c-ink-w-25: #5f615b;
+      --c-shade-c8a44a-45: rgba(17,17,15,.14);
+      --c-ink-ff6464-7: #c41e1e;
+      --c-fill-w-75: transparent;
+      --c-fill-w-55: transparent;
+      --c-fill-w-65: transparent;
+      --c-fill-w-5: transparent;
+      --c-fill-w-7: transparent;
+      --c-fill-w-45: transparent;
+      --c-fill-w-6: transparent;
+      --c-fill-w-4: transparent;
+      --c-fill-w-35: transparent;
+      --c-fill-3c288c-22: rgba(5,89,179,.05);
+      --c-fill-143c8c-18: rgba(5,89,179,.05);
+      --c-fill-0c0e2e: #eceae3;
+      --c-fill-020409: #f5f4ef;
+      --c-fill-00010a: #f5f4ef;
+      --c-shade-c8a44a-5: rgba(17,17,15,.14);
+      --c-paint-w-15: rgba(17,17,15,.25);
+      --c-fill-w-15: rgba(17,17,15,.12);
+      --c-fill-020409-94: rgba(255,255,255,.97);
+      --c-shade-k-65: rgba(17,17,15,.14);
+      --c-shade-w-06: transparent;
+      --c-ink-e08080: #c41e1e;
+      --c-ink-e88: #c41e1e;
+      --c-line-week: #d8d6cd;
+    }
+    /* The gold crest is pale on white; same hue, darker. */
+    [data-theme="clean"] :is(.auth-crest, #brand-crest, .title-crest) { filter:brightness(.72); }
 
     html, body {
       width:100%; height:100%;
@@ -2259,7 +2354,7 @@
     Sign in with Google
   </button>
   <p class="auth-note">You'll need an OAuth Client ID. <button class="auth-cfg-link" onclick="toggleSettings()">Open Settings →</button></p>
-  <p id="auth-error" class="auth-note" style="display:none;color:#e08080"></p>
+  <p id="auth-error" class="auth-note" style="display:none;color:var(--c-ink-e08080)"></p>
 </div>
 
 <!-- ── MAIN AMBIENT DISPLAY ── -->
@@ -2443,7 +2538,7 @@
       <div class="schedule-grid" id="schedule-grid"></div>
       <div class="schedule-legend">
         <span><span class="legend-dot" style="background:var(--custody-dad, var(--teal));"></span>Kids at Dad's</span>
-        <span><span class="legend-dot" style="background:var(--custody-mom, rgba(255,255,255,.2));"></span>Kids at Mom's</span>
+        <span><span class="legend-dot" style="background:var(--custody-mom, var(--c-fill-w-2));"></span>Kids at Mom's</span>
         <!-- Found (user report, with screenshot): this was the only one of the
              three legend dots with an added outline -- outline doesn't affect
              CSS layout width, but it does make this dot visually read as
@@ -3607,7 +3702,7 @@ async function browseAlbums() {
   } catch(e) {
     if (pickerWindow && !pickerWindow.closed) pickerWindow.close();
     setPhotosStatus(`Picker error: ${e.message}`);
-    list.innerHTML = `<div class="album-item" style="cursor:default;color:#e88">Error: ${e.message}</div>`;
+    list.innerHTML = `<div class="album-item" style="cursor:default;color:var(--c-ink-e88)">Error: ${e.message}</div>`;
   }
 }
 
@@ -4655,9 +4750,9 @@ function renderOverview() {
     <div class="dash-card-title">📅 Next 7 Days</div>`;
   for (const d of next7) {
     const isT = d.key === todayKey;
-    weekHtml += `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:13px;">
+    weekHtml += `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-bottom:1px solid var(--c-line-week);font-size:13px;">
       <span style="color:${isT?'var(--gold)':'var(--cream)'}">${d.label}${isT?' (today)':''}</span>
-      <span style="font-size:10px;font-weight:600;color:${d.kidsHome?'var(--teal)':'rgba(255,255,255,.35)'};">${d.kidsHome?'At Dad\'s':'At Mom\'s'}</span>
+      <span style="font-size:10px;font-weight:600;color:${d.kidsHome?'var(--teal)':'var(--c-ink-w-35)'};">${d.kidsHome?'At Dad\'s':'At Mom\'s'}</span>
     </div>`;
   }
   weekHtml += '</div>';
@@ -4972,7 +5067,7 @@ function renderRewards() {
         <span class="kid-reward-pct">${elig.qualifying}/4 nights</span>
       </div>
       <div class="big-progress-bar" style="margin:4px 0;"><div class="big-progress-fill" style="width:${elig.pct}%"></div></div>
-      <div style="font-size:11px;margin-top:4px;color:${elig.eligible?'#6EE7B7':'var(--cream-dim)'}">
+      <div style="font-size:11px;margin-top:4px;color:${elig.eligible?'var(--c-ink-6ee7b7)':'var(--cream-dim)'}">
         ${elig.eligible ? '⭐ Reward available!' : `${elig.needed - elig.qualifying} more qualifying night${elig.needed-elig.qualifying===1?'':'s'} needed`}
       </div>
     </div>`;
@@ -6651,6 +6746,25 @@ const THEMES = {
     fonts: [{ id:'fh-font-asteroid', href:'https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400;500;700&family=Montserrat:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap' }],
   },
 
+  // Clean (W-236): mirrors cabin-ui's "clean" entry. The --c-* colors its base rules use are repainted in the style block.
+  clean: {
+    label: 'Clean', id: 'clean',
+    vars: {
+      '--night':'#f5f4ef', '--glass':'rgba(255,255,255,0.95)', '--glass-light':'#faf9f5',
+      '--glass-border':'#d8d6cd', '--shadow':'0 2px 14px rgba(17,17,15,.08)',
+      '--gold':'#0559b3', '--gold-glow':'rgba(5,89,179,0.20)', '--gold-faint':'rgba(5,89,179,0.08)',
+      '--teal':'#166d2f', '--teal-glow':'rgba(22,109,47,0.14)',
+      '--rose':'#c41e1e', '--rose-glow':'rgba(196,30,30,0.14)',
+      '--cream':'#11110f', '--cream-dim':'#4f514c', '--cream-ghost':'#5f615b',
+      '--radius':'10px', '--font-display':"'Inter',system-ui,sans-serif", '--font-ui':"'Inter',system-ui,sans-serif",
+      '--attn-normal':'#084068', '--attn-normal-ink':'#ffffff',
+      '--attn-watch':'#8e740b', '--attn-watch-ink':'#ffffff',
+      '--attn-alert':'#711d14', '--attn-alert-ink':'#ffffff',
+      '--attn-cue-scale':'1',
+    },
+    layers: { hues: ['#0559b3', '#11110f', '#166d2f'], tints: [0, 0, 0], edgeHue: 0 },
+    fonts: [],
+  },
 };
 
 // A cross-app link-out (cabin-ui's "Open Family Hub" button) carries the
