@@ -1,6 +1,6 @@
 # Ask master decision record: N2 to N11, Run 10 authority, and the final gate audit
 
-Status: record only, proposed by Cowork for Codex review. Snapshot 2026-12-15 11:50 CST, main `cd2529d4`. Static, read-only, nothing run. Every decision below is Nate's, as posted on issue #656 by Codex; Cowork records them and adds no decision. **Decisions are complete; execution gates are unchanged. Nothing here authorizes training, a launch, sealed-data access, a host change, a package install or an export.** Holds kept: #712, #833, R9 repeat rules, sealed sets, host, credentials, no 512 rung.
+Status: record only, proposed by Cowork for Codex review. Snapshot 2026-12-15 11:40 CST (from the system clock), main `cd2529d4`. Static, read-only, nothing run. Every decision below is Nate's, as posted on issue #656 by Codex; Cowork records them and adds no decision. **Decisions are complete; execution gates are unchanged. Nothing here authorizes training, a launch, sealed-data access, a host change, a package install or an export.** Holds kept: #712, #833, R9 repeat rules, sealed sets, host, credentials, no 512 rung.
 
 ## Decisions (Nate, via Codex posts on #656)
 
@@ -8,7 +8,7 @@ Status: record only, proposed by Cowork for Codex review. Snapshot 2026-12-15 11
 |---|---|---|---|---|
 | N2 | Defer placing the safety (80) and test (170) sets on the freeze machine | 7725027395 (Dec 14 23:47 CST) | Synthetic preparation only | Placement needs a fresh explicit go, only after S4 and S5 evidence and dispute closure are verified and a real S6 freeze is otherwise ready |
 | N3 | Option B, preparation only | 7725043877 (23:48) | Finish packet tooling and synthetic tests, document eligibility and conflict screening, appoint independent labelers, elect conflict-free auditors. Codex owns screening and verification | Real packet creation or distribution needs a separate explicit yes in Codex's chat. No real row access, sealed transfer, host change or run |
-| Run 10 | Option A, then amended: Codex operates the capacity repeat if able | 7725072650, 7725087084, 7725099309 (23:50 to 23:51) | One Dec 15 09:00 CST capacity repeat through rung 256 only, Codex the sole start owner, one-time timer, after a Codex readiness receipt | Code and Cowork do not launch. No 512, training, sealed data or host reconfiguration. Missing gates, a busy host or a missed slot mean skip and report. No retry or parallel start. Gates in 7724107714 apply |
+| Run 10 (historical, superseded) | Option A, then amended: Codex operates the capacity repeat if able | 7725072650, 7725087084, 7725099309 (23:50 to 23:51) | **Historical.** The 09:00 CST Codex-only entry was superseded by the earliest-safe-opening receipt 7725311140 and the manual R10B receipt 7742845563 (Nate requested a fresh manual launch after reboot; Codex prepared Run10B.ps1 for Nate only, previous NOT_RUN preserved). Nate has since requested R11 after decomposition; scope and readiness are still under review. No automatic launch | Code and Cowork do not launch. No 512, training, sealed data or host reconfiguration. Missing gates, a busy host or a missed slot mean skip and report. No retry or parallel start. Gates in 7724107714 apply |
 | N5 | Option B: compare base and adapter in the same constrained evaluation harness | 7725109841 (23:51) | Paired comparison design; r14 reported separately as descriptive context | No training, export or execution authority |
 | N6 | Option B: a constrained-decoding library, with the specific dependency decision delegated to Codex after independent verification | 7725122050 (23:52) | Code prepares a candidate comparison with exact version, hashes, full intent-slot schema enforcement, compatibility and performance, and reports unsupported features and stops on any gap | No library is approved yet. No production install, model execution or training |
 | N7 | Dormant | 7725109841, 7725122050 | None | Revisit only if scoring option D is reconsidered |
@@ -29,22 +29,22 @@ NOT_RUN for R10 is not counted as a failure of any rung and not as evidence abou
 
 ## R9, R10, R10B independent read (static, from #656 comments only; Cowork has no host access)
 
-Sources: Code 7743955376 (read-only host evidence review), Codex 7743874060 and 7743969134, Codex 7575777727 (R9). Cowork did not open the run folder, recompute the manifest hash or read pressure traces row by row.
+Sources: Codex grade 7743997820, Code 7743955376 (read-only host evidence review), Codex 7743874060 and 7743969134, Codex 7575777727 (R9). Cowork did not open the run folder, recompute the manifest hash or read pressure traces row by row.
 
 | Question | Reading |
 |---|---|
-| Does R10B count as the repeat of R9 through 256? | Yes, as the authorized repeat under D4 (Codex 7743969134), for the exact C-gc configuration: gradient checkpointing in the rung only, `anon_shmem` ceiling, container limit 17,705,762,816 bytes, paging rule v2-stall, pinned commit b0c9da36. Two recorded passes through 256 for that configuration |
+| Does R10B count as the repeat of R9 through 256? | Yes, as the D4 repeat of R9 for rungs 128 and 256 on this PC with C-gc only (Codex independent grade 7743997820: 21/21 hashes matched, no extras, 336/336 checkpoint calls, 392 tensors reload equal, no swap observed, no missing samples). D4 repeats the same policy, not a fixed byte limit or source SHA: the 17,705,762,816-byte container limit and commit b0c9da36 are R10B only; R9 had 17,025,253,376 bytes and no immutable source receipt. Two recorded passes through 256 under the same policy |
 | What it does not show | Any trainer without checkpointing (`train_sft.py` has none), model quality, a host maximum, 512 or above, the 2048-token plan, or long-run reliability. It says nothing about the real trainer path |
 | Headroom | About 1.59 GiB (10.7 percent) at 256 against the ceiling. Thin. Two passes show the same pass, not a stable margin on other boots |
 | Open uncertainty A | `memory.swap.max` read "0" at the start of rung 128 and "max" at its end, with no rung-code write and a launch flag that should hold it at 0. Swap peak and current stayed 0. Cause unknown. Until located, a hard swap cap cannot be relied on, which matches Codex's R11 goal |
 | `memory.peak` | Equals `memory.max` in both rungs (file cache fills it). Not a pass metric. `anon_shmem` is |
 | Start gate | WSL and Docker startup cost about 1.9 GiB in all three runs. R10 NOT_RUN (22.12 to 20.26 against 21.79) is a start-condition failure, not a rung failure. R10B passed the gate only because the first read was higher |
 
-**Reliance boundary (proposed):** the C-gc ladder may be cited as two recorded passes through 256 for that exact configuration and nothing broader. No reliance on a hard swap cap until uncertainty A is located. No reliance for any claim about the real trainer.
+**Reliance boundary (proposed):** the C-gc ladder may be cited as two recorded passes through 256 under the same D4 policy (limits and source receipts differ between R9 and R10B, above) and nothing broader. Hard swap enforcement is unproven (Codex 7743997820). No reliance on a hard swap cap until uncertainty A is located. No reliance for any claim about the real trainer.
 
 **Remaining shared eval gates:** (1) swap-limit enforcement uncertainty A, now R11's goal; (2) trainer parity (gradient checkpointing flag in `train_sft.py`, an offline test that rung and trainer enable it the same way, a labelled trainer-path rung), proposed by Code as R12 prerequisite work; (3) launcher environment label (Ubuntu-24.04 versus Docker Desktop); (4) 512 swap cause unknown, still no 512; (5) the 256-token capacity pass cannot qualify the 2048-token plan (N9); (6) pre-launch headroom warning (Code draft PR, warning only, ETA 13:00).
 
-R11 is Codex's call: not a third identical blind repeat; its goal is to resolve the enforcement uncertainty. Nate is the launcher. Nothing here authorizes a launch.
+R11: Nate has requested it after decomposition; scope and readiness are under review by Codex. Codex goal is to resolve the enforcement uncertainty, not a third identical blind repeat. No automatic launch. Nothing here authorizes a launch.
 
 ## Final gate audit (replaces partial 7724214925; read at main `cd2529d4`)
 
