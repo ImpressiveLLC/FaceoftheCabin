@@ -7492,6 +7492,19 @@ const screenOrderKey = location => `order.monitoring.screen.${location}`;
 // 7294263398): tiles move only while Reorder is on. A drop is saved for everyone when the saved view has
 // loaded and this session may write; otherwise it stays on this screen. A failed save turns Reorder off.
 // Active alarms stay first and cannot be moved.
+function useMatchMedia(query) {
+  const [matches, setMatches] = useState(() => Boolean(window.matchMedia?.(query)?.matches));
+  useEffect(() => {
+    const list = window.matchMedia?.(query);
+    if (!list?.addEventListener) return undefined;
+    const onChange = event => setMatches(event.matches);
+    setMatches(list.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
+}
+
 function useTileOrder({ on, onSaveError, locCfg, entries, allEntries, pinned, preferences, auth, onReorder }) {
   const shared = preferences?.data;
   const forEveryone = !!shared && !monitoringWriteReason(auth);
@@ -7632,15 +7645,48 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
   const openEntry = openReading && kpiEntries.find(e => e.tile.deviceId === openReading.deviceId);
   const openVerdict = openEntry && verdictsFor(openEntry.d).find(v => v.field === openReading.field);
   const shown = openVerdict && { verdict: openVerdict, label: openEntry.tile.label, footnote: openEntry.tile.footnote };
+  // On a phone the one detail panel sits directly after the row of the active card, across every column, so the control and
+  // its ranges are read together. Elsewhere it stays under the grid.
+  const phone = useMatchMedia("(max-width: 600px)");
+  const gridNode = useRef(null);
+  const setGridNode = useCallback(node => { gridNode.current = node; order.drag.gridRef(node); }, [order.drag.gridRef]);
+  const [columns, setColumns] = useState(1);
+  useEffect(() => {
+    const node = gridNode.current;
+    if (!phone || !node) return undefined;
+    const read = () => setColumns(Math.max(1, getComputedStyle(node).gridTemplateColumns.split(" ").filter(Boolean).length));
+    read();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const watcher = new ResizeObserver(read);
+    watcher.observe(node);
+    return () => watcher.disconnect();
+  }, [phone]);
+  const openIndex = openReading ? order.entries.findIndex(e => e.tile.deviceId === openReading.deviceId) : -1;
+  const panelAfter = phone && shown && openIndex >= 0
+    ? order.entries[Math.min(order.entries.length - 1, (Math.floor(openIndex / columns) + 1) * columns - 1)].tile.deviceId : null;
+  const detailPanel = shown && (
+    <div id={detailId} className="reading-detail" role="region" aria-label="Reading ranges">
+      <strong>{shown.label}: {shown.verdict.name}.</strong> {shown.verdict.title}{shown.footnote ? ` ${shown.footnote}.` : ""}
+    </div>
+  );
+  // One adjustment, once, only after a tap or key press that opens a reading (never on a refresh or a close): move the page
+  // by the least amount that brings the whole panel into the visible area, and never so far that the control that was used
+  // leaves it. The visible area is the scrolling region itself, which already excludes the header and the bottom navigation.
   useEffect(() => {
     const reveal = revealRef.current;
     if (!reveal) return;
     revealRef.current = null;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    // On open the ranges come into view; the control that has focus is brought back last, so when both cannot fit the
-    // focused control stays visible (opening or closing can otherwise leave it scrolled out of sight).
-    if (reveal.opening) document.getElementById(detailId)?.scrollIntoView?.({ block: "nearest", behavior: "auto" });
-    if (reveal.trigger?.isConnected) reveal.trigger.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    const panel = document.getElementById(detailId);
+    if (!reveal.opening || !panel || !reveal.trigger?.isConnected) return;
+    let scroller = panel.parentElement;
+    while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const area = scroller ? scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+    const margin = 8;
+    const needed = panel.getBoundingClientRect().bottom - (area.bottom - margin);
+    if (needed <= 0) return;
+    const room = reveal.trigger.getBoundingClientRect().top - (area.top + margin);
+    const by = Math.min(needed, Math.max(room, 0));
+    if (by > 0) (scroller || window).scrollBy({ top: by, behavior: "auto" });
   }, [openReading, detailId]);
 
   return (
@@ -7661,14 +7707,15 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           {order.canReset && <button type="button" className="active-condition-link" onClick={order.reset}>Use everyone’s order</button>}
         </p>
       )}
-      <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={order.drag.gridRef}>
+      <div className={`kpi-grid ${reorderMode ? "reorder-mode" : ""}`} ref={setGridNode}>
         {preferences?.error && <p role="status">Saved order unavailable. Showing this screen’s order.</p>}
         <ExpandableList items={order.entries} keyOf={e => e.tile.deviceId} noun="tiles"
           isPinned={entryPinned}
           renderItem={(entry) => {
           const { tile } = entry;
           return (
-            <KpiTile key={tile.deviceId} {...tile}
+            <React.Fragment key={tile.deviceId}>
+            <KpiTile {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
               verdicts={verdictsFor(entry.d)}
@@ -7683,14 +7730,12 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
             />
+            {panelAfter === tile.deviceId && detailPanel}
+            </React.Fragment>
           );
         }} />
       </div>
-      {shown && (
-        <div id={detailId} className="reading-detail" role="region" aria-label="Reading ranges">
-          <strong>{shown.label}: {shown.verdict.name}.</strong> {shown.verdict.title}{shown.footnote ? ` ${shown.footnote}.` : ""}
-        </div>
-      )}
+      {!panelAfter && detailPanel}
 
       <SensorHistoryPanel devices={locDevices}
         apiBase={locCfg.apiBase} location={locCfg.id} tempUnit={tempUnit} authedFetch={auth?.authedFetch}

@@ -168,3 +168,62 @@ for (const theme of ['modern', 'signal']) {
     });
   }
 }
+
+// W-177: the verdict control and its ranges are read together. On a phone the one panel sits directly after the active card's
+// row, and the page moves at most once, by the least amount, never so far that the control that was used leaves the visible
+// area (the scrolling region between the header and the bottom navigation).
+for (const theme of ['modern', 'signal']) {
+  for (const height of [844, 667]) {
+    test(`W-177 ${theme} 390x${height}: control and ranges are visible together, by keyboard and by tap`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height });
+      const setRegistry = await fixture(page, theme);
+      // A reading gets a verdict when it is room air: indoor, with an air sensor on the same box.
+      const air = { deviceId: 'fixture-air', name: 'Air', type: 'CO2_SENSOR', state: 'ONLINE', location: 'cabin', lastSeen: '2026-12-08T12:00:00Z',
+        attributes: { enabled: true, co2: 720, placement: 'indoor', haDeviceId: 'fixture-box' } };
+      setRegistry([...devices.slice(0, 6).map(d => ({ ...d, attributes: { ...d.attributes, placement: 'indoor', haDeviceId: 'fixture-box' } })), air]);
+      await page.reload();
+      await expect(page.locator('.kpi-tile').first()).toBeVisible();
+      const triggers = page.getByRole('button', { name: /show ranges/ });
+      const count = await triggers.count();
+      expect(count).toBeGreaterThan(2);
+      const area = () => page.evaluate(() => {
+        let s = document.querySelector('.kpi-grid').parentElement;
+        while (s && !/(auto|scroll)/.test(getComputedStyle(s).overflowY)) s = s.parentElement;
+        const r = s ? s.getBoundingClientRect() : { top: 0, bottom: innerHeight };
+        return { top: r.top, bottom: r.bottom };
+      });
+      const clear = async locator => {
+        const a = await area();
+        const r = await locator.boundingBox();
+        expect(r.y).toBeGreaterThanOrEqual(a.top - 1);
+        expect(r.y + r.height).toBeLessThanOrEqual(a.bottom + 1);
+        expect(await locator.evaluate(el => {
+          const b = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(b.x + Math.min(b.width / 2, 20), b.y + b.height / 2));
+        })).toBe(true);
+      };
+      for (const index of [0, 1, count - 1]) {
+        const trigger = triggers.nth(index);
+        await trigger.scrollIntoViewIfNeeded();
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        const panel = page.getByRole('region', { name: 'Reading ranges' });
+        await expect(panel).toBeVisible();
+        await clear(trigger);
+        const a = await area();
+        const t = await trigger.boundingBox();
+        const p = await panel.boundingBox();
+        if (p.y + p.height - t.y <= a.bottom - a.top - 16) await clear(panel);   // when both fit, both are in view
+        expect(await panel.evaluate((el, id) => el.previousElementSibling.contains(document.querySelectorAll('.kpi-verdict button')[id]) || el.previousElementSibling.classList.contains('kpi-tile'), index)).toBe(true);
+        await page.keyboard.press('Space');
+        await expect(panel).toBeHidden();
+        await clear(trigger);
+        await trigger.click();                       // a tap opens it the same way
+        await expect(panel).toBeVisible();
+        await clear(trigger);
+        await trigger.click();
+        await expect(panel).toBeHidden();
+      }
+    });
+  }
+}

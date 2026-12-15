@@ -58,34 +58,75 @@ describe("card verdict control", () => {
     expect(setActivePanel).toHaveBeenCalledWith("DEVICE_MANAGER");
   });
 
-  it("brings the ranges into view once on an explicit open, never on a refresh, and keeps focus", async () => {
+  function phone(on) {
+    window.matchMedia = query => ({ matches: on && /max-width: 600px/.test(query), media: query,
+      addEventListener() {}, removeEventListener() {} });
+  }
+  const rect = (top, bottom) => () => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top });
+
+  it("puts the one panel directly after the active card on a phone and under the grid elsewhere", async () => {
     vi.useFakeTimers();
-    const scroll = vi.fn();
-    Element.prototype.scrollIntoView = scroll;
     try {
+      phone(true);
+      mount();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      fireEvent.click(verdict());
+      expect(detail().previousElementSibling.contains(verdict())).toBe(true);
+      expect(detail().parentElement.contains(verdict())).toBe(true);
+      cleanup();
+      phone(false);
+      mount();
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      fireEvent.click(verdict());
+      expect(detail().closest(".kpi-grid")).toBeNull();
+    } finally { delete window.matchMedia; }
+  });
+
+  it("moves the page once, only on an explicit open, by the least amount, and never past the control", async () => {
+    vi.useFakeTimers();
+    const by = vi.fn();
+    window.scrollBy = by;
+    const original = Element.prototype.getBoundingClientRect;
+    try {
+      phone(true);
+      Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
       const { goStale } = mount();
       await act(() => vi.advanceTimersByTimeAsync(0));
       const button = verdict();
       button.focus();
+      Element.prototype.getBoundingClientRect = function () {
+        if (this.id && this.id.startsWith("reading-detail")) return rect(850, 900)();
+        if (this === button) return rect(300, 332)();
+        return original.call(this);
+      };
       fireEvent.click(button);
-      expect(scroll).toHaveBeenCalledTimes(2);
-      expect(scroll.mock.contexts[0]).toBe(detail());   // the ranges come into view,
-      expect(scroll.mock.contexts[1]).toBe(button);     // then the focused control, so it is never left out of sight
+      expect(by).toHaveBeenCalledTimes(1);
+      expect(by.mock.calls[0][0].top).toBe(108);          // 900 less the 792 that is visible
       expect(document.activeElement).toBe(button);
 
       await goStale();
-      expect(scroll).toHaveBeenCalledTimes(2);   // a poll that changes the card does not move the page
+      fireEvent.click(button);                              // close, then refresh: nothing moves the page
+      await goStale();
+      expect(by).toHaveBeenCalledTimes(1);
 
-      fireEvent.click(button);                    // closing keeps the control in view and nothing else
-      expect(scroll).toHaveBeenCalledTimes(3);
-      expect(scroll.mock.contexts[2]).toBe(button);
-    } finally { delete Element.prototype.scrollIntoView; }
+      by.mockClear();
+      Element.prototype.getBoundingClientRect = function () {
+        if (this.id && this.id.startsWith("reading-detail")) return rect(850, 900)();
+        if (this === button) return rect(50, 82)();       // so near the top that only 42 can be moved
+        return original.call(this);
+      };
+      fireEvent.click(button);
+      expect(by.mock.calls[0][0].top).toBe(42);
+    } finally {
+      Element.prototype.getBoundingClientRect = original;
+      delete window.scrollBy; delete window.matchMedia; delete window.innerHeight;
+    }
   });
 
   it("draws Not current without a state colour and leaves room for the floating toggle", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "styles.css"), "utf8");
     expect(css).toMatch(/\.kpi-verdict span:not\(\[data-state\]\)\s*\{\s*border-bottom-color:\s*var\(--text-muted\)/);
-    expect(css).toMatch(/\.reading-detail\s*\{\s*scroll-margin-bottom:\s*76px/);
+    expect(css).toMatch(/\.reading-detail\s*\{\s*grid-column:\s*1 \/ -1/);
     expect(css).toMatch(/\.kpi-tile\[data-attn="alert"\] > svg \{ top: 22px; right: 22px; \}/);   // clear of the 6px corner marks
   });
 });
