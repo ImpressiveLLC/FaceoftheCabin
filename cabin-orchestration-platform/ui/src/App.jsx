@@ -1734,15 +1734,19 @@ export function deviceStateText(device, state = device?.state) {
   return state === "UNKNOWN" && awaitingFirstReport(device) ? "Waiting for report" : state;
 }
 
-function useCheckinStatuses(apiBase, authedFetch = fetch) {
+// Refreshed with the device list's period: a kiosk left open must notice a missed check-in.
+export function useCheckinStatuses(apiBase, authedFetch = fetch) {
   const [statuses, setStatuses] = useState({});
   useEffect(() => {
     let cancelled = false;
-    authedFetch(`${apiBase}/api/devices/checkin-status`)
+    setStatuses({}); // never carry another location's statuses over
+    const load = () => authedFetch(`${apiBase}/api/devices/checkin-status`)
       .then(r => r.json())
       .then(data => { if (!cancelled) setStatuses(data || {}); })
       .catch(() => {});
-    return () => { cancelled = true; };
+    load();
+    const t = setInterval(load, 15000);
+    return () => { cancelled = true; clearInterval(t); };
   }, [apiBase, authedFetch]);
   return statuses;
 }

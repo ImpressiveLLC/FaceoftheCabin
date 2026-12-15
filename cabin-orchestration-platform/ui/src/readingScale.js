@@ -15,11 +15,24 @@ const FIELDS_BY_TYPE = {
 const AIR_TYPES = new Set(["CO2_SENSOR", "PM2_5_SENSOR", "VOC_INDEX_SENSOR", "NOX_INDEX_SENSOR"]);
 // Temperature and humidity ranges are for occupied room air. A freezer or duct probe must not be judged by them.
 // Sharing a physical device with an air sensor is not enough: the registry must also place it in a room or indoors.
+// Any other explicit placement (outdoor, duct, attic) rules the ranges out, whatever the room is called.
 export function isRoomAir(device, devices) {
   const { haDeviceId: box, placement, area } = device.attributes ?? {};
-  if (String(placement ?? "").toLowerCase() === "outdoor") return false;
-  if (String(placement ?? "").toLowerCase() !== "indoor" && !String(area ?? "").trim()) return false;
+  const where = String(placement ?? "").trim().toLowerCase();
+  if (where ? where !== "indoor" : !String(area ?? "").trim()) return false;
   return !!box && devices.some((d) => AIR_TYPES.has(d.type) && d.attributes?.haDeviceId === box);
+}
+// A source unit, when the device reports one, must be the unit the ranges are written in. A VOC or NOx index has no
+// unit, so a concentration (ppb, µg/m³) is never judged as one. Temperature is stored in Celsius whatever the source.
+const SOURCE_UNITS = {
+  temperature: ["°c", "c", "°f", "f"], humidity: ["%"], co2: ["ppm"], pm2_5: ["µg/m³", "μg/m³", "ug/m3"],
+  voc_index: [], nox_index: [],
+};
+function unitFits(device, field) {
+  const unit = String(device.attributes?.unit_of_measurement ?? "").trim().toLowerCase();
+  // A temperature sensor's unit describes its temperature, not a humidity carried beside it.
+  if (field === "humidity" && device.type === "TEMPERATURE_SENSOR") return true;
+  return !unit || SOURCE_UNITS[field].some((u) => u.toLowerCase() === unit);
 }
 // One air reading is not an average or a lasting event, so the card says which it judged.
 const SAMPLE_ONLY = new Set(["co2", "pm2_5"]);
@@ -54,7 +67,7 @@ export function readingVerdicts(device, devices, tempUnit, checkinStatus) {
   return (FIELDS_BY_TYPE[device.type] || []).flatMap((field) => {
     const value = readingNumber(device.attributes?.[field]);
     const profile = data.profiles[SCALE_PROFILES[field]];
-    if (value === null || !profile) return [];
+    if (value === null || !profile || !unitFits(device, field)) return [];
     if ((field === "temperature" || field === "humidity") && !isRoomAir(device, devices)) return [];
     const band = profile.bands.find((b) => inside(value, b));
     if (!band) return [];

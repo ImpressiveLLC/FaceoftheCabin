@@ -66,3 +66,25 @@ describe("when a card must not judge", () => {
     expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: 21, area: "", placement: "indoor" }))[0].name).toBe("Normal");
   });
 });
+
+describe("source units and placement", () => {
+  it.each([
+    ["VOC_INDEX_SENSOR", "voc_index", "ppb"], ["VOC_INDEX_SENSOR", "voc_index", "µg/m³"], ["NOX_INDEX_SENSOR", "nox_index", "ppb"],
+    ["CO2_SENSOR", "co2", "ppb"], ["PM2_5_SENSOR", "pm2_5", "mg/m³"], ["HUMIDITY_SENSOR", "humidity", "g/m³"],
+    ["TEMPERATURE_SENSOR", "temperature", "K"],
+  ])("does not judge %s %s reported in %s", (type, field, unit) => {
+    const extra = { device_class: "volatile_organic_compounds", unit_of_measurement: unit };
+    expect(verdicts(dev(type, { [field]: 20, ...extra }))).toEqual([]);
+  });
+
+  it.each([
+    ["CO2_SENSOR", "co2", "ppm"], ["PM2_5_SENSOR", "pm2_5", "µg/m³"], ["PM2_5_SENSOR", "pm2_5", "μg/m³"],
+    ["HUMIDITY_SENSOR", "humidity", "%"], ["TEMPERATURE_SENSOR", "temperature", "°F"], ["VOC_INDEX_SENSOR", "voc_index", ""],
+  ])("judges %s %s reported in '%s'", (type, field, unit) => {
+    expect(verdicts(dev(type, { [field]: 20, unit_of_measurement: unit }))).toHaveLength(1);
+  });
+
+  it.each(["duct", "attic", "Outdoor"])("does not judge temperature placed in the %s, room name or not", (placement) => {
+    expect(verdicts(dev("TEMPERATURE_SENSOR", { temperature: 21, placement }))).toEqual([]);
+  });
+});
