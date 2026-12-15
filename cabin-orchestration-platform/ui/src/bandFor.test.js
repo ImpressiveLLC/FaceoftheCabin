@@ -88,7 +88,7 @@ describe("bandFor never calls an unproven reading Normal", () => {
 });
 
 describe("bandFor profiles", () => {
-  it.each(["sensirion-voc", "sensirion-nox", "voc_index", "toString", undefined])(
+  it.each(["voc_index", "nox_index", "toString", undefined])(
     "%s has no profile", (profile) => {
       expect(read(profile, 100)).toMatchObject({ state: "unclassified", reason: "unknown_profile", version: null });
     });

@@ -230,6 +230,13 @@ body {
 /* 2026-11-11: a tile measured outside the building says so in words and a different icon -- shape and
    wording, not a border style (the attention framework keeps dashed borders for unclassified states). */
 .kpi-outdoor-tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; font-size: 10px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+/* Normal / Watch / Alert ranges under a reading (words carry the meaning; the edge color only repeats it). */
+.kpi-scale { list-style: none; margin: 4px 0 0; padding: 0; width: 100%; font-size: 0.7rem; color: var(--text); text-align: left; }
+.kpi-scale li { border-left: 3px solid var(--success); padding: 1px 0 1px 6px; margin-top: 2px; }
+.kpi-scale li[data-state="watch"] { border-left-color: var(--warning); }
+.kpi-scale li[data-state="alert"] { border-left-color: var(--danger); }
+.kpi-scale li.here { font-weight: 700; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.kpi-scale li.kpi-scale-note { border-left-color: transparent; }
 /* A device name with no spaces (front_door_contact_monitor) must wrap, or it runs under the Signal theme's corner icon
    and past a phone-width tile (measured in a browser, 2026-12-04). */
 .kpi-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; min-width: 0; overflow-wrap: anywhere; }

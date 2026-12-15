@@ -198,10 +198,11 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
     def test_committed_json_equals_a_regeneration(self):
         self.assertEqual(ga.generate(), ga.lf_text(ga.OUTPUT))
 
-    def test_the_five_pilot_profiles_and_the_feeder_profile_exist(self):
+    def test_the_pilot_feeder_and_air_reading_profiles_exist(self):
         self.assertEqual(
             set(ga.build(self.source, self.ontology)["profiles"]),
-            {"indoor-rh", "ambient-local", "freeze-precaution", "co2-ventilation", "battery-local", "aurora-forecast"},
+            {"indoor-rh", "ambient-local", "freeze-precaution", "co2-ventilation", "battery-local", "aurora-forecast",
+             "sensirion-voc", "sensirion-nox", "pm25-24h-screen"},
         )
 
     def test_55_fahrenheit_is_the_exact_freeze_watch_boundary(self):

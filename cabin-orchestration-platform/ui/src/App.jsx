@@ -6,6 +6,7 @@ import { electricalMonitoringDevices, electricalValue, monitoringDeviceTarget, v
 import { HaProductLookup } from "./HaProductLookup";
 import CheckinIntervalField from "./CheckinIntervalField.jsx";
 import { useBandCues } from "./bandCues";
+import { readingScales } from "./readingScale";
 import "./releaseIdentity";
 import { collapseDuplicateZigbeeServices, duplicateOfZigbeeParent } from "./zigbeeServices";
 import { applyMonitoringPreferences, isMonitoringAlarm, useMonitoringPreferences } from "./monitoringPreferences";
@@ -7622,6 +7623,7 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
             <KpiTile key={tile.deviceId} {...tile}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
+              scales={isOutdoorDevice(entry.d) ? [] : readingScales(entry.d, locDevices, tempUnit)}
               drag={order.drag.tileProps(tile.deviceId)}
               reorderMode={reorderMode}
               isPinned={entryPinned(entry)}
@@ -8098,7 +8100,7 @@ function KpiValue({ value }) {
 }
 
 function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
-    sourceCue, footnote, bandCue }) {
+    sourceCue, footnote, bandCue, scales = [] }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
   const { displayConfigs, devices = [], setActivePanel, setPendingDeviceFocus } = useApp();
@@ -8155,6 +8157,16 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
           {bandCue.age && <div>{bandCue.age}</div>}
         </div>
       )}
+      {scales.map(scale => (
+        <ul className="kpi-scale" key={scale.field} title={scale.title} aria-label={`${scale.field.replace("_", " ")} ranges`}>
+          {scale.rows.map(row => (
+            <li key={row.state} data-state={row.state} className={row.here ? "here" : undefined}>
+              <b>{row.name}</b> {row.range}{row.here && <span> · last value</span>}
+            </li>
+          ))}
+          {scale.note && <li className="kpi-scale-note">{scale.note}</li>}
+        </ul>
+      ))}
       <span className={`state-badge ${stCls}`}>{badgeLabel}</span>
     </div>
   );
