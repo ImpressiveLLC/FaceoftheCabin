@@ -28,7 +28,9 @@ public class JdbcOccupancyHistory implements OccupancyHistory {
                 FROM cabin_event
                 WHERE device_id = ? AND event_type = 'TELEMETRY' AND jsonb_exists(payload, 'occupancy')
                 ORDER BY time DESC LIMIT 1""", String.class, deviceId);
-            if (rows.isEmpty()) return Optional.empty();
+            // A payload holding an explicit JSON null passes jsonb_exists and comes back as SQL NULL: a successful read of "unknown",
+            // not a failure. Do not look further back for an older value.
+            if (rows.isEmpty() || rows.get(0) == null) return Optional.empty();
             return switch (rows.get(0)) {
                 case "true" -> Optional.of(true);
                 case "false" -> Optional.of(false);
@@ -36,8 +38,9 @@ public class JdbcOccupancyHistory implements OccupancyHistory {
             };
         } catch (Exception e) {
             // Unknown is still the answer (ingest must not depend on this), but a database failure is no longer silent. Only the
-            // device id and the exception class are logged: no message, SQL or payload. The adapter asks once per device after a
-            // restart, so this is bounded by the device count.
+            // device id and the exception class are logged: no message, SQL or payload. The adapter asks whenever the previous
+            // occupancy is unavailable (after a restart, or after the attribute was removed), so volume follows those events and is
+            // bounded by the number of occupancy sensors reporting.
             log.warn("occupancy history unavailable for {}: {}", deviceId, e.getClass().getSimpleName());
             return Optional.empty();
         }

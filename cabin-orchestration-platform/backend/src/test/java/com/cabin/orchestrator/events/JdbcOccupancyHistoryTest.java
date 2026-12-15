@@ -58,6 +58,15 @@ class JdbcOccupancyHistoryTest {
     }
 
     @Test
+    void anSqlNullIsUnknownAndNeverLooksBackToAnOlderValue() {
+        // an explicit JSON null in the payload passes jsonb_exists and ->> returns SQL NULL
+        answers(java.util.Collections.singletonList(null));
+        assertEquals(Optional.empty(), history.lastKnown("sensor-1"));
+        answers(java.util.Arrays.asList(null, "true"));
+        assertEquals(Optional.empty(), history.lastKnown("sensor-1"));
+    }
+
+    @Test
     void onlyTheNewestRowIsRead() {
         answers(List.of("false", "true"));
         assertEquals(Optional.of(false), history.lastKnown("sensor-1"));
@@ -98,13 +107,28 @@ class JdbcOccupancyHistoryTest {
     }
 
     @Test
+    void anSqlNullIsASuccessfulReadAndLogsNothing() {
+        Logger logger = (Logger) LoggerFactory.getLogger(JdbcOccupancyHistory.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            answers(java.util.Collections.singletonList(null));
+            assertEquals(Optional.empty(), history.lastKnown("sensor-1"));
+            assertEquals(0, appender.list.size());
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
     void nothingIsLoggedForAnAnswerOfAnyKind() {
         Logger logger = (Logger) LoggerFactory.getLogger(JdbcOccupancyHistory.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
         try {
-            for (List<String> rows : List.of(List.of("true"), List.of("false"), List.<String>of(), List.of("odd"))) {
+            for (List<String> rows : List.of(List.of("true"), List.of("false"), List.<String>of(), List.of("odd"), java.util.Collections.<String>singletonList(null))) {
                 answers(rows);
                 history.lastKnown("sensor-1");
             }
