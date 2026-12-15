@@ -1,5 +1,7 @@
 package com.cabin.orchestrator.events;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -9,6 +11,8 @@ import java.util.Optional;
 /** Reads the most recent stored occupancy value for a sensor. Never throws: ingest must not depend on it. */
 @Component
 public class JdbcOccupancyHistory implements OccupancyHistory {
+
+    private static final Logger log = LoggerFactory.getLogger(JdbcOccupancyHistory.class);
 
     private final JdbcTemplate jdbc;
 
@@ -31,6 +35,10 @@ public class JdbcOccupancyHistory implements OccupancyHistory {
                 default -> Optional.empty();
             };
         } catch (Exception e) {
+            // Unknown is still the answer (ingest must not depend on this), but a database failure is no longer silent. Only the
+            // device id and the exception class are logged: no message, SQL or payload. The adapter asks once per device after a
+            // restart, so this is bounded by the device count.
+            log.warn("occupancy history unavailable for {}: {}", deviceId, e.getClass().getSimpleName());
             return Optional.empty();
         }
     }

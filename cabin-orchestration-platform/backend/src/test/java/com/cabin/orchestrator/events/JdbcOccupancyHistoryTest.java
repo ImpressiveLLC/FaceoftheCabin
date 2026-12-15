@@ -1,6 +1,11 @@
 package com.cabin.orchestrator.events;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.mockito.ArgumentMatchers;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -70,5 +75,42 @@ class JdbcOccupancyHistoryTest {
         when(jdbc.queryForList(ArgumentMatchers.anyString(), ArgumentMatchers.eq(String.class), ArgumentMatchers.<Object>any()))
             .thenThrow(new IllegalStateException("unexpected"));
         assertEquals(Optional.empty(), history.lastKnown("sensor-1"));
+    }
+
+    @Test
+    void aFailureIsLoggedOnceWithTheDeviceAndExceptionClassOnly() {
+        Logger logger = (Logger) LoggerFactory.getLogger(JdbcOccupancyHistory.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            when(jdbc.queryForList(ArgumentMatchers.anyString(), ArgumentMatchers.eq(String.class), ArgumentMatchers.<Object>any()))
+                .thenThrow(new DataAccessResourceFailureException("password=hunter2 host=db.internal"));
+            assertEquals(Optional.empty(), history.lastKnown("sensor-1"));
+            assertEquals(1, appender.list.size());
+            ILoggingEvent event = appender.list.get(0);
+            assertEquals(Level.WARN, event.getLevel());
+            assertEquals("occupancy history unavailable for sensor-1: DataAccessResourceFailureException", event.getFormattedMessage());
+            assertEquals(null, event.getThrowableProxy());   // no stack trace, no exception message
+        } finally {
+            logger.detachAppender(appender);
+        }
+    }
+
+    @Test
+    void nothingIsLoggedForAnAnswerOfAnyKind() {
+        Logger logger = (Logger) LoggerFactory.getLogger(JdbcOccupancyHistory.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            for (List<String> rows : List.of(List.of("true"), List.of("false"), List.<String>of(), List.of("odd"))) {
+                answers(rows);
+                history.lastKnown("sensor-1");
+            }
+            assertEquals(0, appender.list.size());
+        } finally {
+            logger.detachAppender(appender);
+        }
     }
 }
