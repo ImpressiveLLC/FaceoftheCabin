@@ -10,11 +10,12 @@ ROLES = ("labeler_a", "labeler_b", "auditor")
 DECISIONS = ("ELIGIBLE", "CONFLICT", "UNKNOWN_HOLD")
 _ROW = {"role", "candidate", "family", "decision"}
 _EVIDENCE = {"lineage", "labeled", "trained_on", "label_exposure", "unknown_exposure"}
+_FAMILY_EVIDENCE = ("labeled", "trained_on", "label_exposure", "unknown_exposure")
 
 
 def _name(value, label):
-    if type(value) is not str or not value.strip():
-        raise ValueError(f"{label} must be a nonblank string")
+    if type(value) is not str or not value or value != value.strip():
+        raise ValueError(f"{label} must be a canonical nonblank string without padding")
     return value
 
 
@@ -52,9 +53,14 @@ def _inputs(families, candidates, authors, audit_sample):
             raise ValueError("candidate evidence fields are not the closed set")
         for key in _EVIDENCE:
             _names(record[key], key)
+        for key in _FAMILY_EVIDENCE:
+            if not set(record[key]) <= set(families):
+                raise ValueError("evidence names a family outside the supplied cohort")
     for family, ids in authors.items():
         _name(family, "family")
         _names(ids, "authors")
+        if family not in families:
+            raise ValueError("authors name a family outside the supplied cohort")
     return families, audit_sample
 
 
@@ -94,19 +100,34 @@ def check_screening(assignments, *, families, candidates, authors, audit_sample)
             continue
         if row["decision"] != "ELIGIBLE":
             continue
+        # Exposure is inherited: evidence is unioned over the candidate and its lineage,
+        # and a lineage member with no record leaves inherited context unknown.
+        members = [evidence]
+        for parent in evidence["lineage"]:
+            if parent in candidates:
+                members.append(candidates[parent])
+            else:
+                found.add(("MISSING_EVIDENCE", parent))
+        exposed = {f for m in members for key in ("label_exposure", "labeled", "trained_on") for f in m[key]}
+        unknown = {f for m in members for f in m["unknown_exposure"]}
+        own_work = {f for m in members for key in ("labeled", "trained_on") for f in m[key]}
         if ({candidate, *evidence["lineage"]} & set(authors.get(family, []))):
             found.add(("AUTHOR_CONFLICT", family))
-        if family in evidence["label_exposure"]:
+        if family in exposed:
             found.add(("PRIOR_EXPOSURE", family))
-        if family in evidence["unknown_exposure"]:
+        if family in unknown:
             found.add(("UNKNOWN_EXPOSURE_NOT_HELD", family))
         if row["role"] == "auditor":
-            if (family in evidence["labeled"] or family in evidence["trained_on"]
-                    or candidate in labelers.get(family, set())):
+            if family in own_work or candidate in labelers.get(family, set()):
                 found.add(("AUDITOR_OWN_WORK", family))
             if family not in sample:
                 found.add(("AUDIT_OUTSIDE_SAMPLE", family))
     for family in sorted(cohort):
+        if not authors.get(family):
+            found.add(("MISSING_AUTHORSHIP", family))
+        for role in ("labeler_a", "labeler_b"):
+            if len(slots.get((family, role), set())) > 1:
+                found.add(("DUPLICATE_ELIGIBLE_SLOT", family))
         first, second = slots.get((family, "labeler_a"), set()), slots.get((family, "labeler_b"), set())
         if first & second:
             found.add(("DUPLICATE_REVIEWER", family))

@@ -5,6 +5,7 @@ from grading import screening_check as sc
 
 FAMILIES = ["fam-1", "fam-2", "fam-3"]
 SAMPLE = ["fam-1", "fam-3"]
+AUTHORS = {"fam-1": ["author-1"], "fam-2": ["author-2"], "fam-3": ["author-3"]}
 
 
 def person(**kwargs):
@@ -33,7 +34,7 @@ def codes(findings):
 
 class ScreeningTests(unittest.TestCase):
     def setUp(self):
-        self.kw = dict(families=list(FAMILIES), candidates=candidates(), authors={"fam-1": ["author-1"]},
+        self.kw = dict(families=list(FAMILIES), candidates=candidates(), authors=copy.deepcopy(AUTHORS),
                        audit_sample=list(SAMPLE))
         self.rows = assignments()
 
@@ -79,6 +80,7 @@ class ScreeningTests(unittest.TestCase):
         self.kw["candidates"]["lab-a"]["lineage"] = ["lab-b"]
         self.assertIn("LINEAGE_OVERLAP", codes(self.check()))
         self.setUp()
+        self.kw["candidates"]["shared-parent"] = person()
         self.kw["candidates"]["lab-a"]["lineage"] = ["shared-parent"]   # common ancestor session
         self.kw["candidates"]["lab-b"]["lineage"] = ["shared-parent"]
         self.assertIn("LINEAGE_OVERLAP", codes(self.check()))
@@ -90,10 +92,10 @@ class ScreeningTests(unittest.TestCase):
         self.kw["candidates"]["lab-a"]["lineage"] = ["author-1"]       # coauthoring parent session
         self.assertIn(("AUTHOR_CONFLICT", "fam-1"), self.check())
         self.setUp()
-        self.kw["authors"] = {"fam-3": ["lab-b"]}
+        self.kw["authors"] = {**AUTHORS, "fam-3": ["lab-b"]}
         self.assertIn(("AUTHOR_CONFLICT", "fam-3"), self.check())
         self.setUp()
-        self.kw["authors"] = {"fam-1": ["lab-a"]}
+        self.kw["authors"] = {**AUTHORS, "fam-1": ["lab-a"]}
         for row in self.rows:
             if row["role"] == "auditor":
                 row["candidate"] = "aud-1"
@@ -149,7 +151,7 @@ class ScreeningTests(unittest.TestCase):
         self.setUp()
         self.assertIn("SAMPLE_NOT_IN_COHORT", codes(self.check(audit_sample=["fam-1", "fam-9"])))
         self.assertIn("EMPTY_SAMPLE", codes(self.check(audit_sample=[])))
-        self.assertIn("EMPTY_COHORT", codes(self.check(families=[], audit_sample=[])))
+        self.assertIn("EMPTY_COHORT", codes(self.check(families=[], audit_sample=[], authors={})))
 
     def test_partitioned_sample_across_two_auditors_is_clean(self):
         for row in self.rows:
@@ -182,6 +184,84 @@ class ScreeningTests(unittest.TestCase):
             if row["candidate"] == "lab-a" and row["family"] == "fam-1":
                 row["candidate"] = "author-1"
         self.assertIn(("AUTHOR_CONFLICT", "fam-1"), sc.check_reassignment(before, after, **self.kw))
+
+    def test_missing_or_empty_authorship_is_a_finding(self):
+        del self.kw["authors"]["fam-2"]
+        self.assertIn(("MISSING_AUTHORSHIP", "fam-2"), self.check())
+        self.setUp()
+        self.kw["authors"]["fam-3"] = []
+        self.assertIn(("MISSING_AUTHORSHIP", "fam-3"), self.check())
+        self.setUp()
+        self.kw["authors"] = {}
+        self.assertEqual({f for c, f in self.check() if c == "MISSING_AUTHORSHIP"}, set(FAMILIES))
+
+    def test_prior_labeling_or_training_implies_exposure(self):
+        self.kw["candidates"]["lab-a"]["labeled"] = ["fam-1"]          # label_exposure left empty
+        self.assertIn(("PRIOR_EXPOSURE", "fam-1"), self.check())
+        self.setUp()
+        self.kw["candidates"]["lab-b"]["trained_on"] = ["fam-2"]
+        self.assertIn(("PRIOR_EXPOSURE", "fam-2"), self.check())
+        self.setUp()
+        self.kw["candidates"]["aud-1"]["labeled"] = ["fam-1"]
+        self.assertTrue({"PRIOR_EXPOSURE", "AUDITOR_OWN_WORK"} <= codes(self.check()))
+
+    def test_exposure_is_inherited_from_lineage(self):
+        self.kw["candidates"]["lab-a"]["label_exposure"] = ["fam-2"]
+        self.kw["candidates"]["lab-b"]["lineage"] = ["lab-a"]
+        self.assertIn(("PRIOR_EXPOSURE", "fam-2"), self.check())
+        self.setUp()
+        self.kw["candidates"]["parent"] = person(labeled=["fam-3"])
+        self.kw["candidates"]["lab-b"]["lineage"] = ["parent"]
+        self.assertIn(("PRIOR_EXPOSURE", "fam-3"), self.check())
+        self.setUp()
+        self.kw["candidates"]["parent"] = person(unknown_exposure=["fam-1"])
+        self.kw["candidates"]["lab-a"]["lineage"] = ["parent"]
+        self.assertIn(("UNKNOWN_EXPOSURE_NOT_HELD", "fam-1"), self.check())
+        self.setUp()
+        self.kw["candidates"]["lab-a"]["lineage"] = ["unrecorded-parent"]     # inherited context unknown
+        self.assertIn(("MISSING_EVIDENCE", "unrecorded-parent"), self.check())
+
+    def test_exactly_one_eligible_candidate_per_labeler_slot(self):
+        self.rows.append({"role": "labeler_a", "candidate": "spare", "family": "fam-2", "decision": "ELIGIBLE"})
+        self.assertIn(("DUPLICATE_ELIGIBLE_SLOT", "fam-2"), self.check())
+        self.setUp()
+        self.rows.append({"role": "labeler_b", "candidate": "spare", "family": "fam-3", "decision": "ELIGIBLE"})
+        self.assertIn(("DUPLICATE_ELIGIBLE_SLOT", "fam-3"), self.check())
+        self.setUp()
+        # Non-eligible history in the same slot is allowed.
+        self.rows.append({"role": "labeler_a", "candidate": "spare", "family": "fam-2", "decision": "CONFLICT"})
+        self.rows.append({"role": "labeler_b", "candidate": "spare", "family": "fam-2", "decision": "UNKNOWN_HOLD"})
+        self.assertEqual(self.check(), ())
+
+    def test_padded_identifiers_and_unknown_evidence_families_rejected(self):
+        for key, value in (("families", ["fam-1", "fam-2 ", "fam-3"]), ("audit_sample", ["fam-1 ", "fam-3"]),
+                           ("authors", {**AUTHORS, "fam-1 ": ["author-1"]}),
+                           ("authors", {**AUTHORS, "fam-1": ["author-1 "]})):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.check(**{key: value})
+        for field in ("labeled", "trained_on", "label_exposure", "unknown_exposure"):
+            for value in (["fam-2 "], ["fam-9"], [" fam-2"]):
+                self.setUp()
+                self.kw["candidates"]["lab-a"][field] = value
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.check()
+        self.setUp()
+        self.kw["candidates"]["lab-a "] = person()
+        with self.assertRaises(ValueError):
+            self.check()
+        self.setUp()
+        self.kw["candidates"]["lab-a"]["lineage"] = ["author-1 "]
+        with self.assertRaises(ValueError):
+            self.check()
+        for field in ("candidate", "family"):
+            self.setUp()
+            self.rows[0][field] = self.rows[0][field] + " "
+            with self.subTest(row=field), self.assertRaises(ValueError):
+                self.check()
+        self.setUp()
+        self.kw["authors"] = {**AUTHORS, "fam-9": ["author-9"]}
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_malformed_input_is_rejected(self):
         bad_rows = [{}, [{"role": "x", "candidate": "lab-a", "family": "fam-1", "decision": "ELIGIBLE"}],
