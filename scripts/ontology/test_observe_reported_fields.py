@@ -93,7 +93,7 @@ class Counting(unittest.TestCase):
         values = [3, 2.5, "3", "-2.5", "1e-5", "open", True, None, {"a": 1}, [1]]
         result = run([row(f"e{i}", {"k": v}) for i, v in enumerate(values)])
         self.assertEqual(result["fields"][0]["kinds"], {
-            "json_number": 2, "numeric_string": 2, "other_string": 2, "boolean": 1, "null": 1, "object_or_array": 2})
+            "json_number": 2, "numeric_string": 2, "nonfinite_token": 0, "other_string": 2, "boolean": 1, "null": 1, "object_or_array": 2})
 
     def test_no_minimum_or_maximum_is_reported(self):
         [field] = run([row("e1", {"k": 1}), row("e2", {"k": 99})])["fields"]
@@ -163,6 +163,42 @@ class Numbers(unittest.TestCase):
         result = run([self.raw("same", "2.5"), self.raw("same", "2.5")])
         self.assertEqual(result["excluded"]["duplicate"], 1)
         self.assertEqual(result["fields"][0]["kinds"]["json_number"], 1)
+
+
+class ExporterOutput(unittest.TestCase):
+    """Lines as TelemetryExportService.parseLine and writeJson emitted them for synthetic archive input (run at 2e706b04)."""
+
+    def line(self, device='"dev-modeled"', payload='{}', fraction=""):
+        return ('{"eventId":"e","time":"2030-01-01T06:00:00' + fraction + 'Z","deviceId":' + device +
+                ',"eventType":"TELEMETRY","severity":"INFO","payload":' + payload + '}')
+
+    def test_an_overflowed_number_arrives_as_a_quoted_token_and_gets_its_own_kind(self):
+        for token in ("Infinity", "-Infinity", "NaN"):
+            with self.subTest(token=token):
+                [field] = run([self.line(payload='{"raw_beta":"%s"}' % token)])["fields"]
+                self.assertEqual(field["kinds"]["nonfinite_token"], 1)
+                self.assertEqual(sum(field["kinds"].values()), 1)
+                self.assertEqual(field["comparison"], "no_json_number")
+
+    def test_text_that_only_resembles_the_token_stays_a_string(self):
+        for text in ("infinity", " NaN", "Infinity W"):
+            with self.subTest(text=text):
+                [field] = run([self.line(payload=json.dumps({"k": text}))])["fields"]
+                self.assertEqual(field["kinds"]["other_string"], 1)
+
+    def test_a_null_device_id_is_its_own_exclusion(self):
+        result = run([self.line(device="null", payload='{"k":1}')])
+        self.assertEqual((result["excluded"]["no_device_id"], result["excluded"]["malformed"], result["fields"]), (1, 0, []))
+
+    def test_a_null_payload_is_its_own_exclusion(self):
+        result = run([self.line(payload="null")])
+        self.assertEqual((result["excluded"]["null_payload"], result["excluded"]["malformed"], result["fields"]), (1, 0, []))
+
+    def test_each_fraction_width_the_exporter_emits_parses(self):
+        for fraction, micros in (("", 0), (".500", 500000), (".123456", 123456), (".123456789", 123456)):
+            with self.subTest(fraction=fraction):
+                [field] = run([self.line(payload='{"k":1}', fraction=fraction)])["fields"]
+                self.assertEqual(datetime.fromisoformat(field["first"]).microsecond, micros)
 
 
 class Caps(unittest.TestCase):

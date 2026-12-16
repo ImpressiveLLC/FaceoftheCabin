@@ -10,7 +10,8 @@ device table and mapping the caller supplies; otherwise they are unknown or unma
 a row does not carry one. An empty reported_fields list means unknown coverage, not "reports nothing".
 
 If a cap is hit, a number is not finite, or one eventId arrives with two different contents, the result is INCOMPLETE and
-carries no counts. Malformed lines are counted and count toward the row cap. Blank lines are skipped and not counted.
+carries no counts. On exporter output this has limits: the exporter keeps the first row per eventId and rounds decimals
+to a double, so a conflict upstream of it is not visible here. Malformed lines are counted and count toward the row cap. Blank lines are skipped and not counted.
 """
 import hashlib
 import json
@@ -19,7 +20,10 @@ import re
 from datetime import datetime
 from decimal import Decimal
 
-KINDS = ("json_number", "numeric_string", "other_string", "boolean", "null", "object_or_array")
+KINDS = ("json_number", "numeric_string", "nonfinite_token", "other_string", "boolean", "null", "object_or_array")
+# The exporter reads a number too large for a double as infinite and writes it back as one of these strings. A device
+# could also have sent the word itself, so the value is counted apart and claimed as neither a number nor plain text.
+_NONFINITE_TOKENS = frozenset({"Infinity", "-Infinity", "NaN"})
 # The same textual test CabinEventService applies to decide that a value looks numeric.
 _NUMERIC_TEXT = re.compile(r"-?[0-9]+\.?[0-9]*")
 _FRACTION = re.compile(r"(\.\d{6})\d+")
@@ -46,6 +50,8 @@ def kind_of(value):
     if isinstance(value, (int, Decimal)):
         return "json_number"
     if isinstance(value, str):
+        if value in _NONFINITE_TOKENS:
+            return "nonfinite_token"
         return "numeric_string" if _NUMERIC_TEXT.fullmatch(value) else "other_string"
     return "object_or_array"
 
@@ -79,8 +85,8 @@ def _parse(line):
         when = datetime.fromisoformat(_FRACTION.sub(r"\1", row["time"]).replace("Z", "+00:00"))
         ok = (when.tzinfo is not None
               and isinstance(row["eventId"], str) and row["eventId"]
-              and isinstance(row["deviceId"], str) and row["deviceId"]
-              and isinstance(row["eventType"], str) and isinstance(row["payload"], dict))
+              and (row["deviceId"] is None or isinstance(row["deviceId"], str) and row["deviceId"])
+              and isinstance(row["eventType"], str) and (row["payload"] is None or isinstance(row["payload"], dict)))
         return (row, when) if ok else None
     except (ValueError, TypeError, KeyError, AttributeError):
         return None
@@ -97,7 +103,7 @@ def summarize(lines, *, devices, mappings, catalog, start, end, max_rows, max_ke
     if max_rows < 1 or max_keys < 1:
         raise ValueError("caps must be positive")
     rows_read = 0
-    excluded = {"malformed": 0, "not_telemetry": 0, "outside_window": 0, "duplicate": 0}
+    excluded = {"malformed": 0, "not_telemetry": 0, "outside_window": 0, "duplicate": 0, "no_device_id": 0, "null_payload": 0}
     seen = {}
     fields = {}
     for line in lines:
@@ -126,6 +132,12 @@ def summarize(lines, *, devices, mappings, catalog, start, end, max_rows, max_ke
             if first_digest != digest:
                 return _incomplete("conflicting_duplicate")
             excluded["duplicate"] += 1
+            continue
+        if row["deviceId"] is None:
+            excluded["no_device_id"] += 1
+            continue
+        if row["payload"] is None:
+            excluded["null_payload"] += 1
             continue
         for key, value in row["payload"].items():
             slot = fields.get((row["deviceId"], key))
