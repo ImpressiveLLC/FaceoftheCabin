@@ -26,7 +26,7 @@ def sha(raw):
 class Locked:
     """One deterministic run: fixed opaque ids, both deliveries locked, pinned crosswalk and cohort."""
 
-    def __init__(self, target_a=None, target_b=None, flags=None):
+    def __init__(self, target_a=None, target_b=None, flags=None, row_extra=None):
         rows = sources()
         rows[0]["card_target"] = {"device_name": "synthetic lamp", "location": "test room", "site": "test"}
         for row in rows:
@@ -53,7 +53,7 @@ class Locked:
              "manifest_sha256": sha(manifests[d])} for d in (A, B)])
         self.history, self.submissions = self.opened, {}
         for d, override in ((A, target_a), (B, target_b)):
-            raw = b"".join(json.dumps({"id": self.ids[d][r["id"]], "target": override or r["target"]},
+            raw = b"".join(json.dumps({"id": self.ids[d][r["id"]], "target": override or r["target"], **(row_extra or {})},
                                       sort_keys=True).encode() + b"\n" for r in rows)
             envelope = sc.build_submission_envelope(raw, run_id=RUN, delivery_id=d, reviewer_id=REVIEWERS[d],
                                                     row_count=len(rows), delivery_manifest_sha256=sha(manifests[d]))
@@ -96,14 +96,12 @@ class MatchIsNotAgreement(unittest.TestCase):
         self.assertTrue(all(set(r) == {"row", "result"} for r in record["rows"]))
 
     def test_a_submission_cannot_carry_a_hold(self):
-        run = Locked()
-        first = json.loads(run.submissions[A].split(b"\n")[0])
-        raw = run.submissions[A].replace(json.dumps(first, sort_keys=True).encode(),
-                                         json.dumps({**first, "disposition": "POLICY_HOLD"}, sort_keys=True).encode())
-        self.assertNotEqual(raw, run.submissions[A])
-        run.submissions[A] = raw
-        with self.assertRaises(ValueError):
-            run.compare()
+        # The field is present before locking and the envelope is computed over those bytes, so only the
+        # row validator can refuse it. The sibling without the field locks.
+        self.assertEqual(sl.history_state((run := Locked(row_extra={})).history,
+                                          expected_head_sha256=sha(run.history)), "SUBMISSIONS_LOCKED")
+        with self.assertRaisesRegex(ValueError, "^submission row must be exactly id and target$"):
+            Locked(row_extra={"disposition": "POLICY_HOLD"})
 
 
 class CompleteBinding(unittest.TestCase):
