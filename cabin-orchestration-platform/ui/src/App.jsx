@@ -10871,7 +10871,7 @@ export function ArmedWhileOccupiedBanner({ notices, dismissed, onDismiss }) {
   );
 }
 
-function ArmedWhileOccupiedNotice() {
+export function ArmedWhileOccupiedNotice() {
   const { securityStates, presenceSignals, presenceAutoDerived, activeProfile } = useApp();
   const [dismissed, setDismissed] = useState(() => {
     try { return JSON.parse(sessionStorage.getItem("armedOccupiedDismissed") || "[]"); }
