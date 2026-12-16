@@ -30,14 +30,14 @@ function renderCard({ alerts = [A, B, C], acks = ignoredC, answers = [] } = {}) 
     return (answers.shift() || ok)();
   });
   const auth = { authedFetch };
-  const ui = (activeLocation) => (
+  const ui = (activeLocation, feed = {}) => (
     <AppContext.Provider value={{ activeLocation, activeAlertLocations: ["cabin", "home"], activeAlerts: alerts,
-      alertAcknowledgments: acks, refreshAlertAcknowledgments: vi.fn() }}>
+      alertAcknowledgments: acks, refreshAlertAcknowledgments: vi.fn(), ...feed }}>
       <RulesPanel auth={auth} />
     </AppContext.Provider>
   );
   const { rerender } = render(ui("cabin"));
-  return { writes, at: (location) => rerender(ui(location)) };
+  return { writes, at: (location) => rerender(ui(location)), feed: (value) => rerender(ui("cabin", value)) };
 }
 
 const row = (item) => screen.getByText(item.title, { selector: ".active-condition-title-row strong" }).closest(".active-condition");
@@ -138,6 +138,56 @@ describe("a failure stays with its own action", () => {
     await ignore(A);
     expect(screen.getByRole("alert").textContent).toContain(`Couldn't ignore “${A.title}”: The request did not complete.`);
     expect(document.body.textContent).not.toContain("token=synthetic");
+  });
+});
+
+describe("a retained failure does not produce an all-clear while the answer is unknown", () => {
+  const empty = { activeAlerts: [], alertAcknowledgments: [] };
+  const allClear = /No status checks need attention/;
+  it.each([
+    ["the automation feed is still loading", { ...empty, automationAlertsLoading: true }],
+    ["the selected location has not answered", { ...empty, activeAlertLocations: [] }],
+  ])("%s", async (_, pendingFeed) => {
+    const { feed } = renderCard({ answers: [refused] });
+    open(A);
+    await ignore(A);
+    feed(pendingFeed);
+    expect(screen.getByRole("alert").textContent).toContain(A.title);
+    expect(screen.queryByText(allClear)).toBeNull();
+    feed(empty);
+    expect(screen.getByText(allClear)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain(A.title);
+  });
+
+  it("a failure that arrives after the feed has become pending", async () => {
+    const pending = deferred();
+    const { feed } = renderCard({ answers: [() => pending.promise] });
+    open(A);
+    await ignore(A);
+    feed({ ...empty, automationAlertsLoading: true });
+    await act(async () => { pending.resolve(await refused()); });
+    expect(screen.getByRole("alert").textContent).toContain(A.title);
+    expect(screen.queryByText(allClear)).toBeNull();
+  });
+});
+
+describe("only fixed wording is shown for a failure", () => {
+  const secret = "synthetic-private-detail";
+  const answered = (status, body) => () => Promise.resolve({ ok: false, status, json: async () => body });
+  const abort = () => Promise.reject(Object.assign(new Error(`aborted https://internal.test/?k=${secret}`), { name: "AbortError" }));
+  it.each([
+    ["a generic Error", () => Promise.reject(new Error(`boom at https://internal.test/?k=${secret}`)), "The request did not complete."],
+    ["an AbortError", abort, "The request did not complete."],
+    ["a 400 with server text", answered(400, { error: secret }), "The server did not allow this change (HTTP 400)."],
+    ["a 500 with server text", answered(500, { error: secret }), "HTTP 500"],
+    ["a 403 with server text", answered(403, { error: secret }), "You are not allowed to change this check (HTTP 403)."],
+    ["a 409 escalation", answered(409, { error: `Alert is CRITICAL ${secret}` }), "This check is now critical. Refresh, then snooze it as a critical alert."],
+  ])("%s", async (_, answer, message) => {
+    renderCard({ answers: [answer] });
+    open(A);
+    await ignore(A);
+    expect(screen.getByRole("alert").textContent).toBe(`Couldn't ignore “${A.title}”: ${message} Dismiss`);
+    expect(document.body.textContent).not.toContain(secret);
   });
 });
 

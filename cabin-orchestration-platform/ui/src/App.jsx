@@ -8230,7 +8230,7 @@ export async function acknowledgeAlert(authedFetch, alertKey, mode, snoozedUntil
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${response.status}`);
+    throw Object.assign(new Error(body.error || `HTTP ${response.status}`), { status: response.status });
   }
 }
 
@@ -8239,7 +8239,18 @@ export async function clearAlertAcknowledgment(authedFetch, alertKey, ownerApiBa
   const response = await authedFetch(`${ownerApiBase}/api/alerts/acknowledgments/${encodeURIComponent(alertKey)}`, {
     method: "DELETE",
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+}
+
+// What a failed acknowledgment write may say on screen. Chosen from the HTTP status alone: an error's own text can come
+// from the browser or a response body and carry a URL or private detail, and this message stays on the card.
+function acknowledgmentFailureMessage(error) {
+  const status = error?.status;
+  if (!Number.isInteger(status)) return "The request did not complete.";
+  if (status === 409) return "This check is now critical. Refresh, then snooze it as a critical alert.";
+  if (status === 400) return "The server did not allow this change (HTTP 400).";
+  if (status === 401 || status === 403) return `You are not allowed to change this check (HTTP ${status}).`;
+  return `HTTP ${status}`;
 }
 
 // Snooze duration options offered in the UI -- matches the user's own
@@ -8790,8 +8801,7 @@ function StatusChecksCard({ auth }) {
       refreshAlertAcknowledgments?.();
     } catch (e) {
       if (!targets.every(target => ackAttempts.current.get(target) === attempt)) return;
-      // A TypeError is a request that never got an answer; its text comes from the browser and can carry the URL.
-      const message = e instanceof TypeError ? "The request did not complete." : e.message;
+      const message = acknowledgmentFailureMessage(e);
       setAckFailures(prev => [...prev.filter(untouched), { targets, location: activeLocation, action, title, message }]);
     }
   };
@@ -8856,7 +8866,10 @@ function StatusChecksCard({ auth }) {
   // nothing to show yet AND at least one source hasn't settled (so an
   // empty state doesn't flash before the other resolves).
   const nothingYet = visibleDeviceAlerts.length === 0 && automationAlerts.length === 0;
-  if (nothingYet && silenced.length === 0 && shownFailures.length === 0 && (!locationAvailable || automationAlertsLoading) && !automationAlertsUnavailable) return null;
+  if (nothingYet && silenced.length === 0 && (!locationAvailable || automationAlertsLoading) && !automationAlertsUnavailable) {
+    // Still unknown: a kept failure is shown on its own, never with the all-clear below.
+    return shownFailures.length > 0 ? <div className="active-conditions">{failureList}</div> : null;
+  }
 
   const items = mergeStatusCheckItems(activeAlerts, activeLocation, automationAlerts, alertAcknowledgments);
 
