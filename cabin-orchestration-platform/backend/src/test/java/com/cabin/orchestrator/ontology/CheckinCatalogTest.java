@@ -10,6 +10,7 @@ import com.cabin.orchestrator.devices.model.DeviceType;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
@@ -24,6 +25,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class CheckinCatalogTest {
     @TempDir Path dir;
@@ -33,13 +36,17 @@ class CheckinCatalogTest {
         return new DeviceHealthMonitor(registry, null, (id, prefix, since) -> false, CheckinDeclarations.NONE, catalog);
     }
 
-    private DeviceHealthMonitor camera(String windows) throws IOException {
+    private DeviceCatalogService mounted(DeviceType type, String windows) throws IOException {
         Path path = Files.writeString(dir.resolve("catalog.json"), """
-            {"catalog_hash":"synthetic","entries":[{"id":"CAMERA","status":"enum","checkin_minutes":%s}]}
-            """.formatted(windows));
+            {"catalog_hash":"synthetic","entries":[{"id":"%s","status":"enum","checkin_minutes":%s}]}
+            """.formatted(type.name(), windows));
         var catalog = new DeviceCatalogService(path.toString());
         assertEquals("mount", catalog.source());
-        return monitor(catalog);
+        return catalog;
+    }
+
+    private DeviceHealthMonitor camera(String windows) throws IOException {
+        return monitor(mounted(DeviceType.CAMERA, windows));
     }
 
     private void check(DeviceHealthMonitor monitor, DeviceType type, String id, Map<String, Object> attrs,
@@ -56,6 +63,53 @@ class CheckinCatalogTest {
         var interval = monitor.intervalSource(registry.get(id));
         assertEquals(minutes, interval.get("expectedMinutes"));
         assertEquals(source, interval.get("source"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"WATER_LEAK_SENSOR,30", "WATER_VALVE,30", "LOCK,15", "CO_ALARM,15", "CO_SENSOR,30", "SMOKE_ALARM,15"})
+    void cappedTypesAcceptShorterAndEqualWindowsButRejectLongerOnes(DeviceType type, int nonZigbee) throws IOException {
+        for (int delta : List.of(-1, 0, 1)) {
+            var monitor = monitor(mounted(type, """
+                {"non_zigbee":%d,"zigbee_mains":%d,"zigbee_battery":%d}
+                """.formatted(nonZigbee + delta, 10 + delta, 1560 + delta)));
+            String source = delta > 0 ? "unknown" : "catalog_default";
+            int adjustment = Math.min(delta, 0);
+            checkCapped(monitor, type, "ha-device", Map.of(), nonZigbee + adjustment, source);
+            checkCapped(monitor, type, "z2m-mains", Map.of(), 10 + adjustment, source);
+            checkCapped(monitor, type, "z2m-cell", Map.of("battery", 0), 1560 + adjustment, source);
+        }
+    }
+
+    private void checkCapped(DeviceHealthMonitor monitor, DeviceType type, String id, Map<String, Object> attrs,
+                             long minutes, String source) {
+        check(monitor, type, id, attrs, minutes, source);
+        assertEquals(minutes, monitor.declarationCapMinutes(registry.get(id)).orElseThrow(), id);
+    }
+
+    @Test
+    void corruptLeakMountCannotExtendMissedThresholdOrDeclaredFreshness() throws IOException {
+        DeviceType type = DeviceType.WATER_LEAK_SENSOR;
+        var catalog = mounted(type, """
+            {"non_zigbee":5256000,"zigbee_mains":5256000,"zigbee_battery":5256000}
+            """);
+        var monitor = monitor(catalog);
+        String id = "ha-leak";
+        checkCapped(monitor, type, id, Map.of(), 30, "unknown");
+        checkCapped(monitor, type, "z2m-leak", Map.of(), 10, "unknown");
+        checkCapped(monitor, type, "z2m-hint", Map.of("expectedCheckinMinutes", 60), 60, "adapter");
+
+        registry.update(new DeviceStatus(id, type, id, "ONLINE", Instant.now().minus(Duration.ofMinutes(91)),
+            Map.of(), "cabin"));
+        var declarations = mock(CheckinDeclarations.class);
+        when(declarations.all()).thenReturn(Map.of(id, new CheckinDeclarations.Declaration(id, 120, "test", Instant.EPOCH)));
+        var declared = new DeviceHealthMonitor(registry, null, (device, prefix, since) -> false, declarations, catalog);
+        declared.checkHealth();
+        var detail = declared.getCheckinDetails().get(id);
+        assertEquals("MISSED", detail.get("status"));
+        assertEquals(30L, detail.get("expectedMinutes"));
+        assertEquals(90L, detail.get("missedAfterMinutes"));
+        assertEquals("declared", detail.get("source"));
+        assertEquals(30L, detail.get("freshnessMinutes"));
     }
 
     @Test

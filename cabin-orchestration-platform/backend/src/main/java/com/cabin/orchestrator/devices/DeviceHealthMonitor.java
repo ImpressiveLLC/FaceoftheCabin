@@ -373,13 +373,16 @@ public class DeviceHealthMonitor {
         if (deviceId.startsWith("z2m-")) {
             selected = isBatteryPowered(status) ? CheckinCase.ZIGBEE_BATTERY : CheckinCase.ZIGBEE_MAINS;
         }
+        Duration builtIn = builtInWindow(status, selected);
         if (catalog != null) {
             Optional<Duration> hit = catalog.checkinWindow(status.type(), selected);
-            if (hit.isPresent() && hit.get().toMinutes() <= MAX_WINDOW_MINUTES) {
+            // A bad mount must not relax a capped device's lateness window or declaration limit.
+            if (hit.isPresent() && hit.get().toMinutes() <= MAX_WINDOW_MINUTES
+                    && (!DECLARATION_CAPPED.contains(status.type()) || hit.get().compareTo(builtIn) <= 0)) {
                 return new Window(hit.get(), "catalog_default");
             }
         }
-        return new Window(builtInWindow(status, selected), "unknown");
+        return new Window(builtIn, "unknown");
     }
 
     private static Duration builtInWindow(DeviceStatus status, CheckinCase selected) {
