@@ -2,7 +2,9 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { LocationRolesCard } from "./App.jsx";
+import { LocationRolesCard as Card } from "./LocationRolesCard.jsx";
+
+const LocationRolesCard = (props) => <Card apiBase="http://api.test" locationIds={["cabin", "home"]} {...props} />;
 
 afterEach(() => cleanup());
 
