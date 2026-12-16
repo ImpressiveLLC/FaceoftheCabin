@@ -47,15 +47,15 @@ def build_chain(fixture):
     """Screen first; only a clean fixture reaches any build. Reviewer identities come from it."""
     gate(fixture)
     names = {row["role"]: row["candidate"] for row in fixture["assignments"] if row["decision"] == "ELIGIBLE"}
-    return (Reviewer(names["labeler_a"], "recipient-a", "a" * 32),
-            Reviewer(names["labeler_b"], "recipient-b", "b" * 32))
+    return (Reviewer(names["labeler_a"], "recipient-" + names["labeler_a"], "a" * 32),
+            Reviewer(names["labeler_b"], "recipient-" + names["labeler_b"], "b" * 32))
 
 
 class Reviewer:
     """One independently assigned reviewer's full coordinator-side chain, from real module output."""
 
     def __init__(self, name, recipient, delivery_id):
-        self.name, self.delivery_id = name, delivery_id
+        self.name, self.recipient, self.delivery_id = name, recipient, delivery_id
         self.rows = sources()                      # identical synthetic cohort for every reviewer
         self.rows[0]["card_target"] = {"device_name": "synthetic lamp", "location": "test room", "site": "test"}
         self.packet = bp.build_packet(self.rows, recipient_id=recipient,
@@ -144,6 +144,39 @@ class IntegrationTests(unittest.TestCase):
                 f["candidates"]["reviewer-a"].update(lineage=["spare"])),
         }
 
+    def test_valid_reassignment_changes_the_reviewer_identity_in_the_verified_chain(self):
+        before = screening_fixture()
+        after = copy.deepcopy(before)
+        after["candidates"]["spare-reviewer"] = {"lineage": [], "labeled": [], "trained_on": [],
+                                                  "label_exposure": [], "unknown_exposure": []}
+        after["assignments"][0]["candidate"] = "spare-reviewer"           # clean replacement for labeler_a
+        self.assertEqual(sc.check_reassignment(
+            before["assignments"], after["assignments"], families=after["families"],
+            candidates=after["candidates"], authors=after["authors"], audit_sample=after["audit_sample"]), ())
+        new_a, same_b = build_chain(after)
+        self.assertEqual((new_a.name, same_b.name), ("spare-reviewer", "reviewer-b"))
+        self.assertNotEqual(new_a.recipient, self.a.recipient)
+        self.assertEqual(new_a.record["recipient_id"], "recipient-spare-reviewer")
+        self.assertNotEqual(new_a.record["run_id"], self.a.record["run_id"])
+        raw = new_a.rows_bytes()
+        result = new_a.verify(raw)
+        self.assertEqual(result.reviewer_id, "spare-reviewer")
+        self.assertIs(result.submission_bytes, raw)
+        self.assertEqual(bp.strict_loads(result.envelope_bytes)["reviewer_id"], "spare-reviewer")
+        # The previous reviewer's submission is refused under the new assignment, in both directions.
+        old_raw = self.a.rows_bytes()
+        with self.assertRaises(ValueError):
+            new_a.verify(old_raw, envelope=self.a.envelope(old_raw))
+        with self.assertRaises(ValueError):
+            new_a.verify(raw, reviewer_id=self.a.name)
+        with self.assertRaises(ValueError):
+            self.a.verify(raw, envelope=new_a.envelope(raw))
+        # An unscreened replacement never reaches a build.
+        bad = copy.deepcopy(after)
+        bad["candidates"]["spare-reviewer"]["label_exposure"] = ["private-family"]
+        with self.assertRaises(RuntimeError):
+            build_chain(bad)
+
     def test_two_reviewers_get_separate_mappings_over_identical_families(self):
         pa, pb = bp.strict_loads(self.a.packet.protected_bytes), bp.strict_loads(self.b.packet.protected_bytes)
         self.assertEqual(pa["cohort_sha256"], pb["cohort_sha256"])         # identical synthetic cohort
@@ -185,7 +218,7 @@ class IntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):       # A's rows against B's manifest
             self.a.verify(raw_a, manifest=self.b.run.delivery_manifest_bytes)
         with self.assertRaises(ValueError):       # A's own envelope presented as B's reviewer
-            self.a.verify(raw_a, reviewer_id="reviewer-b")
+            self.a.verify(raw_a, reviewer_id=self.b.name)
         with self.assertRaises(ValueError):       # B's run, delivery or manifest pin on A's submission
             self.a.verify(raw_a, run_id=self.b.run_id)
         with self.assertRaises(ValueError):
@@ -194,7 +227,7 @@ class IntegrationTests(unittest.TestCase):
             self.a.verify(raw_a, expected_manifest_sha256=self.b.record["delivery_manifest_sha256"])
         with self.assertRaises(ValueError):       # B's packet under A's run record
             rr.verify_run_record(self.a.run.record_bytes, self.b.packet, self.a.run.delivery_manifest_bytes,
-                                 expected_record_sha256=self.a.record_pin, expected_recipient_id="recipient-a",
+                                 expected_record_sha256=self.a.record_pin, expected_recipient_id=self.a.recipient,
                                  delivery_id=self.a.delivery_id, source_blob_sha256s=list(BLOBS),
                                  schema_revision=SCHEMA, rubric_version=RUBRIC, tool_revision=TOOL)
 
@@ -205,7 +238,7 @@ class IntegrationTests(unittest.TestCase):
                                       rubric_version=RUBRIC, tool_revision=TOOL)
         with self.assertRaisesRegex(ValueError, "pin"):                 # new record under the old record pin
             rr.verify_run_record(rebuilt.record_bytes, self.a.packet, rebuilt.delivery_manifest_bytes,
-                                 expected_record_sha256=self.a.record_pin, expected_recipient_id="recipient-a",
+                                 expected_record_sha256=self.a.record_pin, expected_recipient_id=self.a.recipient,
                                  delivery_id=self.a.delivery_id, source_blob_sha256s=[BLOBS[0], "f" * 64],
                                  schema_revision=SCHEMA, rubric_version=RUBRIC, tool_revision=TOOL)
         redelivered = dm.build_delivery_manifest([self.a.packet.packet_bytes], run_id=self.a.run_id,
