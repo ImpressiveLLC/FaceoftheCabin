@@ -43,6 +43,26 @@ describe("ArmedWhileOccupiedNotice", () => {
     expect(stored()).toEqual([first]);
   });
 
+  // Valid JSON of the wrong shape must not hide the warning or break Dismiss: only an array of strings is restored.
+  it.each([
+    ["null", null],
+    ["an object", { [first]: true }],
+    ["a string containing the exact key", `x${first}x`],
+    ["a number", 7],
+    ["a mixed array containing the key", [first, 7]],
+    ["an array holding null", [null]],
+  ])("treats stored %s as no dismissals: it renders, dismisses and is replaced", (_, value) => {
+    sessionStorage.setItem(KEY, JSON.stringify(value));
+    const { unmount } = render(ui(context()));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    dismiss();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(stored()).toEqual([first]);
+    unmount();
+    render(ui(context()));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("still renders when storage cannot be read", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     render(ui(context()));

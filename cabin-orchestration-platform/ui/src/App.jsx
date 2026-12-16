@@ -10874,8 +10874,11 @@ export function ArmedWhileOccupiedBanner({ notices, dismissed, onDismiss }) {
 export function ArmedWhileOccupiedNotice() {
   const { securityStates, presenceSignals, presenceAutoDerived, activeProfile } = useApp();
   const [dismissed, setDismissed] = useState(() => {
-    try { return JSON.parse(sessionStorage.getItem("armedOccupiedDismissed") || "[]"); }
-    catch { return []; }
+    // Only an array of strings is trusted; anything else would hide the warning or break Dismiss.
+    try {
+      const stored = JSON.parse(sessionStorage.getItem("armedOccupiedDismissed") || "[]");
+      return Array.isArray(stored) && stored.every(key => typeof key === "string") ? stored : [];
+    } catch { return []; }
   });
   const dismiss = (key) => {
     const next = [...dismissed, key];
