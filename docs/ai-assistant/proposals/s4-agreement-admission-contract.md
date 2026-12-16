@@ -16,7 +16,7 @@ Sources: [s4-authored-candidate-review-plan.md](s4-authored-candidate-review-pla
 
 Each step pins the digest of the step before it. A step whose predecessor is missing, stale or differently pinned refuses.
 
-1. Open the run and lock both submissions (`SUBMISSIONS_LOCKED`). The opening record is the first line of the lock history and carries the digests of the crosswalk and the source-flag record (section 3.6). Both exist, and are held in private coordinator custody, before the first delivery. A digest that first appears in any later line is refused (A35).
+1. Open the run and lock both submissions (`SUBMISSIONS_LOCKED`). `submission_lock` is not changed and its opening line stays as it is (it rejects extra fields). The coordinator separately makes and pins a private **coordinator opening record** (section 3.0a) binding the run id, the cohort digest, the digest of the submission lock's opening line and the digests of the crosswalk and the source-flag record (section 3.6). Both inputs are meant to exist, in private coordinator custody, before the first delivery; that timing is a custody obligation (section 6). The record's pin is carried into disposition version 1.
 2. Lock both reviewers' semantic disposition records in a second hash-chained history, separate from the submission history and bound to its `SUBMISSIONS_LOCKED` head. `submission_lock` is not widened.
 3. Freeze disposition version 1 from both locked reviewer records, the pinned crosswalk, the pinned source-flag record (section 3.6) and any pre-comparison rulings. This step refuses unless both submission locks and both disposition locks exist. The process rule is that the comparison result has not been disclosed to the adjudicator at this point; code cannot establish that (section 6).
 4. Compare. The result goes to the coordinator and is bound to the lock head, crosswalk digest, cohort digest and disposition version 1 digest.
@@ -30,7 +30,11 @@ All records are closed-field canonical JSON. They carry no targets, no row text,
 
 ### 3.0 One pinned instance per logical input
 
-Each of these exists once per run and is never replaced: the crosswalk, the source-flag record, each reviewer's disposition record (one per assigned delivery), the comparison and the author-check outcome. A second instance for the same logical input is refused, whether it looks identical, newer or corrected (A34). A pin first recorded after the first delivery is refused (A35). The only record that grows is the disposition version history, and only by its own append rules (section 3.2). A corrected or replaced input belongs to a new cohort and a new run.
+Each of these exists once per run and is never replaced: the crosswalk, the source-flag record, each reviewer's disposition record (one per assigned delivery), the comparison and the author-check outcome. A second instance for the same logical input is refused, whether it looks identical, newer or corrected (A34). Only the crosswalk and the source-flag record carry an early rule, through the coordinator opening record (section 3.0a); every later input is pinned at its own step in section 2 and checked for uniqueness there, so the reviewer dispositions, the comparison and the author-check outcome are not refused for being created after delivery. The only record that grows is the disposition version history, and only by its own append rules (section 3.2). A corrected or replaced input belongs to a new cohort and a new run.
+
+### 3.0a Coordinator opening record
+
+A closed canonical record, private to the coordinator and caller-pinned, bound to run id and cohort digest. Fields: the digest of the submission lock's opening line, the crosswalk digest and the source-flag record digest. Disposition version 1 binds this record's digest. Verification refuses when the record is missing, when any binding differs from the pinned lock history, crosswalk, source-flag record or cohort, or when version 1 does not carry its pin (A35). Whether the record and its two inputs were made before the first delivery is not provable from a caller-supplied pin; it is a custody obligation, and code reports it as not verified unless separate evidence exists (section 6).
 
 ### 3.1 Reviewer disposition
 
@@ -38,7 +42,7 @@ One per assigned delivery, bound to run id, delivery id and the locked submissio
 
 ### 3.2 Disposition version
 
-An append-only, hash-chained history bound to run id and cohort digest. Version 1 also binds the digest of the pinned source-flag record (section 3.6). Each version states, for every cohort row, `CLEAR`, `HOLD` with a closed reason code, or `EXCLUDED` with a closed reason code.
+An append-only, hash-chained history bound to run id and cohort digest. Version 1 also binds the digest of the pinned source-flag record (section 3.6) and the pin of the coordinator opening record (section 3.0a). Each version states, for every cohort row, `CLEAR`, `HOLD` with a closed reason code, or `EXCLUDED` with a closed reason code.
 
 - There is no default. A missing row is an error. Nothing becomes `CLEAR` automatically.
 - A row with `suspect_source_label` is `HOLD` unless an explicit ruling cites that flag.
@@ -77,7 +81,7 @@ The admission record goes to the coordinator only. A matching row that is held a
 
 ### 3.6 Source-flag record
 
-Whether a row is `suspect_source_label` is a source-side fact, and the blind projection does not carry it. A verifier therefore takes it from one record, produced and pinned by the coordinator independently of the disposition records. Its digest sits in the run opening record, before any delivery, so it cannot be set or edited after reviewer dispositions exist (A35). The record itself stays in private coordinator custody:
+Whether a row is `suspect_source_label` is a source-side fact, and the blind projection does not carry it. A verifier therefore takes it from one record, produced and pinned by the coordinator independently of the disposition records. Its digest is bound by the coordinator opening record (section 3.0a), which version 1 pins, so a later edit changes the digest and is refused (A35). That the record was made before any delivery is a custody obligation, not a machine check. The record itself stays in private coordinator custody:
 
 - bound to run id and cohort digest, with exactly one entry per cohort row key stating whether the flag is set;
 - a missing, duplicate or extra row key, or a binding to another run or cohort, is an error and version 1 cannot be frozen;
@@ -116,7 +120,7 @@ These are custody and process facts. An implementation must not report them as v
 - that pins reached the verifier by a path independent of the bytes they pin;
 - that the admission record and author-check outcome were withheld from reviewers and labelers;
 - that the author-check runner never received the comparison content;
-- that the crosswalk and source-flag record were created and held in private coordinator custody before the first delivery (code can check only that their digests sit in the opening line, not who held the bytes or when they were made);
+- that the crosswalk and source-flag record were created and held in private coordinator custody before the first delivery (code can check only that the coordinator opening record binds their digests and that version 1 carries its pin, not who held the bytes or when they were made);
 - that row keys are random or keyed and not an unkeyed hash of source ids (A19 is outside this gate, and no verifier here checks it);
 - that a proposed correction held outside these records never reached the cohort's reviewers or labelers.
 
@@ -160,7 +164,7 @@ An admission implementation is not reviewable until each of A1 to A18 and A20 to
 | A32 | Precommit with the named head, but recomputing admission from its pinned inputs gives different bytes | Refused |
 | A33 | Source-flag record with a missing, duplicate or extra row key, or bound to another run or cohort | Version 1 refused |
 | A34 | A second instance of any logical input (a second reviewer disposition for the same delivery, a second crosswalk, source-flag record, comparison or author-check outcome), identical or different | Refused; the first stays |
-| A35 | Crosswalk or source-flag digest first recorded anywhere but the run opening line, or after the first delivery | Refused |
+| A35 | Coordinator opening record missing, bound to a different lock opening, cohort, crosswalk or source-flag record, or not pinned by version 1 | Version 1 refused. Timing before the first delivery is a custody obligation, not checked |
 
 ### Traceability to planned test groups
 
@@ -169,7 +173,7 @@ An admission implementation is not reviewable until each of A1 to A18 and A20 to
 | Control | A26 | All records below |
 | Reviewer holds | A4, A20, A21, A22, A27, A28 | Reviewer disposition history, version 1 replay |
 | Version chain | A5, A8, A9, A10, A12 | Disposition version history with a pinned head |
-| Rulings and source flags | A6, A7, A29, A33, A35 | Pinned decision records, source-flag record, run opening line |
+| Rulings and source flags | A6, A7, A29, A33, A35 | Pinned decision records, source-flag record, coordinator opening record |
 | Single instance | A34 | Per-input uniqueness check across the run |
 | Comparison binding | A1, A2, A3, A11, A14 | Version 1 binding on or around `compare_locked` |
 | Author check | A15, A23, A24, A25, A30 | Author-check outcome record |
