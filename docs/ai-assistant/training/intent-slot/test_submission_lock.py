@@ -188,6 +188,24 @@ class HistoryIntegrityTests(Base):
             with self.subTest(name), self.assertRaises(ValueError):
                 sl.history_state(raw, expected_head_sha256=sha(raw))
 
+    def test_coordinator_fields_in_the_opening_line_are_refused_even_re_pinned(self):
+        def relinked(history, **injected):
+            lines = history[:-1].split(b"\n")
+            out = [bp.canonical_bytes({**bp.strict_loads(lines[0]), **injected})]
+            for line in lines[1:]:  # keep the hash chain valid, so only the opening line can be the reason
+                out.append(bp.canonical_bytes({**bp.strict_loads(line), "prev": sha(out[-1])}))
+            return b"".join(x + b"\n" for x in out)
+
+        self.assertEqual(relinked(self.both), self.both)
+        fields = ("crosswalk_sha256", "source_flags_sha256", "coordinator_opening_sha256", "cohort_sha256")
+        for field in fields:
+            for name, history in (("opened", self.history), ("locked", self.both)):
+                raw = relinked(history, **{field: "0" * 64})
+                with self.subTest(field=field, history=name), \
+                        self.assertRaisesRegex(ValueError, "^history does not start with a valid opening record$"):
+                    sl.history_state(raw, expected_head_sha256=sha(raw))
+
+
     def test_truncated_last_line(self):
         raw = self.both[:-1]
         with self.assertRaises(ValueError):
