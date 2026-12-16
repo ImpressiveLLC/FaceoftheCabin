@@ -114,7 +114,7 @@ These are custody and process facts. An implementation must not report them as v
 
 ## 7. Negative acceptance cases
 
-An implementation is not reviewable until each of these is a test on synthetic fixtures.
+An admission implementation is not reviewable until each of A1 to A18 and A20 to A33 is a test on synthetic fixtures. A19 is reserved for the future crosswalk builder and does not gate admission.
 
 | # | Case | Required result |
 |---|---|---|
