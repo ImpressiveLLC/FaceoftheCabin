@@ -87,9 +87,18 @@ export function ManagedUsersCard({ auth, apiBase }) {
 
   const invite = async (id) => {
     setActionResult(null);
-    const response = await doFetch(`${apiBase}/api/managed-users/${id}/invite`, { method: "POST" });
-    const body = await response.json().catch(() => ({}));
-    setActionResult(body.error ? { id, ok: false, message: body.error } : { id, ok: true, message: "Invite sent." });
+    // The endpoint answers 200 with {error} for refusals and mail failures, so only an explicit {sent: true} is a success.
+    let response = null;
+    let body = null;
+    try {
+      response = await doFetch(`${apiBase}/api/managed-users/${id}/invite`, { method: "POST" });
+      body = await response.json();
+    } catch { /* no response or no JSON: reported below as unconfirmed */ }
+    // An error key of any value rules out success; only one with readable text is shown as is.
+    const error = body?.error;
+    if (typeof error === "string" && error.trim()) setActionResult({ id, ok: false, message: error });
+    else if (error === undefined && response?.ok && body?.sent === true) setActionResult({ id, ok: true, message: "Invite sent." });
+    else setActionResult({ id, ok: false, message: "Could not confirm that the invite was sent." });
   };
 
   if (forbidden) return <p className="config-hint">Only an administrator can manage these accounts.</p>;
