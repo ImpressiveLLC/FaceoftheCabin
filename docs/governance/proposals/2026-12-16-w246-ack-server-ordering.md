@@ -12,6 +12,7 @@ Add an optional precondition to `POST /api/alerts/acknowledgments` and `DELETE /
 
 - Failure status is **412 Precondition Failed**, not 409. The UI maps every 409 to the CRITICAL guidance ("Alert is CRITICAL; refresh and explicitly snooze the critical alert"), so reusing 409 would show the wrong message.
 - The response carries the current stored state so the client can refresh without a second round trip.
+- **How the client learns the revision of an absent key.** `activeAcknowledgments()` lists only present rows, so after a delete or an expiry the client cannot tell "never seen" from "was cleared". An unversioned "absent" marker therefore fails (see race 8). Require a revision-bearing read: the acknowledgments feed (or a keyed read) returns, for each key the client asks about, `{revision, present}` where `revision` comes from the durable per-key revision and covers keys with no live row. Old readers keep working because the existing list shape is unchanged; the revision data is an added field or an added route, not a change to the current response.
 - A request without the precondition behaves as today (compatible with old clients and the existing UI until it sends one).
 
 ### Why a durable revision, not only `acknowledged_at`
@@ -25,7 +26,8 @@ A timestamp precondition breaks across delete. `DELETE` removes the row, and wit
 3. **Absent row.** A writer that saw no row sends "absent". If another writer created one meanwhile, the create fails 412 instead of replacing it.
 4. **Create-delete-recreate.** A reads rev 1, B deletes, C creates again. Without a durable revision A's stale write could match a recreated row by timestamp or by "present". With it, the recreated row has a higher revision and A fails.
 5. **Stale clients.** A client that never sends the precondition keeps today's last-writer-wins. Rollout therefore needs the UI to send it, and a decision on when the server may start requiring it (not before the UI is deployed everywhere).
-6. **Lost responses.** A write commits, the response is lost, the client retries with the old revision and gets 412. The 412 body shows the stored state; if it equals the intended write, the client treats it as success. No blind retry with a stale precondition.
+6. **Lost responses.** A write commits, the response is lost, the client retries with the old revision and gets 412. The 412 body shows the stored state. If that state equals the intended write, the client may report "desired state observed", with **attribution unknown**: another actor could have written the same value, so matching state does not prove this request committed. Only a durable request receipt (a client-generated request id stored with the revision) proves authorship. Without one, nothing may be logged or shown as "your change was saved", and `alert_history` is not written for the retry. No blind retry with a stale precondition.
+8. **Absent then created and cleared.** A reads the key as absent (revision 0). B creates it (revision 1) and then clears it, so the row is absent again. A attempts a stale create carrying revision 0 while the key is still absent. It must be rejected: the durable revision is now 2, not 0. An unversioned "absent" marker alone would accept it, which is why the absent read must carry a revision.
 7. **Expiry.** `activeAcknowledgments()` deletes expired SNOOZED rows. Expiry must bump the revision or leave a tombstone, or a stale writer can recreate against a vanished row.
 
 ## Constraints that do not change
@@ -44,6 +46,9 @@ A timestamp precondition breaks across delete. `DELETE` removes the row, and wit
 6. No precondition: behavior identical to today.
 7. CRITICAL floor still returns its own 409 and is checked first; 412 and 409 are distinguishable by the client.
 8. Rejected writes add no `alert_history` row.
+9. Absent-key revision read: after delete, and after snooze expiry, the revision-bearing read returns the bumped revision with `present: false`; the old list route is unchanged.
+10. Race 8: A reads absent, B creates then clears, A's stale create (revision 0) is rejected while the key is still absent.
+11. Lost response: a retry whose 412 shows the same value reports "desired state observed, attribution unknown" and writes no history row and no success audit, unless a stored request receipt proves authorship (receipt present: success, one history row from the original write only).
 
 ## WSJF (proposed)
 
