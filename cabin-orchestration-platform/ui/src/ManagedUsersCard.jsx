@@ -94,8 +94,10 @@ export function ManagedUsersCard({ auth, apiBase }) {
       response = await doFetch(`${apiBase}/api/managed-users/${id}/invite`, { method: "POST" });
       body = await response.json();
     } catch { /* no response or no JSON: reported below as unconfirmed */ }
-    if (typeof body?.error === "string" && body.error) setActionResult({ id, ok: false, message: body.error });
-    else if (response?.ok && body?.sent === true) setActionResult({ id, ok: true, message: "Invite sent." });
+    // An error key of any value rules out success; only one with readable text is shown as is.
+    const error = body?.error;
+    if (typeof error === "string" && error.trim()) setActionResult({ id, ok: false, message: error });
+    else if (error === undefined && response?.ok && body?.sent === true) setActionResult({ id, ok: true, message: "Invite sent." });
     else setActionResult({ id, ok: false, message: "Could not confirm that the invite was sent." });
   };
 

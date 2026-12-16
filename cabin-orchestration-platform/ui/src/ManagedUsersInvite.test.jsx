@@ -32,6 +32,13 @@ it.each([
   ["200 with a server error message", reply(200, '{"error":"The email could not be sent."}'), "The email could not be sent."],
   ["403 with a server error message", reply(403, '{"error":"Administrators only."}'), "Administrators only."],
   ["an error beside sent: the error wins", reply(200, '{"sent":true,"error":"Account is deactivated."}'), "Account is deactivated."],
+  ["sent beside an empty error", reply(200, '{"sent":true,"error":""}'), GENERIC],
+  ["sent beside an object error", reply(200, '{"sent":true,"error":{"code":1}}'), GENERIC],
+  ["sent beside a null error", reply(200, '{"sent":true,"error":null}'), GENERIC],
+  ["sent beside a numeric error", reply(200, '{"sent":true,"error":0}'), GENERIC],
+  ["sent beside a false error", reply(200, '{"sent":true,"error":false}'), GENERIC],
+  ["sent beside a whitespace error", reply(200, '{"sent":true,"error":"   "}'), GENERIC],
+  ["200 with a whitespace-only error", reply(200, '{"error":"   "}'), GENERIC],
 ])("%s is shown as a failure", async (_, answer, message) => {
   const authedFetch = await invite(answer);
   const shown = await screen.findByText(message);
