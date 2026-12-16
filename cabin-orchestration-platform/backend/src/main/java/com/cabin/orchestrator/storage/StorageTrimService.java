@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+import static com.cabin.orchestrator.time.Timestamps.parseInstantOrNull;
+
 /**
  * W-62: the backend half of the in-app Trim control (Nate, 2026-10-13: "cut it down from total or turn
  * it up to remove more ... showing how much that action will reduce total storage used ... then Go").
@@ -107,7 +109,7 @@ public class StorageTrimService {
         out.put("installed", true);
         AutoTrimStatus status = AutoTrimStatus.read(Path.of(spoolDir), Instant.now());
         out.put("autoTrim", !status.enabled() ? "disabled" : status.planStale() ? "stale" : status.stuck() ? "stuck" : "on");
-        Instant plannedAt = parseInstant(planJson.get("plannedAt"));
+        Instant plannedAt = parseInstantOrNull(planJson.get("plannedAt"));
         out.put("plannedAt", plannedAt == null ? null : plannedAt.toString());
         out.put("planAgeSeconds", plannedAt == null ? null : Duration.between(plannedAt, Instant.now()).toSeconds());
         out.put("stale", plannedAt == null || Duration.between(plannedAt, Instant.now()).compareTo(STALE_AFTER) > 0);
@@ -179,7 +181,7 @@ public class StorageTrimService {
         if (r == null || !Boolean.TRUE.equals(r.get("auto"))) return;
         String id = String.valueOf(r.get("requestId"));
         if (id.equals(lastAutoAnnounced)) return;
-        Instant at = parseInstant(r.get("finishedAt"));
+        Instant at = parseInstantOrNull(r.get("finishedAt"));
         if (at == null || Duration.between(at, Instant.now()).compareTo(Duration.ofMinutes(15)) > 0) {
             lastAutoAnnounced = id;
             return;
@@ -259,9 +261,5 @@ public class StorageTrimService {
             log.debug("Could not read {}: {}", p, e.toString());
             return null;
         }
-    }
-
-    private static Instant parseInstant(Object v) {
-        try { return v == null ? null : Instant.parse(String.valueOf(v)); } catch (Exception e) { return null; }
     }
 }
