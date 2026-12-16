@@ -7397,7 +7397,9 @@ describe("Status Checks — silencing safety floor and restore", () => {
     expect(entries[1]).toMatchObject({ title: "device:gone:missed-checkin", active: false });
   });
 
-  function renderCard(alerts, acks, authedFetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })) {
+  // Reads by the rest of the panel are not under test and stay unanswered, so they cannot update state after a test ends.
+  function renderCard(alerts, acks, authedFetch = vi.fn((url, init) => init?.method
+    ? Promise.resolve({ ok: true, json: async () => ({}) }) : new Promise(() => {}))) {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
     const refreshAlertAcknowledgments = vi.fn();
     render(

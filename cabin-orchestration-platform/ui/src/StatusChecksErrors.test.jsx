@@ -25,7 +25,8 @@ function renderCard({ alerts = [A, B, C], acks = ignoredC, answers = [] } = {}) 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   const writes = [];
   const authedFetch = vi.fn((url, init) => {
-    if (!url.includes("/api/alerts/acknowledgments") || !init?.method || init.method === "GET") return ok();
+    // Reads by the rest of the panel are not under test and stay unanswered, so they cannot update state after a test ends.
+    if (!url.includes("/api/alerts/acknowledgments") || !init?.method || init.method === "GET") return new Promise(() => {});
     writes.push({ url, ...init });
     return (answers.shift() || ok)();
   });
@@ -104,13 +105,17 @@ describe("a failure stays with its own action", () => {
     expect(screen.queryByText(/HTTP 500/)).toBeNull();
   });
 
-  it("an older attempt that fails after a newer one succeeded reports nothing", async () => {
+  it("a second attempt cannot start until the first has answered, and a retry after that succeeds", async () => {
     const pending = deferred();
-    renderCard({ answers: [() => pending.promise, ok] });
+    const { writes } = renderCard({ answers: [() => pending.promise, ok] });
     open(A);
     await ignore(A);
     await ignore(A);
+    expect(writes).toHaveLength(1);
     await act(async () => { pending.resolve(await refused()); });
+    expect(screen.getByRole("alert").textContent).toContain(A.title);
+    await ignore(A);
+    expect(writes).toHaveLength(2);
     expect(screen.queryByText(/HTTP 500/)).toBeNull();
   });
 
@@ -176,8 +181,8 @@ describe("only fixed wording is shown for a failure", () => {
   const answered = (status, body) => () => Promise.resolve({ ok: false, status, json: async () => body });
   const abort = () => Promise.reject(Object.assign(new Error(`aborted https://internal.test/?k=${secret}`), { name: "AbortError" }));
   it.each([
-    ["a generic Error", () => Promise.reject(new Error(`boom at https://internal.test/?k=${secret}`)), "The request did not complete."],
-    ["an AbortError", abort, "The request did not complete."],
+    ["a generic Error", () => Promise.reject(new Error(`boom at https://internal.test/?k=${secret}`)), "The request did not complete. It may or may not have been saved."],
+    ["an AbortError", abort, "The request did not complete. It may or may not have been saved."],
     ["a 400 with server text", answered(400, { error: secret }), "The server did not allow this change (HTTP 400)."],
     ["a 500 with server text", answered(500, { error: secret }), "HTTP 500"],
     ["a 403 with server text", answered(403, { error: secret }), "You are not allowed to change this check (HTTP 403)."],

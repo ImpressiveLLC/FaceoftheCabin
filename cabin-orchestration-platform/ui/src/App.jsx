@@ -39,7 +39,7 @@ import { buildDeviceIndex, matchesDeviceQuery, parseDeviceQuery } from "./device
  * Env vars VITE_CABIN_* and VITE_HOME_* override defaults for local dev.
  */
 
-import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, createContext, useContext, forwardRef } from "react";
+import React, { useEffect, useLayoutEffect, useState, useRef, useCallback, useMemo, useSyncExternalStore, createContext, useContext, forwardRef } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider, ThemeSwitcher, useTheme } from "./ThemeProvider.jsx";
 import {
@@ -8742,6 +8742,31 @@ export function StorageTrimWidget({ apiBase, authedFetch = fetch, pollMs = 5000,
   );
 }
 
+// Acknowledgment writes that have not been answered yet, by target (owner API plus alert key). One Status Checks row can
+// write several keys, and an older write that lands late replaces a newer one on the server, so no second action may touch
+// a target until every write of the first has answered. Held outside the card: leaving the panel does not end a request.
+const ACK_SLOW_AFTER_MS = 8000;
+const ackReservations = new Map();
+const ackListeners = new Set();
+let ackVersion = 0;
+const ackStore = {
+  subscribe: listener => { ackListeners.add(listener); return () => ackListeners.delete(listener); },
+  version: () => ackVersion,
+  changed: () => { ackVersion += 1; ackListeners.forEach(listener => listener()); },
+};
+
+/** What a settled set of writes may say: a 409 first, then whether part was saved or the outcome is unknown. */
+function acknowledgmentOutcomeMessage(results) {
+  const errors = results.filter(r => r.status === "rejected").map(r => r.reason);
+  const primary = errors.find(e => e?.status === 409) || errors[0];
+  const unknown = errors.some(e => !Number.isInteger(e?.status) || [502, 503, 504].includes(e.status));
+  return [
+    acknowledgmentFailureMessage(primary),
+    unknown && "It may or may not have been saved.",
+    errors.length < results.length && "Part of this was saved.",
+  ].filter(Boolean).join(" ");
+}
+
 function StatusChecksCard({ auth }) {
   const {
     activeAlerts = [], activeAlertLocations = [], activeLocation = "cabin",
@@ -8756,9 +8781,9 @@ function StatusChecksCard({ auth }) {
   const [expandedId, setExpandedId] = useState(null);
   const [snoozeOpenFor, setSnoozeOpenFor] = useState(null);
   // A failed Ignore, snooze or Restore belongs to the check it was taken on: it is kept per target and names that check,
-  // so it cannot appear under whichever other row happens to be open. Only the newest attempt on a target may report.
+  // so it cannot appear under whichever other row happens to be open.
   const [ackFailures, setAckFailures] = useState([]);
-  const ackAttempts = useRef(new Map());
+  useSyncExternalStore(ackStore.subscribe, ackStore.version);
   const [showSilenced, setShowSilenced] = useState(false);
   const containerRef = useRef(null);
   const toggleExpanded = (id) => {
@@ -8790,41 +8815,58 @@ function StatusChecksCard({ auth }) {
     setActivePanel("RULES_ENGINE");
   };
   const doFetch = auth?.authedFetch || fetch;
-  const runAckAction = async (action, title, alertKeys, ownerApiBase, write) => {
-    const targets = alertKeys.map(alertKey => alertIdentity({ alertKey, ownerApiBase }));
-    const attempt = {};
-    targets.forEach(target => ackAttempts.current.set(target, attempt));
+  const targetsOf = (alertKeys, ownerApiBase) => alertKeys.map(alertKey => alertIdentity({ alertKey, ownerApiBase }));
+  const isBusy = (alertKeys, ownerApiBase) => targetsOf(alertKeys, ownerApiBase).some(target => ackReservations.has(target));
+  const runAckAction = async (action, item, alertKeys, write) => {
+    const targets = targetsOf(alertKeys, item.ownerApiBase);
+    // Checked and claimed before the first await, so a second activation finds the claim.
+    if (targets.some(target => ackReservations.has(target))) return;
+    const owner = alertOwner(item);
+    const place = activeLocation === "both" && (item.location
+      || Object.keys(LOCATIONS).find(id => normalizeApiBase(LOCATIONS[id].apiBase) === owner));
+    const reservation = { targets, location: activeLocation, action, name: `“${item.title}”${place ? ` (${place})` : ""}`, slow: false };
+    targets.forEach(target => ackReservations.set(target, reservation));
+    ackStore.changed();
     const untouched = failure => !failure.targets.some(target => targets.includes(target));
     setAckFailures(prev => prev.filter(untouched));
-    try {
-      await write();
-      refreshAlertAcknowledgments?.();
-    } catch (e) {
-      if (!targets.every(target => ackAttempts.current.get(target) === attempt)) return;
-      const message = acknowledgmentFailureMessage(e);
-      setAckFailures(prev => [...prev.filter(untouched), { targets, location: activeLocation, action, title, message }]);
-    }
+    // No time limit on the claim: the timer only changes what the person is told.
+    const slowTimer = setTimeout(() => { reservation.slow = true; ackStore.changed(); }, ACK_SLOW_AFTER_MS);
+    const results = await Promise.allSettled(alertKeys.map(write));
+    clearTimeout(slowTimer);
+    targets.forEach(target => ackReservations.delete(target));
+    ackStore.changed();
+    // Also after a failure: some keys may have been stored, including by a request that got no answer.
+    refreshAlertAcknowledgments?.();
+    if (results.every(r => r.status === "fulfilled")) return;
+    const failure = { targets, location: activeLocation, action, name: reservation.name, title: item.title, message: acknowledgmentOutcomeMessage(results) };
+    setAckFailures(prev => [...prev.filter(untouched), failure]);
   };
-  const ignoreAlert = (item) => runAckAction("ignore", item.title, item.alertKeys, item.ownerApiBase,
-    () => Promise.all(item.alertKeys.map(key => acknowledgeAlert(doFetch, key, "IGNORED", null, null, item.ownerApiBase))));
+  const ignoreAlert = (item) => runAckAction("ignore", item, item.alertKeys,
+    key => acknowledgeAlert(doFetch, key, "IGNORED", null, null, item.ownerApiBase));
   const snoozeAlert = (item, ms) => {
     setSnoozeOpenFor(null);
     const snoozedUntil = new Date(Date.now() + ms).toISOString();
-    return runAckAction("snooze", item.title, item.alertKeys, item.ownerApiBase,
-      () => Promise.all(item.alertKeys.map(key => acknowledgeAlert(doFetch, key, "SNOOZED", snoozedUntil, item.severity, item.ownerApiBase))));
+    return runAckAction("snooze", item, item.alertKeys,
+      key => acknowledgeAlert(doFetch, key, "SNOOZED", snoozedUntil, item.severity, item.ownerApiBase));
   };
-  const restoreAlert = (entry) => runAckAction("restore", entry.title, [entry.alertKey], entry.ownerApiBase,
-    () => clearAlertAcknowledgment(doFetch, entry.alertKey, entry.ownerApiBase));
+  const restoreAlert = (entry) => runAckAction("restore", entry, [entry.alertKey],
+    key => clearAlertAcknowledgment(doFetch, key, entry.ownerApiBase));
   const shownFailures = ackFailures.filter(failure => failure.location === activeLocation);
-  const failureList = shownFailures.map(failure => (
+  const shownPending = [...new Set(ackReservations.values())].filter(pending => pending.location === activeLocation);
+  const failureList = [...shownPending.map(pending => (
+    <p key={`pending:${JSON.stringify(pending.targets)}`} className="action-result" role="status" aria-busy="true">
+      Saving: {pending.action} {pending.name}
+      {pending.slow && ". Still waiting for confirmation. Trying again could conflict with this change, so this check's other actions wait until it finishes."}
+    </p>
+  )), ...shownFailures.map(failure => (
     <p key={JSON.stringify(failure.targets)} className="action-result action-error" role="alert">
-      Couldn't {failure.action} “{failure.title}”: {failure.message}{" "}
+      Couldn't {failure.action} {failure.name}: {failure.message}{" "}
       <button type="button" className="active-condition-link" aria-label={`Dismiss: ${failure.title}`}
         onClick={() => setAckFailures(prev => prev.filter(other => other !== failure))}>
         Dismiss
       </button>
     </p>
-  ));
+  ))];
   const silenced = silencedStatusChecks(activeAlerts, automationAlerts, alertAcknowledgments);
   const silencedList = silenced.length > 0 && (
     <div className="active-condition-silenced">
@@ -8841,7 +8883,7 @@ function StatusChecksCard({ auth }) {
                 {entry.mode === "SNOOZED" ? `Snoozed until ${formatAlertTimestamp(entry.snoozedUntil)}` : "Ignored"}
               </span>
               {!entry.active && <span className="config-hint">not currently active</span>}
-              <button type="button" className="active-condition-link" onClick={() => restoreAlert(entry)}>
+              <button type="button" className="active-condition-link" disabled={isBusy([entry.alertKey], entry.ownerApiBase)} onClick={() => restoreAlert(entry)}>
                 Restore
               </button>
             </li>
@@ -8868,7 +8910,7 @@ function StatusChecksCard({ auth }) {
   const nothingYet = visibleDeviceAlerts.length === 0 && automationAlerts.length === 0;
   if (nothingYet && silenced.length === 0 && (!locationAvailable || automationAlertsLoading) && !automationAlertsUnavailable) {
     // Still unknown: a kept failure is shown on its own, never with the all-clear below.
-    return shownFailures.length > 0 ? <div className="active-conditions">{failureList}</div> : null;
+    return failureList.length > 0 ? <div className="active-conditions">{failureList}</div> : null;
   }
 
   const items = mergeStatusCheckItems(activeAlerts, activeLocation, automationAlerts, alertAcknowledgments);
@@ -8981,16 +9023,16 @@ function StatusChecksCard({ auth }) {
                       {/* No open-ended Ignore for CRITICAL (safety floor, see
                           mergeStatusCheckItems) -- only a short snooze. */}
                       {(item.severity || "").toLowerCase() !== "critical" && (
-                        <button type="button" className="active-condition-link" onClick={() => ignoreAlert(item)}>
+                        <button type="button" className="active-condition-link" disabled={isBusy(item.alertKeys, item.ownerApiBase)} onClick={() => ignoreAlert(item)}>
                           Ignore for now
                         </button>
                       )}
                       <span className="active-condition-snooze">
-                        <button type="button" className="active-condition-link"
+                        <button type="button" className="active-condition-link" disabled={isBusy(item.alertKeys, item.ownerApiBase)}
                           onClick={() => setSnoozeOpenFor(snoozeOpenFor === item.id ? null : item.id)}>
                           Remind me in <ChevronDown size={11}/>
                         </button>
-                        {snoozeOpenFor === item.id && (
+                        {snoozeOpenFor === item.id && !isBusy(item.alertKeys, item.ownerApiBase) && (
                           <div className="active-condition-snooze-menu">
                             {((item.severity || "").toLowerCase() === "critical" ? CRITICAL_SNOOZE_DURATIONS : SNOOZE_DURATIONS).map(d => (
                               <button key={d.label} type="button" className="active-condition-snooze-option"
