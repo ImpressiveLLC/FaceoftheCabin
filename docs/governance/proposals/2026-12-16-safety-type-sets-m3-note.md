@@ -20,9 +20,22 @@ PMO decision for this slice (Codex 7762183125): **retain and test four plus two,
 1. **CO_SENSOR** is capped at runtime but not in the catalog's `safety_types`.
    - It is event-driven (`isEventDriven`, D13): `DeviceHealthMonitor` marks it on schedule while silent, so lateness never applies to it. The window still matters, because the declaration cap is computed from it (`declarationCapMinutes`).
    - Its non-Zigbee built-in window is the 30 minute default. A Zigbee device of this type would use the Zigbee mains or battery window instead; this note does not claim a single "CO_SENSOR window".
+   - **Nothing from Kidde supports any particular window** (section 2a). The 30 minutes is the monitor's generic fallback, not a Kidde value, and should be read as a required placeholder.
 2. **SMOKE_ALARM** is capped at runtime but not in `safety_types`. Its non-Zigbee built-in window is the 15 minute HA group. The existing generator test already treats it as a type that could be added later (`test_generate_catalog.py` around line 276), so the gap is known.
 
 No type is in `safety_types` without a runtime cap. The generator's four are a subset of the six.
+
+## 2a. What Kidde states about reporting (searched 2026-12-16, Nate's question)
+
+Searched: Kidde's public FAQ, its support site, the Home Assistant community thread for the Kidde integration, and the open source Homebridge plugin README. Result: **no Kidde-published heartbeat, check-in or reporting interval was found.** Not found is not proof none exists: Kidde's help-center articles (including "lost contact" and "what happens if Wi-Fi is lost") redirect to a generic support page for automated fetches, so their text was not read.
+
+What was found, with its weight:
+
+- Kidde FAQ: two setup-only timings (the Wi-Fi function turns off after 15 minutes without setup steps; a green blink every two minutes before connecting). Neither is an ongoing check-in rate. Stated by Kidde.
+- Homebridge plugin README (a third party, not Kidde): Kidde offers no push connection to third-party apps, so the plugin polls Kidde's cloud, default every 15 seconds; Kidde marks an alarm offline "within seconds" of losing power or connection (the plugin's claim about Kidde); the plugin itself shows "No Response" after three missed polls. These are the plugin author's observations and its own thresholds, not Kidde documentation.
+- Home Assistant community thread: no statement on reporting intervals.
+
+Consequence, proposed: there is no Kidde guideline to set a window from. Either leave a Kidde device without a meaningful check-in window, or, where the monitor needs one, label it a placeholder with no claim about the device. Because CO_SENSOR is event-driven, lateness never uses it; only the declaration cap does, and a declaration cap computed from a generic fallback means nothing about Kidde. The event-driven treatment is right either way (Nate, 2026-12-16). Whether to drop the cap for CO_SENSOR or keep a labeled placeholder is Codex's decision; this note changes nothing.
 
 ## 3. How a window is chosen, and what each list actually stops
 
