@@ -49,6 +49,26 @@ The evidence and full wording live in the files named here; this table is the in
 | Community threads (HA forum, r/LocalLLaMA 1g1fole, r/homeassistant 1migi2p, Lemmy c/selfhosted 20 Oct) | Public pages, no licence stated, read through mirrors for the Reddit and Lemmy items; summarised in our own words, one anecdote each | same plan, section 6 and section 8 |
 | Literature pass 2026-11-15: arXiv 2510.05152 (example delimiter), arXiv 2403.17536 (ILLUMINER), a blog on few-shot examples as precedent, a vendor blog on JSON from small models, the acon96/home-llm README | Papers and web pages read by URL; repository licence of home-llm not checked | Pending dependency: the linked plan's section 7a, these paper identifiers and the home-llm reference are added by PR #461, which must merge **before** this PR. Until it does, this row's target does not exist on main and must not be read as verified |
 
+## 3a. Measurement sources behind attention profiles
+
+One entry per profile source. Docs only: an entry records evidence and does not change a threshold, binding, licence assumption or safety behavior. Profile data lives in `docs/ontology/attention-profiles.yaml`.
+
+### `epa-rh`: profile `indoor-rh` v1 (W-104, initial indoor RH)
+
+| Field | Record |
+|---|---|
+| Source and URL | [EPA, Biological Contaminants and Indoor Air Quality](https://www.epa.gov/indoor-air-quality-iaq/biological-contaminants-and-indoor-air-quality). Corroborating: [EPA, A Brief Guide to Mold, Moisture and Your Home](https://www.epa.gov/mold/brief-guide-mold-moisture-and-your-home) |
+| Publisher | US Environmental Protection Agency |
+| Verification date | 2026-12-16 (Cowork, independent of the 2026-11-30 pilot table, which said "repo-quoted, not re-fetched") |
+| Section | Moisture Control. Page "Last updated: April 1, 2026" as shown by the page |
+| What the source says | Keep indoor relative humidity below 60 percent, ideally between 30 and 50 percent (short quote of the page's own sentence; not copied further) |
+| Measurement scope | Relative humidity of indoor air, in percent. The profile note already limits it: indoor room air only, not outdoor, attic or duct humidity |
+| Limitations | A general home guidance, not a regulation or a device standard. It gives one ceiling (60) and one ideal range (30 to 50). It does not say that a value below 30 is harmful, does not name "Watch" or "Alert" states, and does not state edge inclusion. A transient excursion does not prove mold (framework 10.4) |
+| Reuse basis | [EPA Disclaimers](https://www.epa.gov/web-policies-and-procedures/epa-disclaimers) (page shows "Last updated: September 21, 2026"; my fetch returned a stored copy): the US Government keeps a nonexclusive, royalty-free licence; EPA documents may be freely distributed and used for non-commercial, scientific and educational purposes; commercial use may be protected by copyright; individual documents may carry other conditions; permission for non-EPA copyrighted items must come from their owner. The RH page text shows no per-document condition. We record the numbers and a link, not EPA wording. Label: `verified` for what was read, not legal clearance |
+| Unresolved gap | (1) Commercial or marketing use of EPA wording is not cleared; keep to numbers, link and our own labels until Nate or counsel decides. (2) I did not read the current Brief Guide page: the live fetch was not permitted in this session, and I read only the 2017 snapshot of the same path (page "Last updated on September 12, 2016"), which gives the same below-60, ideally 30 to 50 statement. Codex reports the current page supports it (7766553118); I have not verified that myself. (3) The fetch tool summarised pages; I did not hold raw page bytes or a hash |
+| Local mapping (product decisions, not EPA statements) | Normal [30, 50] "Preferred moisture range"; Watch [0, 30) "Dry"; Watch (50, 60) "Elevated moisture"; Alert [60, 100] "High moisture; investigate". The 60 edge belongs to Alert because EPA says keep it below 60. Labels and inclusion rules are ours (W-177 pilot panel 2026-11-30, candidate 1, 5 of 5). Binding: `z2m-temp_kitchen` |
+| Next recheck | Re-read the EPA page before: any change to the `indoor-rh` bands or version; a second binding; any public or marketing use of the figures. Also recheck if the page's "Last updated" date moves past April 1, 2026, and read the current Brief Guide page when a fetch is possible |
+
 ## 4. Obligations to remember (not legal advice)
 
 - **Llama 3.2.** Per the Codex review of the primary text (Llama 3.2 LICENSE section 1.b.i): the conditions are triggered by **distributing or making available** the Llama materials or any product or service that includes them, not only by handing over a copy. Two kinds of duty follow and should not be merged: (a) **copy duties**, when a copy of the materials or a derivative is given to someone: provide the licence and the attribution notice; (b) **use and presentation duties**: show "Built with Llama" prominently with the product or service (and where documentation presents it), follow Meta's Acceptable Use Policy, and name any model we train or improve using the Llama materials or their outputs and then distribute **or make available** starting with "Llama". Whether our private, single-site deployment counts as making available is unresolved; Nate decides whether to ask counsel before any public release or white paper. Re-read the primary text before quoting any of this publicly.
@@ -84,3 +104,4 @@ Rules for any public piece: nothing from the insurance claim, no secrets, hostna
 
 - 2026-11-15 (Cowork): created. Verified eight project licences and the Llama 3.2 terms; carried fonts, dataset register and prior-art rows; listed open items.
 - 2026-11-17 (Code): licence scan recorded in `LICENCE_SCAN_2026-11-17.md` (ui 146 packages, family-hub 2, backend 59 runtime jars, M920q image labels); five `latest` UI dependencies pinned. Open items 1 and 2 updated. The rows for React, Vite, lucide-react and Spring Boot below are still labelled unverified: metadata now agrees with the beliefs but no licence file was read.
+- 2026-12-16 (Cowork): added section 3a with the `epa-rh` evidence entry for the `indoor-rh` profile (W-104 initial indoor RH). Docs only; no threshold, binding or licence assumption changed.
