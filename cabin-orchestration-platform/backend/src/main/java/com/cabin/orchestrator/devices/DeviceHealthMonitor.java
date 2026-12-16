@@ -295,7 +295,8 @@ public class DeviceHealthMonitor {
 
     private static boolean isBatteryPowered(DeviceStatus status) {
         return "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")))
-            || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
+            || (status.deviceId().startsWith("z2m-")
+                && (status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low")));
     }
 
     private void recoverIfNeeded(String id, String reason) {
@@ -503,8 +504,7 @@ public class DeviceHealthMonitor {
                 registry.descriptor(status.deviceId()).filter(DeviceDescriptor::enabled).isPresent()
                     && registry.lifecycleState(status.deviceId()).allowsActiveUse()
                     ? CheckinStatus.ON_SCHEDULE : CheckinStatus.NOT_CONFIGURED);
-            boolean battery = expected.equals(STALE_ZIGBEE_BATTERY)
-                || "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")));
+            boolean battery = isBatteryPowered(status);
             String reason = switch (checkin) {
                 case NOT_CONFIGURED -> switch (registry.lifecycleState(status.deviceId())) {
                     case CANDIDATE -> "Discovered as a candidate; make an explicit review decision before health monitoring starts.";

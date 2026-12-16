@@ -71,6 +71,41 @@ class CheckinCatalogTest {
     }
 
     @Test
+    void sleepingReasonFollowsBatteryEvidenceEvenWithAnAdapterOverride() throws IOException {
+        var monitor = camera("""
+            {"non_zigbee":7,"zigbee_mains":12,"zigbee_battery":99}
+            """);
+        check(monitor, DeviceType.CAMERA, "z2m-level", Map.of("battery", 0), 99, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "z2m-low", Map.of("battery_low", false), 99, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "z2m-power", Map.of("powerSource", "BaTtErY"), 99, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "ha-power", Map.of("powerSource", "Battery"), 7, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "z2m-hint", Map.of("battery", 0, "expectedCheckinMinutes", 1560),
+            1560, "adapter");
+        check(monitor, DeviceType.CAMERA, "z2m-short", Map.of("battery_low", false, "expectedCheckinMinutes", 30),
+            30, "adapter");
+        var details = monitor.getCheckinDetails();
+        for (String id : List.of("z2m-level", "z2m-low", "z2m-power", "ha-power", "z2m-hint", "z2m-short")) {
+            assertEquals("Battery device is within its expected reporting window; it may sleep between reports.",
+                details.get(id).get("reason"), id);
+        }
+    }
+
+    @Test
+    void aTwentySixHourWindowAloneDoesNotImplyBatteryPower() throws IOException {
+        var monitor = camera("""
+            {"non_zigbee":1560,"zigbee_mains":1560,"zigbee_battery":99}
+            """);
+        check(monitor, DeviceType.CAMERA, "ha-camera", Map.of(), 1560, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "z2m-mains", Map.of("powerSource", "mains"), 1560, "catalog_default");
+        check(monitor, DeviceType.CAMERA, "z2m-hint", Map.of("expectedCheckinMinutes", 1560), 1560, "adapter");
+        var details = monitor.getCheckinDetails();
+        for (String id : List.of("ha-camera", "z2m-mains", "z2m-hint")) {
+            assertEquals("Device checked in within its expected reporting window.",
+                details.get(id).get("reason"), id);
+        }
+    }
+
+    @Test
     void aSixMinuteSilenceIsStillOnScheduleWithTheSevenMinuteCameraWindow() throws IOException {
         var monitor = camera("""
             {"non_zigbee":7,"zigbee_mains":10,"zigbee_battery":1560}
