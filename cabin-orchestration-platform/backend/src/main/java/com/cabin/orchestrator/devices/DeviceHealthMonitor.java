@@ -5,6 +5,8 @@ import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.integrations.zigbee.Zigbee2MqttAdapter;
+import com.cabin.orchestrator.ontology.DeviceCatalogService;
+import com.cabin.orchestrator.ontology.DeviceCatalogService.CheckinCase;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +66,7 @@ public class DeviceHealthMonitor {
     private final Zigbee2MqttAdapter z2mAdapter;
     private final DeviceEventLookup eventLookup;
     private final CheckinDeclarations declarations;
+    private final DeviceCatalogService catalog;
 
     private static final Duration STALE_ZIGBEE  = Duration.ofMinutes(10);
     private static final Duration STALE_ZIGBEE_BATTERY = Duration.ofHours(26);
@@ -99,11 +102,18 @@ public class DeviceHealthMonitor {
 
     @Autowired
     public DeviceHealthMonitor(DeviceRegistry registry, Zigbee2MqttAdapter z2mAdapter, DeviceEventLookup eventLookup,
-                               CheckinDeclarations declarations) {
+                               CheckinDeclarations declarations, DeviceCatalogService catalog) {
         this.registry = registry;
         this.z2mAdapter = z2mAdapter;
         this.eventLookup = eventLookup;
         this.declarations = declarations;
+        this.catalog = catalog;
+    }
+
+    /** Isolated tests without a catalog exercise the built-in fallback. */
+    public DeviceHealthMonitor(DeviceRegistry registry, Zigbee2MqttAdapter z2mAdapter, DeviceEventLookup eventLookup,
+                               CheckinDeclarations declarations) {
+        this(registry, z2mAdapter, eventLookup, declarations, null);
     }
 
     /** For tests that store no declared intervals. */
@@ -154,7 +164,7 @@ public class DeviceHealthMonitor {
                 continue;
             }
 
-            Duration staleThreshold = staleThresholdFor(id, status);
+            Duration staleThreshold = resolveWindow(id, status).duration();
             Duration sinceLastSeen = Duration.between(status.lastSeen(), now);
 
             if (sinceLastSeen.compareTo(PROBE_AFTER) >= 0) probeZ2mState(id, status, descriptor, now);
@@ -227,7 +237,7 @@ public class DeviceHealthMonitor {
         }
 
         DeviceStatus status = registry.get(deviceId);
-        Duration staleThreshold = staleThresholdFor(deviceId, status);
+        Duration staleThreshold = resolveWindow(deviceId, status).duration();
         Duration sinceLastSeen = Duration.between(status.lastSeen(), Instant.now());
         CheckinStatus classified = classify(
             sinceLastSeen, staleThreshold, staleThreshold.multipliedBy(MISSED_MULTIPLIER), true);
@@ -285,7 +295,8 @@ public class DeviceHealthMonitor {
 
     private static boolean isBatteryPowered(DeviceStatus status) {
         return "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")))
-            || status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low");
+            || (status.deviceId().startsWith("z2m-")
+                && (status.attributes().containsKey("battery") || status.attributes().containsKey("battery_low")));
     }
 
     private void recoverIfNeeded(String id, String reason) {
@@ -344,14 +355,40 @@ public class DeviceHealthMonitor {
             && (connection.startsWith("zigbee2mqtt/") || connection.startsWith("home_z2m/"));
     }
 
-    private Duration staleThresholdFor(String deviceId, DeviceStatus status) {
-        Object configuredMinutes = status.attributes().get("expectedCheckinMinutes");
-        if (configuredMinutes instanceof Number minutes && minutes.longValue() > 0) {
-            return Duration.ofMinutes(minutes.longValue());
+    private record Window(Duration duration, String source) {}
+
+    // Both the stale window and its missed threshold must fit in Duration.
+    private static final long MAX_WINDOW_MINUTES = Long.MAX_VALUE / 60 / MISSED_MULTIPLIER;
+
+    private Window resolveWindow(String deviceId, DeviceStatus status) {
+        // Wide JSON numbers can wrap to a small positive long. Preserve fractional hint truncation.
+        if (status.attributes().get("expectedCheckinMinutes") instanceof Number hint
+                && hint.doubleValue() > 0 && hint.doubleValue() < Long.MAX_VALUE) {
+            long minutes = hint.longValue();
+            if (minutes > 0 && minutes <= MAX_WINDOW_MINUTES) {
+                return new Window(Duration.ofMinutes(minutes), "adapter");
+            }
         }
+        CheckinCase selected = CheckinCase.NON_ZIGBEE;
         if (deviceId.startsWith("z2m-")) {
-            return isBatteryPowered(status) ? STALE_ZIGBEE_BATTERY : STALE_ZIGBEE;
+            selected = isBatteryPowered(status) ? CheckinCase.ZIGBEE_BATTERY : CheckinCase.ZIGBEE_MAINS;
         }
+        Duration builtIn = builtInWindow(status, selected);
+        if (catalog != null) {
+            Optional<Duration> hit = catalog.checkinWindow(status.type(), selected);
+            // A bad mount must not relax a capped device's lateness window or declaration limit.
+            if (hit.isPresent() && hit.get().toMinutes() <= MAX_WINDOW_MINUTES
+                    && (!DECLARATION_CAPPED.contains(status.type()) || hit.get().compareTo(builtIn) <= 0)) {
+                return new Window(hit.get(), "catalog_default");
+            }
+        }
+        return new Window(builtIn, "unknown");
+    }
+
+    private static Duration builtInWindow(DeviceStatus status, CheckinCase selected) {
+        if (selected == CheckinCase.ZIGBEE_BATTERY) return STALE_ZIGBEE_BATTERY;
+        if (selected == CheckinCase.ZIGBEE_MAINS) return STALE_ZIGBEE;
+        if (status.type() == null) return STALE_DEFAULT;
         return switch (status.type()) {
             case CAMERA -> STALE_CAMERA;
             case THERMOSTAT, LOCK, SMOKE_ALARM, CO_ALARM,
@@ -360,21 +397,10 @@ public class DeviceHealthMonitor {
         };
     }
 
-    /**
-     * Where the window above comes from: "adapter" (the device's adapter stated it), "catalog_default" (a built-in
-     * rule for the protocol or type) or "unknown" (only the fallback applies).
-     */
-    private String windowSource(DeviceStatus status) {
-        if (status.attributes().get("expectedCheckinMinutes") instanceof Number minutes && minutes.longValue() > 0) {
-            return "adapter";
-        }
-        return STALE_DEFAULT.equals(staleThresholdFor(status.deviceId(), status)) ? "unknown" : "catalog_default";
-    }
-
     /** The longest interval a person may declare for this device, when its type has a limit (W-181). */
     public Optional<Long> declarationCapMinutes(DeviceStatus status) {
         return DECLARATION_CAPPED.contains(status.type())
-            ? Optional.of(staleThresholdFor(status.deviceId(), status).toMinutes()) : Optional.empty();
+            ? Optional.of(resolveWindow(status.deviceId(), status).duration().toMinutes()) : Optional.empty();
     }
 
     /**
@@ -383,12 +409,12 @@ public class DeviceHealthMonitor {
      * or the fallback never says how long a reading stays current.
      */
     public Map<String, Object> intervalSource(DeviceStatus status) {
-        return intervalSource(status, declarationsOrNone());
+        return intervalSource(status, declarationsOrNone(), resolveWindow(status.deviceId(), status));
     }
 
     private Map<String, Object> intervalSource(DeviceStatus status,
-                                               Map<String, CheckinDeclarations.Declaration> declared) {
-        long expected = staleThresholdFor(status.deviceId(), status).toMinutes();
+                                               Map<String, CheckinDeclarations.Declaration> declared, Window window) {
+        long expected = window.duration().toMinutes();
         CheckinDeclarations.Declaration declaration = declared == null ? null : declared.get(status.deviceId());
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("expectedMinutes", expected);
@@ -396,12 +422,12 @@ public class DeviceHealthMonitor {
             // The declarations could not be read: a shorter one may exist, so no interval counts for freshness.
             out.put("source", "unknown");
         } else if (declaration != null) {
-            long minutes = declarationCapMinutes(status)
-                .map(cap -> Math.min(cap, declaration.minutes())).orElse((long) declaration.minutes());
+            long minutes = DECLARATION_CAPPED.contains(status.type())
+                ? Math.min(expected, declaration.minutes()) : declaration.minutes();
             out.put("source", "declared");
             out.put("freshnessMinutes", minutes);
         } else {
-            String source = windowSource(status);
+            String source = window.source();
             out.put("source", source);
             if ("adapter".equals(source)) out.put("freshnessMinutes", expected);
         }
@@ -475,13 +501,13 @@ public class DeviceHealthMonitor {
         Instant now = Instant.now();
         Map<String, CheckinDeclarations.Declaration> declared = declarationsOrNone();
         for (DeviceStatus status : registry.visible()) {
-            Duration expected = staleThresholdFor(status.deviceId(), status);
+            Window window = resolveWindow(status.deviceId(), status);
+            Duration expected = window.duration();
             CheckinStatus checkin = checkinStatuses.getOrDefault(status.deviceId(),
                 registry.descriptor(status.deviceId()).filter(DeviceDescriptor::enabled).isPresent()
                     && registry.lifecycleState(status.deviceId()).allowsActiveUse()
                     ? CheckinStatus.ON_SCHEDULE : CheckinStatus.NOT_CONFIGURED);
-            boolean battery = expected.equals(STALE_ZIGBEE_BATTERY)
-                || "battery".equalsIgnoreCase(String.valueOf(status.attributes().get("powerSource")));
+            boolean battery = isBatteryPowered(status);
             String reason = switch (checkin) {
                 case NOT_CONFIGURED -> switch (registry.lifecycleState(status.deviceId())) {
                     case CANDIDATE -> "Discovered as a candidate; make an explicit review decision before health monitoring starts.";
@@ -499,7 +525,7 @@ public class DeviceHealthMonitor {
                 case LATE -> "Expected report has not arrived yet; this does not prove the device is offline.";
                 case MISSED -> "No report arrived during the full grace window and the device is treated as not responding.";
             };
-            Map<String, Object> detail = new LinkedHashMap<>(intervalSource(status, declared));
+            Map<String, Object> detail = new LinkedHashMap<>(intervalSource(status, declared, window));
             detail.put("status", checkin.name());
             detail.put("missedAfterMinutes", expected.multipliedBy(MISSED_MULTIPLIER).toMinutes());
             detail.put("minutesSinceLastSeen", Math.max(0, Duration.between(status.lastSeen(), now).toMinutes()));

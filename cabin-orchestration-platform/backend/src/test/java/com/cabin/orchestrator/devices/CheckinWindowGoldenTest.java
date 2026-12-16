@@ -4,6 +4,7 @@ import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.devices.model.DeviceType;
+import com.cabin.orchestrator.ontology.DeviceCatalogService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -67,10 +68,11 @@ class CheckinWindowGoldenTest {
         for (DeviceType type : DeviceType.values()) assertTrue(seen.contains(type.name()), type.name());
     }
 
+    private static final DeviceCatalogService CATALOG = new DeviceCatalogService("");
     private final DeviceRegistry registry = new DeviceRegistry(List.of());
     private final CheckinIntervalSourceTest.Memory declarations = new CheckinIntervalSourceTest.Memory();
     private final DeviceHealthMonitor monitor =
-        new DeviceHealthMonitor(registry, null, (id, prefix, since) -> false, declarations);
+        new DeviceHealthMonitor(registry, null, (id, prefix, since) -> false, declarations, CATALOG);
 
     private void register(DeviceType type, String id, String protocol, String connection, Map<String, Object> attrs) {
         registry.registerDescriptor(new DeviceDescriptor(id, id, type, Set.of(DeviceCapability.TELEMETRY),
@@ -96,11 +98,10 @@ class CheckinWindowGoldenTest {
 
     @ParameterizedTest
     @EnumSource(DeviceType.class)
-    void publicWindowsAndInferredLabels(DeviceType type) {
-        // A real 30 in the catalog still yields "unknown". The monitor currently infers the label from the value.
+    void publicWindowsAndCatalogSources(DeviceType type) {
         int minutes = nonZigbee(type);
         register(type, "ha-synthetic", "ha_rest", "synthetic", Map.of());
-        assertWindow("ha-synthetic", minutes, minutes == 30 ? "unknown" : "catalog_default", null);
+        assertWindow("ha-synthetic", minutes, "catalog_default", null);
         zigbee(type, "mains", Map.of("powerSource", "mains"), MAINS);
         zigbee(type, "case", Map.of("powerSource", "BaTtErY"), BATTERY);
         zigbee(type, "level", Map.of("battery", 0), BATTERY);
@@ -176,7 +177,7 @@ class CheckinWindowGoldenTest {
         }
         monitor.checkHealth();
         var details = monitor.getCheckinDetails();
-        assertWindow("ha-synthetic-CO_SENSOR", 30, "unknown", null);
+        assertWindow("ha-synthetic-CO_SENSOR", 30, "catalog_default", null);
         assertEquals("ON_SCHEDULE", details.get("ha-synthetic-CO_SENSOR").get("status"));
         assertEquals("MISSED", details.get("ha-synthetic-CO2_SENSOR").get("status"));
         assertEquals("MISSED", details.get("ha-synthetic-CO_ALARM").get("status"));

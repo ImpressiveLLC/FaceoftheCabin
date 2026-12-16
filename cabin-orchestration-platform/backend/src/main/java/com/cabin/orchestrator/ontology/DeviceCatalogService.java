@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.HexFormat;
@@ -25,12 +26,12 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Catalog S3 (W-161, roadmap #449): a shadow read of the generated device catalog. No behavior change.
+ * Shared catalog for assignment shadow reads (W-161) and check-in defaults (W-163).
  *
  * <p>Loads docs/ontology/device-catalog.json once at startup: the docs mount first ({@code cabin.catalog.path}), then
  * the byte-identical copy the generator writes onto the classpath (the image copy), so a host without the mount still
- * has a catalog. If neither is readable the source is {@code unavailable} and every device read says so; nothing
- * fails, because S3 only observes (fail-closed enrollment is S4).
+ * has a catalog. If neither is readable the source is {@code unavailable} and every device read says so; the health
+ * monitor retains its built-in windows.
  *
  * <p>{@link #shadow(DeviceType)} answers which catalog entry a device's assigned type corresponds to. The match is by
  * the type the existing {@code inferType} sites already assigned ({@code matchedBy = "assigned_type"}): the catalog's
@@ -163,6 +164,25 @@ public class DeviceCatalogService {
         }
         log.warn("Device catalog {} has the wrong shape (needs catalog_hash and entries); rejected", label);
         return null;
+    }
+
+    public enum CheckinCase {
+        NON_ZIGBEE("non_zigbee"), ZIGBEE_MAINS("zigbee_mains"), ZIGBEE_BATTERY("zigbee_battery");
+
+        private final String key;
+        CheckinCase(String key) { this.key = key; }
+    }
+
+    /** Read only the assigned type and selected case. Never coerce strings, fractions or oversized integers. */
+    public Optional<Duration> checkinWindow(DeviceType type, CheckinCase selected) {
+        if (type == null || selected == null) return Optional.empty();
+        JsonNode entry = entries.get(type.name());
+        if (entry == null || !"enum".equals(entry.path("status").asText())) return Optional.empty();
+        JsonNode value = entry.path("checkin_minutes").path(selected.key);
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) return Optional.empty();
+        long minutes = value.longValue();
+        if (minutes <= 0 || minutes > Long.MAX_VALUE / 60) return Optional.empty();
+        return Optional.of(Duration.ofMinutes(minutes));
     }
 
     /** {@code mount}, {@code image} or {@code unavailable}. */
