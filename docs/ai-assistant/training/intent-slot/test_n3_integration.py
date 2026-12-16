@@ -116,7 +116,7 @@ class IntegrationTests(unittest.TestCase):
 
         with patch.object(bp, "build_packet", counted(bp, "build_packet", "packet")), \
                 patch.object(rr, "build_run_record", counted(rr, "build_run_record", "record")), \
-                patch.object(dm, "build_delivery_manifest", counted(dm, "build_delivery_manifest", "manifest")):
+                patch.object(rr, "build_delivery_manifest", counted(rr, "build_delivery_manifest", "manifest")):
             build_chain(screening_fixture())                       # clean: proceeds
             self.assertEqual(counts["packet"], 2)
             self.assertGreaterEqual(counts["record"], 2)     # one build each, plus the verify rebuilds
