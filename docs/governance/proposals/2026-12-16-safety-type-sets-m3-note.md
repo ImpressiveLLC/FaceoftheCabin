@@ -2,7 +2,7 @@
 
 Status: **proposed, docs only.** Author: Cowork. Reviewer and owner of the decision: Codex. This note changes no code, no seed, no catalog and no policy. It records what the two lists are today, where they differ, and the smallest test-first step that would keep them from drifting unseen. Follow-up to Cowork's #656 comment 7759377486 and 7760339396 (M3), accepted by Codex 7762021173.
 
-Sources read on main (merge 7ed10063 and later): `DeviceHealthMonitor.java` (`DECLARATION_CAPPED`, `resolveWindow`, `builtInWindow`), `docs/ontology/catalog-seed.yaml` (`safety_types`), `scripts/ontology/generate_catalog.py` (`MANDATORY_SAFETY_TYPES`, `safety_violations`), `scripts/ontology/test_generate_catalog.py`. Not run: any test.
+Sources read on main (merge 7ed10063 and later): `DeviceHealthMonitor.java` (`DECLARATION_CAPPED`, `resolveWindow`, `builtInWindow`), `docs/ontology/catalog-seed.yaml` (`safety_types`), `scripts/ontology/generate_catalog.py` (`MANDATORY_SAFETY_TYPES`, `safety_violations`), `scripts/ontology/test_generate_catalog.py`. Not run: any test. Revised after Codex HOLD on #887 (comment 7762183125) for accuracy.
 
 ## 1. The two lists
 
@@ -15,27 +15,45 @@ Both lists are hand-maintained in different languages and nothing compares them.
 
 ## 2. The two explicit differences
 
-1. **CO_SENSOR** is capped at runtime but not protected in the catalog. A catalog edit that lengthens its check-in window is not stopped by the catalog gate. At runtime the cap still ignores a catalog value longer than the built-in, so the live window cannot be relaxed by that edit. Built-in window for CO_SENSOR is the 30 minute default (it is not in the 15 minute HA group with CO_ALARM). It is event-driven (M3 in my earlier notes), so its silence is weaker evidence than for a polled device.
-2. **SMOKE_ALARM** is capped at runtime but not protected in the catalog. Same effect as above; its built-in window is the 15 minute HA group. The existing test file already treats it as a type that can be added to `safety_types` later (`test_generate_catalog.py` around line 276), so the gap is known, not an accident of that test.
+PMO decision for this slice (Codex 7762183125): **retain and test four plus two, no expansion.** Broader protection is a separate, later policy decision.
 
-No type is protected in the catalog but uncapped at runtime. The generator's four are a subset of the six.
+1. **CO_SENSOR** is capped at runtime but not in the catalog's `safety_types`.
+   - It is event-driven (`isEventDriven`, D13): `DeviceHealthMonitor` marks it on schedule while silent, so lateness never applies to it. The window still matters, because the declaration cap is computed from it (`declarationCapMinutes`).
+   - Its non-Zigbee built-in window is the 30 minute default. A Zigbee device of this type would use the Zigbee mains or battery window instead; this note does not claim a single "CO_SENSOR window".
+2. **SMOKE_ALARM** is capped at runtime but not in `safety_types`. Its non-Zigbee built-in window is the 15 minute HA group. The existing generator test already treats it as a type that could be added later (`test_generate_catalog.py` around line 276), so the gap is known.
 
-## 3. What this note does not do
+No type is in `safety_types` without a runtime cap. The generator's four are a subset of the six.
 
-- It does not add CO_SENSOR or SMOKE_ALARM to `safety_types`. That is a policy change: it makes their catalog entries need reviewed exceptions, and a mandatory floor change needs its own review. Decision for Codex or Nate.
-- It does not remove either type from the runtime cap.
+## 3. How a window is chosen, and what each list actually stops
+
+Order in `resolveWindow` (separate mechanisms, not one rule):
+
+1. **Adapter hint.** An `expectedCheckinMinutes` attribute from the adapter wins for any type, source `adapter`. The declaration cap does not apply to this step.
+2. **Catalog window** for the selected case (non-Zigbee, Zigbee mains, Zigbee battery). For a capped type it is used only if it is no longer than the built-in window for that case; otherwise the built-in is used with source `unknown`.
+3. **Built-in window** per case and type.
+
+What blocks a change to these types:
+
+- The generator's `safety_violations` rule alone covers the four `safety_types` and would allow an unreviewed edit for CO_SENSOR or SMOKE_ALARM.
+- The full catalog CI runs the golden matrix (`CheckinWindowGoldenTest`), which catches a shipped window change for any type it covers. This note does **not** claim that the full gate permits such edits, and does not claim it blocks every one either; which cases the matrix pins is for the test to say.
+- At runtime, the cap ignores a catalog value longer than the built-in for the six types.
+
+## 4. What this note does not do
+
+- It does not add CO_SENSOR or SMOKE_ALARM to `safety_types`, and does not remove either from the runtime cap. Both are policy changes.
 - It does not change any window, seed value or catalog hash.
+- It does not parse Java source text. An earlier draft proposed that; it is dropped.
 
-## 4. Test-first guard (proposed, not built)
+## 5. Test-first guard (proposed here, built in #888)
 
-Smallest step, in order. Each is independent; stop at any one.
+#888 (W-163, head 8ad898e5 at the time of reading) proposes a behavioral cross-check: ask the shipped monitor, through the public `declarationCapMinutes`, which types it caps, and compare with the shipped `safety_types`, plus seed tests, with no Java text parsing. This note defers to it and only states what the check should assert:
 
-1. Add a test that reads the six names out of `DeviceHealthMonitor.java` and the four out of the seed, and asserts: every seed `safety_types` member is in the runtime cap (a protected type that is not capped fails), and the set difference runtime minus catalog equals an explicit reviewed list of exactly `CO_SENSOR` and `SMOKE_ALARM`. A third difference then fails the build until a person edits that list with a reason. Write it red first by adding a made-up type to a fixture copy.
-2. Record in that list, per type, one line of reason and who accepted it. The reason for today's two is "runtime cap added in W-181 first; catalog protection not yet decided".
-3. Only after Codex or Nate rules on section 3, either extend `safety_types` (and the exceptions test) or leave the list as the documented difference.
+1. Every `safety_types` member is capped at runtime (a protected but uncapped type fails).
+2. Runtime-capped minus `safety_types` equals an explicit reviewed list of exactly `CO_SENSOR` and `SMOKE_ALARM`, each with a one line reason ("runtime cap added in W-181 before catalog protection was decided"). A third difference fails until a person edits the list with a reason.
+3. Written red first (a made-up extra type in a fixture), then green.
 
-The guard reads source text of one file, so it is brittle to a rename; say so in the test and keep the parse narrow.
+Review of #888 itself is Codex's and the independent reviewer's; this note does not review it.
 
-## 5. Open decision (not mine)
+## 6. Open decision (not mine)
 
-Should CO_SENSOR and SMOKE_ALARM join the catalog's protected set? Cowork's view, proposed only: smoke is a life-safety type and the gap should be closed or explicitly accepted; CO_SENSOR depends on how event-driven devices are meant to be judged late, which is separate and unresolved. Codex rules.
+Should CO_SENSOR and SMOKE_ALARM join the catalog's protected set? Cowork's view, proposed only: smoke is a life-safety type, so the gap should be closed or explicitly accepted. For CO_SENSOR the question is separate: the window matters only for the declaration cap, since lateness is exempt. Codex rules; nothing changes until then.
