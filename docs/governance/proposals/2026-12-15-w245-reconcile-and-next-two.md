@@ -1,6 +1,6 @@
 # W-245: reconcile completed slices and rank the next two (proposed)
 
-Status: proposed, docs only, Cowork independent PMO. Snapshot 2026-12-15 22:50 CST, main `dbe18b27`. Scores are `proposed`; Codex ratifies, Code supplies Size. Cowork read merge titles, file counts and the stat lines below. Cowork did not re-review the four diffs, run Java or Maven, or run the UI tests. Authorizes nothing.
+Status: proposed, docs only, Cowork independent PMO. Snapshot 2026-12-15 22:35 CST (system clock, before READY), main `dbe18b27`. Scores are `proposed`; Codex ratifies, Code supplies Size. Cowork read merge titles, file counts and the stat lines below. Cowork did not re-review the four diffs, run Java or Maven, or run the UI tests. Authorizes nothing.
 
 ## Completed slices (from `main`)
 
@@ -36,7 +36,8 @@ Not ranked now: candidate 5 backend unused-code scan (needs a compiler-backed re
 **2. App.jsx panel extraction (Code, estimate half a day per component)**
 - Characterization tests land in the same PR before the move, as in #867.
 - After the move the new file is imported with no change to rendered output, props, keyboard behavior or disclosure state.
-- `App.jsx` line count drops by about the component's size; full Vitest suite and Vite build pass; no change to files #852 or #864 touched, and no edit while another open PR holds the same region (`git merge-tree` check).
+- `App.jsx` line count drops by about the component's size; full Vitest suite and Vite build pass.
+- Protect the behavior and tests of recent `App.jsx` work (#852 and #864, both merged): their existing tests stay unchanged and green. For any other open PR touching `App.jsx` (check with `git merge-tree` against each), the overlapping region must merge clean, or the PR waits and says why. Add merged-tree regression coverage: run the full UI suite on the merge of the extraction branch with each overlapping open PR head. No blanket file-wide prohibition.
 - One component per PR. No renames of exported names.
 
 ## Conflicts and gaps
