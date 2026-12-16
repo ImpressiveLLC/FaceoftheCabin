@@ -2,9 +2,9 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { AppContext, RulesPanel } from "./App.jsx";
+import { AppContext, RulesPanel, endAcknowledgmentSession } from "./App.jsx";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); endAcknowledgmentSession(); });
 
 const alert = (id, title, severity = "WARN") => ({ alertId: `device:${id}:sample`, sourceDeviceId: id, location: "cabin",
   severity, condition: "MISSED_CHECKIN", title, detail: "Synthetic." });

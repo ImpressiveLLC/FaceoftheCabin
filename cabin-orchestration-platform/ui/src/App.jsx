@@ -287,6 +287,7 @@ export function useGoogleAuth() {
     // deactivating the managed user is the real, immediate revoke lever --
     // see ManagedUserService.validateSession()'s own doc.
     clearManagedSession();
+    endAcknowledgmentSession();
   }, [clearCabinSession, clearManagedSession]);
 
   // Exchanges a just-obtained Google access token for a 30-day CabinSession
@@ -8749,11 +8750,27 @@ const ACK_SLOW_AFTER_MS = 8000;
 const ackReservations = new Map();
 const ackListeners = new Set();
 let ackVersion = 0;
+// Feedback about those writes belongs to the session that took the action, and survives leaving the panel. The session
+// is an object with no credential in it, replaced when the session ends.
+let ackSession = {};
+let ackFailures = [];
 const ackStore = {
   subscribe: listener => { ackListeners.add(listener); return () => ackListeners.delete(listener); },
   version: () => ackVersion,
   changed: () => { ackVersion += 1; ackListeners.forEach(listener => listener()); },
 };
+
+/** Sign-out or a rejected credential: drops the previous viewer's messages. Writes still in flight keep their targets busy. */
+export function endAcknowledgmentSession() {
+  ackSession = {};
+  ackFailures = [];
+  ackStore.changed();
+}
+
+function setAckFailures(update) {
+  ackFailures = update(ackFailures);
+  ackStore.changed();
+}
 
 /** What a settled set of writes may say: a 409 first, then whether part was saved or the outcome is unknown. */
 function acknowledgmentOutcomeMessage(results) {
@@ -8782,7 +8799,6 @@ function StatusChecksCard({ auth }) {
   const [snoozeOpenFor, setSnoozeOpenFor] = useState(null);
   // A failed Ignore, snooze or Restore belongs to the check it was taken on: it is kept per target and names that check,
   // so it cannot appear under whichever other row happens to be open.
-  const [ackFailures, setAckFailures] = useState([]);
   useSyncExternalStore(ackStore.subscribe, ackStore.version);
   const [showSilenced, setShowSilenced] = useState(false);
   const containerRef = useRef(null);
@@ -8824,7 +8840,7 @@ function StatusChecksCard({ auth }) {
     const owner = alertOwner(item);
     const place = activeLocation === "both" && (item.location
       || Object.keys(LOCATIONS).find(id => normalizeApiBase(LOCATIONS[id].apiBase) === owner));
-    const reservation = { targets, location: activeLocation, action, name: `“${item.title}”${place ? ` (${place})` : ""}`, slow: false };
+    const reservation = { targets, session: ackSession, location: activeLocation, action, name: `“${item.title}”${place ? ` (${place})` : ""}`, slow: false };
     targets.forEach(target => ackReservations.set(target, reservation));
     ackStore.changed();
     const untouched = failure => !failure.targets.some(target => targets.includes(target));
@@ -8835,6 +8851,8 @@ function StatusChecksCard({ auth }) {
     clearTimeout(slowTimer);
     targets.forEach(target => ackReservations.delete(target));
     ackStore.changed();
+    // The session that asked is gone: nothing to tell the next viewer, and no refresh on its behalf.
+    if (reservation.session !== ackSession) return;
     // Also after a failure: some keys may have been stored, including by a request that got no answer.
     refreshAlertAcknowledgments?.();
     if (results.every(r => r.status === "fulfilled")) return;
@@ -8851,8 +8869,11 @@ function StatusChecksCard({ auth }) {
   };
   const restoreAlert = (entry) => runAckAction("restore", entry, [entry.alertKey],
     key => clearAlertAcknowledgment(doFetch, key, entry.ownerApiBase));
+  const blockedByEarlierSession = (alertKeys, ownerApiBase) =>
+    targetsOf(alertKeys, ownerApiBase).some(target => ackReservations.has(target) && ackReservations.get(target).session !== ackSession);
+  const earlierSessionNotice = <span role="status" className="config-hint">Another change to this check is still being saved.</span>;
   const shownFailures = ackFailures.filter(failure => failure.location === activeLocation);
-  const shownPending = [...new Set(ackReservations.values())].filter(pending => pending.location === activeLocation);
+  const shownPending = [...new Set(ackReservations.values())].filter(pending => pending.session === ackSession && pending.location === activeLocation);
   const failureList = [...shownPending.map(pending => (
     <p key={`pending:${JSON.stringify(pending.targets)}`} className="action-result" role="status" aria-busy="true">
       Saving: {pending.action} {pending.name}
@@ -8886,6 +8907,7 @@ function StatusChecksCard({ auth }) {
               <button type="button" className="active-condition-link" disabled={isBusy([entry.alertKey], entry.ownerApiBase)} onClick={() => restoreAlert(entry)}>
                 Restore
               </button>
+              {blockedByEarlierSession([entry.alertKey], entry.ownerApiBase) && earlierSessionNotice}
             </li>
           ))}
         </ul>
@@ -9043,6 +9065,7 @@ function StatusChecksCard({ auth }) {
                           </div>
                         )}
                       </span>
+                      {blockedByEarlierSession(item.alertKeys, item.ownerApiBase) && earlierSessionNotice}
                     </div>
                     {/* W-62: a full-disk alert's Act is the Trim control, not a device. */}
                     {item.kind === "automation" && item.sourceDeviceId === STORAGE_HDD_SOURCE ? (

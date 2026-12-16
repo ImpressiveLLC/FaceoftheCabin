@@ -2,14 +2,17 @@
 // and until then no other write may touch those keys.
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { AppContext, RulesPanel } from "./App.jsx";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import * as App from "./App.jsx";
+const { AppContext, RulesPanel } = App;
 
 const calls = [];
 afterEach(async () => {
   // Reservations outlive the card, so every held request is answered before the next test.
   for (const call of calls.splice(0)) await call.answer(200);
   cleanup(); vi.unstubAllGlobals(); vi.useRealTimers();
+  App.endAcknowledgmentSession?.();
+  sessionStorage.clear(); localStorage.clear();
 });
 
 const member = (key, { title = "Twin sensor silent", severity = "WARN", location = "cabin", ownerApiBase } = {}) => ({
@@ -255,5 +258,99 @@ describe("a slow answer", () => {
     await calls[0].answer(200);
     await calls[1].answer(200);
     expect(vi.getTimerCount()).toBe(before);
+  });
+});
+
+describe("feedback belongs to the session that took the action".trim(), () => {
+  const newSession = () => act(async () => { App.endAcknowledgmentSession?.(); });
+  const generic = "Another change to this check is still being saved.";
+
+  it("a mixed result that lands after leaving and reopening the panel is shown", async () => {
+    const t = setup();
+    open();
+    await ignore();
+    t.remount();
+    await calls[0].answer(409);
+    await calls[1].answer(200);
+    expect(failure()).toBe("Couldn't ignore “Twin sensor silent”: This check is now critical. Refresh, then snooze it as a critical alert. Part of this was saved. Dismiss");
+  });
+
+  it("a failure already shown survives leaving and reopening the panel", async () => {
+    const t = setup();
+    open();
+    await ignore();
+    await calls[0].answer(400);
+    await calls[1].answer(400);
+    t.remount();
+    expect(failure()).toContain("HTTP 400");
+  });
+
+  it("a session change while pending keeps the wait and drops the detail", async () => {
+    setup();
+    open();
+    await ignore();
+    await newSession();
+    expect(screen.queryByText(/Saving:/)).toBeNull();
+    expect(screen.getByText(generic).getAttribute("role")).toBe("status");
+    expect(ignoreButton().disabled).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a write that answers after the session changed reports nothing, refreshes nothing, and releases only when all have answered", async () => {
+    const t = setup();
+    open();
+    await ignore();
+    await newSession();
+    await calls[0].answer(500);
+    expect(ignoreButton().disabled).toBe(true);
+    await calls[1].answer(200);
+    expect(failure()).toBeNull();
+    expect(t.refresh).not.toHaveBeenCalled();
+    expect(ignoreButton().disabled).toBe(false);
+    expect(screen.queryByText(generic)).toBeNull();
+  });
+
+  it("a blocked Restore tells the next session only that something is being saved", async () => {
+    setup({ alerts: [member("k1")] });
+    open();
+    await ignore();
+    cleanup();
+    await newSession();
+    setup({ alerts: [other], acks: [{ alertKey: "device:k1:sample", mode: "IGNORED" }] });
+    fireEvent.click(screen.getByRole("button", { name: /1 silenced/i }));
+    expect(screen.getByText(generic)).toBeTruthy();
+    expect(screen.queryByText(/Saving:/)).toBeNull();
+  });
+
+  const signedInHook = () => {
+    sessionStorage.setItem("cabinAccessToken", "synthetic");
+    sessionStorage.setItem("cabinTokenExpiresAt", String(Date.now() + 3600000));
+    return renderHook(() => App.useGoogleAuth());
+  };
+
+  it("signing out clears a kept failure", async () => {
+    setup();
+    open();
+    await ignore();
+    await calls[0].answer(400);
+    await calls[1].answer(400);
+    expect(failure()).toContain("HTTP 400");
+    const hook = signedInHook();
+    act(() => hook.result.current.signOut());
+    expect(failure()).toBeNull();
+  });
+
+  it("a 401 that clears the session clears a kept failure", async () => {
+    setup();
+    open();
+    await ignore();
+    await calls[0].answer(400);
+    await calls[1].answer(400);
+    const hook = signedInHook();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 401 })));
+    const base = import.meta.env.VITE_CABIN_API_BASE || "http://cabin-hub:8090";
+    await act(async () => { await hook.result.current.authedFetch(`${base}/api/rules`); });
+    expect(hook.result.current.sessionExpired).toBe(true);
+    expect(failure()).toBeNull();
   });
 });
