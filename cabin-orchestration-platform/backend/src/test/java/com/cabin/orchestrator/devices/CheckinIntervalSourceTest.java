@@ -22,7 +22,7 @@ class CheckinIntervalSourceTest {
         DeviceType.SMOKE_ALARM, DeviceType.CO_ALARM, DeviceType.DISHWASHER, DeviceType.WASHING_MACHINE,
         DeviceType.DRYER, DeviceType.POWER_METER);
 
-    private static final class Memory implements CheckinDeclarations {
+    static final class Memory implements CheckinDeclarations {
         final Map<String, Declaration> rows = new HashMap<>();
         boolean broken;
         @Override public Map<String, Declaration> all() {
