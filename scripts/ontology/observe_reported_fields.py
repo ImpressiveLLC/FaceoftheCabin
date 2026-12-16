@@ -9,12 +9,15 @@ Nothing is inferred from a name. A device's type and source, and the meaning of 
 device table and mapping the caller supplies; otherwise they are unknown or unmapped. Units are always unknown, because
 a row does not carry one. An empty reported_fields list means unknown coverage, not "reports nothing".
 
-If a cap is hit, or one eventId arrives with two different contents, the result is INCOMPLETE and carries no counts.
+If a cap is hit, a number is not finite, or one eventId arrives with two different contents, the result is INCOMPLETE and
+carries no counts. Malformed lines are counted and count toward the row cap. Blank lines are skipped and not counted.
 """
 import hashlib
 import json
+import math
 import re
 from datetime import datetime
+from decimal import Decimal
 
 KINDS = ("json_number", "numeric_string", "other_string", "boolean", "null", "object_or_array")
 # The same textual test CabinEventService applies to decide that a value looks numeric.
@@ -28,7 +31,7 @@ def catalog_state(catalog, type_id):
         return "unavailable_catalog", frozenset()
     for entry in catalog["entries"]:
         if type_id is not None and entry["id"] == type_id:
-            if entry.get("field_sources", {}).get("reason") == "seed ontology_only":
+            if entry["status"] == "ontology_only":
                 return "ontology_only", frozenset()
             declared = frozenset(entry["reported_fields"])
             return ("modeled", declared) if declared else ("empty_declaration", frozenset())
@@ -40,20 +43,39 @@ def kind_of(value):
         return "null"
     if isinstance(value, bool):
         return "boolean"
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, Decimal)):
         return "json_number"
     if isinstance(value, str):
         return "numeric_string" if _NUMERIC_TEXT.fullmatch(value) else "other_string"
     return "object_or_array"
 
 
+class _NonFinite(Exception):
+    pass
+
+
 def _reject_constant(name):
-    raise ValueError(name)
+    raise _NonFinite(name)
+
+
+def _finite_decimal(text):
+    # Kept as Decimal so two numbers that would round to one float stay two different contents.
+    if not math.isfinite(float(text)):
+        raise _NonFinite(text)
+    return Decimal(text)
+
+
+def _canonical(value):
+    if isinstance(value, dict):
+        return ("object", tuple((k, _canonical(value[k])) for k in sorted(value)))
+    if isinstance(value, list):
+        return ("array", tuple(_canonical(v) for v in value))
+    return (type(value).__name__, str(value))
 
 
 def _parse(line):
     try:
-        row = json.loads(line, parse_constant=_reject_constant)
+        row = json.loads(line, parse_constant=_reject_constant, parse_float=_finite_decimal)
         when = datetime.fromisoformat(_FRACTION.sub(r"\1", row["time"]).replace("Z", "+00:00"))
         ok = (when.tzinfo is not None
               and isinstance(row["eventId"], str) and row["eventId"]
@@ -84,7 +106,10 @@ def summarize(lines, *, devices, mappings, catalog, start, end, max_rows, max_ke
         rows_read += 1
         if rows_read > max_rows:
             return _incomplete("row_cap")
-        parsed = _parse(line)
+        try:
+            parsed = _parse(line)
+        except _NonFinite:
+            return _incomplete("nonfinite_number")
         if parsed is None:
             excluded["malformed"] += 1
             continue
@@ -95,7 +120,7 @@ def summarize(lines, *, devices, mappings, catalog, start, end, max_rows, max_ke
         if not start <= when < end:
             excluded["outside_window"] += 1
             continue
-        digest = hashlib.sha256(json.dumps(row, sort_keys=True, separators=(",", ":")).encode()).digest()
+        digest = hashlib.sha256(repr(_canonical(row)).encode()).digest()
         first_digest = seen.setdefault(row["eventId"], digest)
         if first_digest is not digest:
             if first_digest != digest:
@@ -115,9 +140,10 @@ def summarize(lines, *, devices, mappings, catalog, start, end, max_rows, max_ke
     out = []
     for (device_id, key), slot in sorted(fields.items()):
         device = devices.get(device_id, {})
-        source = device.get("source") or "unknown"
+        recorded = device.get("source")
+        source = recorded or "unknown"  # display only: a missing source never selects a mapping
         state, declared = catalog_state(catalog, device.get("type"))
-        mapped_to = mappings.get(source, {}).get(key)
+        mapped_to = mappings.get(recorded, {}).get(key) if recorded else None
         if mapped_to is None:
             comparison = "unmapped"
         elif state != "modeled":

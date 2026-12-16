@@ -8,9 +8,9 @@ import observe_reported_fields as obs
 START = datetime(2030, 1, 1, tzinfo=timezone.utc)
 END = datetime(2030, 1, 2, tzinfo=timezone.utc)
 CATALOG = {"entries": [
-    {"id": "MODELED", "reported_fields": ["alpha"], "field_sources": {}},
-    {"id": "EMPTY", "reported_fields": [], "field_sources": {}},
-    {"id": "PLANNED", "reported_fields": [], "field_sources": {"reason": "seed ontology_only"}},
+    {"id": "MODELED", "status": "enum", "reported_fields": ["alpha"], "field_sources": {}},
+    {"id": "EMPTY", "status": "enum", "reported_fields": [], "field_sources": {}},
+    {"id": "PLANNED", "status": "ontology_only", "reported_fields": [], "field_sources": {"reason": "seed ontology_only"}},
 ]}
 DEVICES = {
     "dev-modeled": {"type": "MODELED", "source": "src-a"},
@@ -68,6 +68,22 @@ class Comparison(unittest.TestCase):
         field = self.one("dev-no-source", {"raw_alpha": 1})
         self.assertEqual((field["source"], field["comparison"]), ("unknown", "unmapped"))
 
+    def test_a_mapping_for_the_display_fallback_does_not_apply_to_a_device_with_no_source(self):
+        for device in ({"type": "MODELED"}, {"type": "MODELED", "source": None}, {"type": "MODELED", "source": ""}):
+            with self.subTest(device=device):
+                [field] = obs.summarize([row("e1", {"raw_beta": 2.5}, "d")], devices={"d": device},
+                                        mappings={"unknown": {"raw_beta": "beta"}, "": {"raw_beta": "beta"}, None: {"raw_beta": "beta"}},
+                                        catalog=CATALOG, start=START, end=END, max_rows=10, max_keys=10)["fields"]
+                self.assertEqual((field["source"], field["mapped_to"], field["comparison"]), ("unknown", None, "unmapped"))
+
+    def test_ontology_only_comes_from_the_entry_status_not_from_provenance_text(self):
+        for sources in ({}, {"reason": "worded differently"}, {"reason": None}):
+            with self.subTest(sources=sources):
+                catalog = {"entries": [{"id": "PLANNED", "status": "ontology_only", "reported_fields": [], "field_sources": sources}]}
+                self.assertEqual(obs.catalog_state(catalog, "PLANNED")[0], "ontology_only")
+        catalog = {"entries": [{"id": "E", "status": "enum", "reported_fields": [], "field_sources": {"reason": "seed ontology_only"}}]}
+        self.assertEqual(obs.catalog_state(catalog, "E")[0], "empty_declaration")
+
     def test_units_stay_unknown(self):
         self.assertEqual(self.one("dev-modeled", {"raw_alpha": 1})["unit"], "unknown")
 
@@ -121,9 +137,32 @@ class Counting(unittest.TestCase):
         bad = ["{", "[]", "null", '{"eventId":"x"}',
                json.dumps({**good, "eventId": None}), json.dumps({**good, "time": "noon"}),
                json.dumps({**good, "time": "2030-01-01T06:00:00"}), json.dumps({**good, "deviceId": ""}),
-               json.dumps({**good, "payload": [1]}), row("e2", {"k": float("nan")})]
+               json.dumps({**good, "payload": [1]}), ]
         result = run(bad)
         self.assertEqual((result["excluded"]["malformed"], result["fields"]), (len(bad), []))
+
+
+class Numbers(unittest.TestCase):
+    def raw(self, event_id, number):
+        return row(event_id, {"k": "@"}).replace('"@"', number)
+
+    def test_a_number_that_is_not_finite_is_incomplete_wherever_it_sits(self):
+        for text in ("1e400", "-1e400", "NaN", "Infinity", "-Infinity", "[1, 1e400]", '{"deep": [{"x": 1e400}]}'):
+            with self.subTest(text=text):
+                self.assertEqual(run([row("ok", {"k": 1}), self.raw("e1", text)]),
+                                 {"status": "INCOMPLETE", "reason": "nonfinite_number"})
+
+    def test_one_event_id_with_two_overflowing_numbers_is_incomplete(self):
+        self.assertEqual(run([self.raw("same", "1e400"), self.raw("same", "1e401")])["status"], "INCOMPLETE")
+
+    def test_numbers_that_round_to_the_same_float_are_still_different_contents(self):
+        lines = [self.raw("same", "0.1"), self.raw("same", "0.1000000000000000000001")]
+        self.assertEqual(run(lines), {"status": "INCOMPLETE", "reason": "conflicting_duplicate"})
+
+    def test_a_decimal_is_counted_as_a_json_number_and_repeats_as_a_duplicate(self):
+        result = run([self.raw("same", "2.5"), self.raw("same", "2.5")])
+        self.assertEqual(result["excluded"]["duplicate"], 1)
+        self.assertEqual(result["fields"][0]["kinds"]["json_number"], 1)
 
 
 class Caps(unittest.TestCase):
@@ -164,7 +203,7 @@ class Boundaries(unittest.TestCase):
         with open(obs.__file__, encoding="utf-8") as handle:
             source = handle.read()
         imported = {line.split()[1] for line in source.splitlines() if line.startswith(("import ", "from "))}
-        self.assertEqual(imported, {"hashlib", "json", "re", "datetime"})
+        self.assertEqual(imported, {"hashlib", "json", "math", "re", "datetime", "decimal"})
         self.assertNotIn("open(", source)
 
 
