@@ -246,6 +246,14 @@ function loadStoredManagedSession() {
   return { token, email, role };
 }
 
+// The one place that decides which credential a request carries. See authedFetch for why this order.
+function credentialHeader({ cabin, google, managed }) {
+  if (cabin) return `CabinSession ${cabin}`;
+  if (google) return `Bearer ${google}`;
+  if (managed) return `ManagedSession ${managed}`;
+  return null;
+}
+
 export function useGoogleAuth() {
   const clientId = import.meta.env.VITE_CABIN_GOOGLE_CLIENT_ID || "";
   const [accessToken, setAccessToken] = useState(() => loadStoredGoogleSession().token);
@@ -255,8 +263,15 @@ export function useGoogleAuth() {
   const [managedSession, setManagedSession] = useState(() => loadStoredManagedSession());
   const [sessionExpired, setSessionExpired] = useState(false);
   const tokenClientRef = useRef(null);
+  // The credentials as of now, updated in the same statement that replaces or clears one. State only catches up on the
+  // next render, and a late 401 can be answered before that.
+  const currentCredentials = useRef(null);
+  if (currentCredentials.current === null) {
+    currentCredentials.current = { cabin: cabinSessionToken, google: accessToken, managed: managedSession.token };
+  }
 
   const clearManagedSession = useCallback(() => {
+    currentCredentials.current.managed = null;
     setManagedSession({ token: null, email: null, role: null });
     localStorage.removeItem(MANAGED_SESSION_TOKEN_KEY);
     localStorage.removeItem(MANAGED_SESSION_EXPIRES_KEY);
@@ -265,6 +280,7 @@ export function useGoogleAuth() {
   }, []);
 
   const clearCabinSession = useCallback(() => {
+    currentCredentials.current.cabin = null;
     setCabinSessionToken(null);
     localStorage.removeItem(CABIN_SESSION_TOKEN_KEY);
     localStorage.removeItem(CABIN_SESSION_EXPIRES_KEY);
@@ -272,6 +288,7 @@ export function useGoogleAuth() {
   }, []);
 
   const clearSession = useCallback(() => {
+    currentCredentials.current.google = null;
     setAccessToken(null);
     setUserEmail(null);
     sessionStorage.removeItem("cabinAccessToken");
@@ -303,6 +320,7 @@ export function useGoogleAuth() {
       });
       if (!res.ok) return;
       const body = await res.json();
+      currentCredentials.current.cabin = body.token;
       setCabinSessionToken(body.token);
       localStorage.setItem(CABIN_SESSION_TOKEN_KEY, body.token);
       localStorage.setItem(CABIN_SESSION_EXPIRES_KEY, String(new Date(body.expiresAt).getTime()));
@@ -318,6 +336,7 @@ export function useGoogleAuth() {
       callback: async (resp) => {
         if (resp.error) return;
         setSessionExpired(false);
+        currentCredentials.current.google = resp.access_token;
         setAccessToken(resp.access_token);
         sessionStorage.setItem("cabinAccessToken", resp.access_token);
         // expires_in is seconds-from-now per Google's token response; a
@@ -406,18 +425,13 @@ export function useGoogleAuth() {
   // request re-checks VIEWER's read-only rule and the managed user's
   // active flag server-side, every time.
   const authedFetch = useCallback((url, options = {}) => {
-    const authHeader = cabinSessionToken
-      ? `CabinSession ${cabinSessionToken}`
-      : accessToken
-        ? `Bearer ${accessToken}`
-        : managedSession.token
-          ? `ManagedSession ${managedSession.token}`
-          : null;
+    const authHeader = credentialHeader({ cabin: cabinSessionToken, google: accessToken, managed: managedSession.token });
     const headers = authHeader
       ? { ...(options.headers || {}), Authorization: authHeader }
       : (options.headers || {});
     return trustedApiFetch(url, { ...options, headers }).then(res => {
-      if (res.status === 401 && authHeader) handleUnauthorized();
+      // Only a rejection of the credential in use now ends the session; one that was since replaced or cleared does not.
+      if (res.status === 401 && authHeader && authHeader === credentialHeader(currentCredentials.current)) handleUnauthorized();
       return res;
     });
   }, [accessToken, cabinSessionToken, managedSession.token, handleUnauthorized]);
