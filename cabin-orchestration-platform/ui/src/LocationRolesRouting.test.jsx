@@ -4,6 +4,7 @@ import React from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AppContext, FamilyConfigPanel } from "./App.jsx";
+import { LocationRolesCard } from "./LocationRolesCard.jsx";
 
 const cabin = import.meta.env.VITE_CABIN_API_BASE || "http://cabin-hub:8090";
 
@@ -41,6 +42,33 @@ it.each(["cabin", "home"])("assigning at %s writes to and reloads from the cabin
   expect(requests).toEqual([
     ["GET", url],
     ["PUT", url, { personId: "sample", location, roles: ["primary"] }],
+    ["GET", url],
+  ]);
+});
+
+it("shows a location that arrives after mount, keeps the selection, and assigns it on the cabin API", async () => {
+  const requests = [];
+  const auth = { authedFetch: async (url, { method = "GET", body } = {}) => {
+    requests.push(body ? [method, url, JSON.parse(body)] : [method, url]);
+    return Response.json({ assignments: [], unregisteredCounted: [] });
+  } };
+  const card = (ids) => <LocationRolesCard auth={auth} apiBase={cabin} locationIds={ids} />;
+  const { rerender } = render(card(["cabin", "home"]));
+  const select = await screen.findByLabelText("Location");
+  fireEvent.change(select, { target: { value: "home" } });
+
+  rerender(card(["cabin", "home", "shed"]));
+  expect([...select.options].map(o => o.value)).toEqual(["cabin", "home", "shed"]);
+  expect(select.value).toBe("home");
+
+  fireEvent.change(select, { target: { value: "shed" } });
+  fireEvent.change(screen.getByLabelText("Person id"), { target: { value: "sample" } });
+  fireEvent.click(screen.getByRole("button", { name: "Assign" }));
+  await waitFor(() => expect(requests).toHaveLength(3));
+  const url = `${cabin}/api/presence/roles`;
+  expect(requests).toEqual([
+    ["GET", url],
+    ["PUT", url, { personId: "sample", location: "shed", roles: ["primary"] }],
     ["GET", url],
   ]);
 });
