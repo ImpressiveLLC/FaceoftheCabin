@@ -8,6 +8,7 @@ import copy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 from grading import blind_packet as bp
 from grading import delivery_manifest as dm
 from grading import run_record as rr
@@ -42,10 +43,18 @@ def gate(fixture):
         raise RuntimeError(f"screening blocks progression: {findings}")
 
 
+def build_chain(fixture):
+    """Screen first; only a clean fixture reaches any build. Reviewer identities come from it."""
+    gate(fixture)
+    names = {row["role"]: row["candidate"] for row in fixture["assignments"] if row["decision"] == "ELIGIBLE"}
+    return (Reviewer(names["labeler_a"], "recipient-a", "a" * 32),
+            Reviewer(names["labeler_b"], "recipient-b", "b" * 32))
+
+
 class Reviewer:
     """One independently assigned reviewer's full coordinator-side chain, from real module output."""
 
-    def __init__(self, test, name, recipient, delivery_id):
+    def __init__(self, name, recipient, delivery_id):
         self.name, self.delivery_id = name, delivery_id
         self.rows = sources()                      # identical synthetic cohort for every reviewer
         self.rows[0]["card_target"] = {"device_name": "synthetic lamp", "location": "test room", "site": "test"}
@@ -92,12 +101,37 @@ class Reviewer:
 
 class IntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.a = Reviewer(self, "reviewer-a", "recipient-a", "a" * 32)
-        self.b = Reviewer(self, "reviewer-b", "recipient-b", "b" * 32)
+        self.a, self.b = build_chain(screening_fixture())
 
-    def test_screening_findings_stop_the_chain_and_a_clean_fixture_proceeds(self):
-        gate(screening_fixture())                                  # clean: proceeds
-        blocked = {
+    def test_screening_findings_stop_the_chain_before_any_build(self):
+        counts = {"packet": 0, "record": 0, "manifest": 0}
+
+        def counted(module, name, key):
+            real = getattr(module, name)
+
+            def wrapper(*args, **kwargs):
+                counts[key] += 1
+                return real(*args, **kwargs)
+            return wrapper
+
+        with patch.object(bp, "build_packet", counted(bp, "build_packet", "packet")), \
+                patch.object(rr, "build_run_record", counted(rr, "build_run_record", "record")), \
+                patch.object(dm, "build_delivery_manifest", counted(dm, "build_delivery_manifest", "manifest")):
+            build_chain(screening_fixture())                       # clean: proceeds
+            self.assertEqual(counts["packet"], 2)
+            self.assertGreaterEqual(counts["record"], 2)     # one build each, plus the verify rebuilds
+            self.assertGreaterEqual(counts["manifest"], 2)
+            blocked = self.blocked_cases()
+            for name, change in blocked.items():
+                fixture = screening_fixture()
+                change(fixture)
+                before = dict(counts)
+                with self.subTest(name), self.assertRaises(RuntimeError):
+                    build_chain(fixture)
+                self.assertEqual(counts, before, name)             # zero builds on findings
+
+    def blocked_cases(self):
+        return {
             "author labels own family": lambda f: f["assignments"][0].update(candidate="author-1"),
             "prior exposure": lambda f: f["candidates"]["reviewer-b"].update(label_exposure=["private-family"]),
             "auditor labeled it": lambda f: f["candidates"]["auditor-1"].update(labeled=["private-family"]),
@@ -109,11 +143,6 @@ class IntegrationTests(unittest.TestCase):
                            "unknown_exposure": []}}),
                 f["candidates"]["reviewer-a"].update(lineage=["spare"])),
         }
-        for name, change in blocked.items():
-            fixture = screening_fixture()
-            change(fixture)
-            with self.subTest(name), self.assertRaises(RuntimeError):
-                gate(fixture)
 
     def test_two_reviewers_get_separate_mappings_over_identical_families(self):
         pa, pb = bp.strict_loads(self.a.packet.protected_bytes), bp.strict_loads(self.b.packet.protected_bytes)
