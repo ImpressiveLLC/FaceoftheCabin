@@ -262,7 +262,10 @@ export function useGoogleAuth() {
   const [cabinSessionToken, setCabinSessionToken] = useState(() => loadStoredCabinSession().token);
   const [managedSession, setManagedSession] = useState(() => loadStoredManagedSession());
   const [sessionExpired, setSessionExpired] = useState(false);
-  const tokenClientRef = useRef(null);
+  // Sign-in finishes in steps (token callback, profile read, session exchange), and any step can land late. Two counters,
+  // no credentials in either: `popup` is the newest sign-in the person asked for, `generation` advances when a sign-in is
+  // accepted or the session is cleared. A step writes only while both of its numbers are still current.
+  const signInState = useRef({ popup: 0, generation: 0 });
   // The credentials as of now, updated in the same statement that replaces or clears one. State only catches up on the
   // next render, and a late 401 can be answered before that.
   const currentCredentials = useRef(null);
@@ -288,6 +291,7 @@ export function useGoogleAuth() {
   }, []);
 
   const clearSession = useCallback(() => {
+    signInState.current.generation += 1;
     currentCredentials.current.google = null;
     setAccessToken(null);
     setUserEmail(null);
@@ -312,14 +316,15 @@ export function useGoogleAuth() {
   // etc.) the raw Google token still works fine for the rest of THIS
   // session, it just won't survive a tab close until the next successful
   // sign-in retries the exchange.
-  const exchangeForCabinSession = useCallback(async (googleAccessToken, email) => {
+  const exchangeForCabinSession = useCallback(async (googleAccessToken, email, isCurrent) => {
     try {
       const res = await trustedApiFetch(`${LOCATIONS.cabin.apiBase}/api/auth/session`, {
         method: "POST",
         headers: { Authorization: `Bearer ${googleAccessToken}` },
       });
-      if (!res.ok) return;
+      if (!res.ok || !isCurrent()) return;
       const body = await res.json();
+      if (!isCurrent()) return;
       currentCredentials.current.cabin = body.token;
       setCabinSessionToken(body.token);
       localStorage.setItem(CABIN_SESSION_TOKEN_KEY, body.token);
@@ -328,13 +333,23 @@ export function useGoogleAuth() {
     } catch { /* best-effort, see comment above */ }
   }, []);
 
-  const ensureTokenClient = useCallback(() => {
-    if (tokenClientRef.current || !window.google?.accounts?.oauth2 || !clientId) return tokenClientRef.current;
-    tokenClientRef.current = window.google.accounts.oauth2.initTokenClient({
+  // One token client per sign-in, so its callback knows which popup it answers.
+  const tokenClientFor = useCallback((popup) => {
+    if (!window.google?.accounts?.oauth2 || !clientId) return null;
+    return window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
       scope: "openid email",
       callback: async (resp) => {
-        if (resp.error) return;
+        // A cancelled popup changes nothing. Nor does the answer to a popup that was superseded or signed out of.
+        if (resp.error || popup !== signInState.current.popup) return;
+        const generation = ++signInState.current.generation;
+        const isCurrent = () => generation === signInState.current.generation;
+        // This may be someone else. Whatever the previous viewer left must not stand in for them while the rest is pending.
+        clearCabinSession();
+        clearManagedSession();
+        setUserEmail(null);
+        sessionStorage.removeItem("cabinUserEmail");
+        endAcknowledgmentSession();
         setSessionExpired(false);
         currentCredentials.current.google = resp.access_token;
         setAccessToken(resp.access_token);
@@ -350,25 +365,29 @@ export function useGoogleAuth() {
           const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${resp.access_token}` },
           });
+          if (!isCurrent()) return;
           const info = await res.json();
+          if (!isCurrent()) return;
           if (info.email) {
             resolvedEmail = info.email;
             setUserEmail(info.email);
             sessionStorage.setItem("cabinUserEmail", info.email);
           }
         } catch { /* email display is cosmetic — sign-in already succeeded */ }
-        exchangeForCabinSession(resp.access_token, resolvedEmail);
+        if (!isCurrent()) return;
+        exchangeForCabinSession(resp.access_token, resolvedEmail, isCurrent);
       },
     });
-    return tokenClientRef.current;
-  }, [clientId, exchangeForCabinSession]);
+  }, [clientId, exchangeForCabinSession, clearCabinSession, clearManagedSession]);
 
   const signIn = useCallback(() => {
-    const client = ensureTokenClient();
+    const client = tokenClientFor(++signInState.current.popup);
     client?.requestAccessToken({ prompt: "select_account" });
-  }, [ensureTokenClient]);
+  }, [tokenClientFor]);
 
   const signOut = useCallback(() => {
+    // Also retires a popup that has not answered yet. A 401 does not: see clearSession.
+    signInState.current.popup += 1;
     setSessionExpired(false);
     if (cabinSessionToken) {
       // Best-effort -- an unreachable backend shouldn't block clearing the
