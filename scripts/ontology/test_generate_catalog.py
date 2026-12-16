@@ -210,6 +210,19 @@ class SafetyGuard(unittest.TestCase):
         new = build(seed=seed_with(lambda d: d["checkin_defaults"]["non_zigbee_by_type"].update({"LOCK": 60})))
         self.assertIn("LOCK: check-in window changed", gc.safety_violations(self.old, new))
 
+    def test_seed_protects_exactly_the_mandatory_types(self):
+        self.assertCountEqual(yaml.safe_load(SEED)["safety_types"], gc.MANDATORY_SAFETY_TYPES)
+        self.assertCountEqual(self.old["safety_types"], gc.MANDATORY_SAFETY_TYPES)
+
+    def test_each_protected_window_change_is_refused_without_an_exception(self):
+        for type_name in self.old["safety_types"]:
+            for window in ("non_zigbee", "zigbee_mains", "zigbee_battery"):
+                with self.subTest(type_name=type_name, window=window):
+                    new = copy.deepcopy(self.old)
+                    entry(new, type_name)["checkin_minutes"][window] += 1
+                    self.assertEqual([f"{type_name}: check-in window changed"],
+                                     gc.safety_violations(self.old, new))
+
     def lock_checkin(self, catalog):
         return next(e for e in catalog["entries"] if e["id"] == "LOCK")["checkin_minutes"]
 

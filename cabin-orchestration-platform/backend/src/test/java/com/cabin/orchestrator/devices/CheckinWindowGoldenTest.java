@@ -80,6 +80,32 @@ class CheckinWindowGoldenTest {
         registry.update(new DeviceStatus(id, type, id, "ONLINE", Instant.now(), attrs, "cabin"));
     }
 
+    @Test
+    void onlyCoSensorAndSmokeAlarmHaveDeclarationCapsOutsideCatalogProtection() throws IOException {
+        Set<DeviceType> capped = new HashSet<>();
+        for (DeviceType type : DeviceType.values()) {
+            String id = "ha-cap-" + type.name();
+            register(type, id, "ha_rest", "synthetic", Map.of());
+            if (monitor.declarationCapMinutes(registry.get(id)).isPresent()) capped.add(type);
+        }
+
+        Set<DeviceType> guarded = new HashSet<>();
+        try (var stream = getClass().getResourceAsStream("/ontology/device-catalog.json")) {
+            assertNotNull(stream);
+            JsonNode safetyTypes = new ObjectMapper().readTree(stream).required("safety_types");
+            assertTrue(safetyTypes.isArray());
+            for (JsonNode id : safetyTypes) guarded.add(DeviceType.valueOf(id.asText()));
+        }
+
+        Set<DeviceType> capOnly = new HashSet<>(capped);
+        capOnly.removeAll(guarded);
+        Set<DeviceType> guardOnly = new HashSet<>(guarded);
+        guardOnly.removeAll(capped);
+        assertEquals(Set.of(DeviceType.CO_SENSOR, DeviceType.SMOKE_ALARM), capOnly,
+            "Declaration caps outside catalog protection");
+        assertEquals(Set.of(), guardOnly, "Catalog protection without a declaration cap");
+    }
+
     private void assertWindow(String id, long minutes, String source, Long freshness) {
         var detail = monitor.getCheckinDetails().get(id);
         assertNotNull(detail, id);
