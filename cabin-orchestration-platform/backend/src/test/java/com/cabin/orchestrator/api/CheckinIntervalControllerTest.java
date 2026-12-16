@@ -6,6 +6,7 @@ import com.cabin.orchestrator.devices.DeviceRegistry;
 import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceType;
+import com.cabin.orchestrator.ontology.DeviceCatalogService;
 import com.cabin.orchestrator.security.GoogleAuthInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,9 +134,13 @@ class CheckinIntervalControllerTest {
             context.registerBean(com.cabin.orchestrator.devices.DeviceEventLookup.class,
                 () -> (id, prefix, since) -> false);
             context.register(com.cabin.orchestrator.devices.JdbcCheckinDeclarationStore.class,
-                DeviceHealthMonitor.class, CheckinIntervalController.class);
+                DeviceCatalogService.class, DeviceHealthMonitor.class, CheckinIntervalController.class);
             context.refresh();
             assertNotNull(context.getBean(CheckinIntervalController.class));
+            var detail = context.getBean(DeviceHealthMonitor.class).getCheckinDetails().get("ha-cabin-temp");
+            assertEquals(30L, detail.get("expectedMinutes"));
+            assertEquals("catalog_default", detail.get("source"));
+            assertFalse(detail.containsKey("freshnessMinutes"));
         }
     }
 }

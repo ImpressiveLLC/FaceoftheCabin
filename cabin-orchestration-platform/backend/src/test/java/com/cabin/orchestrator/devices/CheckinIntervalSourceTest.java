@@ -3,6 +3,7 @@ package com.cabin.orchestrator.devices;
 import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceType;
+import com.cabin.orchestrator.ontology.DeviceCatalogService;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
@@ -33,10 +34,11 @@ class CheckinIntervalSourceTest {
         @Override public void remove(String id) { rows.remove(id); }
     }
 
+    private static final DeviceCatalogService CATALOG = new DeviceCatalogService("");
     private final DeviceRegistry registry = new DeviceRegistry(List.of());
     private final Memory declarations = new Memory();
     private final DeviceHealthMonitor monitor =
-        new DeviceHealthMonitor(registry, null, (id, prefix, since) -> false, declarations);
+        new DeviceHealthMonitor(registry, null, (id, prefix, since) -> false, declarations, CATALOG);
 
     private void register(String id, DeviceType type, Map<String, Object> attributes) {
         registry.registerCandidate(new DeviceDescriptor(id, id, type, Set.of(DeviceCapability.TELEMETRY),
@@ -57,11 +59,10 @@ class CheckinIntervalSourceTest {
             String id = "ha-cabin-" + type.name().toLowerCase();
             register(id, type, Map.of());
             long expected = type == DeviceType.CAMERA ? 5 : FIFTEEN.contains(type) ? 15 : 30;
-            String source = type == DeviceType.CAMERA || FIFTEEN.contains(type) ? "catalog_default" : "unknown";
             Map<String, Object> d = detail(id);
             assertEquals(expected, d.get("expectedMinutes"), type.name());
             assertEquals(expected * 3, d.get("missedAfterMinutes"), type.name());
-            assertEquals(source, d.get("source"), type.name());
+            assertEquals("catalog_default", d.get("source"), type.name());
             assertFalse(d.containsKey("freshnessMinutes"), type.name());
         }
     }
