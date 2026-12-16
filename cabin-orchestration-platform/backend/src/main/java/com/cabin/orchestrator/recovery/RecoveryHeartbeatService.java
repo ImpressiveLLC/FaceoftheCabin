@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+import static com.cabin.orchestrator.time.Timestamps.parseInstantOrNull;
+
 /**
  * Backend half of the recovery check and component heartbeats (docs/governance/proposals/2026-11-03-recovery-heartbeat-service.md).
  *
@@ -101,7 +103,7 @@ public class RecoveryHeartbeatService {
                 byte[] bytes = in.readNBytes((int) MAX_BYTES + 1);
                 if (bytes.length > MAX_BYTES) return new Snapshot(null, null, true);
                 Map<String, Object> raw = mapper.readValue(new String(bytes, StandardCharsets.UTF_8), new TypeReference<>() {});
-                Instant at = instant(raw.get("writtenAt"));
+                Instant at = parseInstantOrNull(raw.get("writtenAt"));
                 if (at == null) return new Snapshot(null, null, true);
                 return new Snapshot(raw, at, false);
             }
@@ -200,7 +202,7 @@ public class RecoveryHeartbeatService {
         for (Map<String, Object> c : components(s.get("components"), now)) {
             if (!"down".equals(c.get("status"))) continue;
             String name = String.valueOf(c.get("name"));
-            Instant since = instant(c.get("downSince"));
+            Instant since = parseInstantOrNull(c.get("downSince"));
             alerts.add(alert("recovery:component:" + name, "Component " + name, "COMPONENT_DOWN", "CRITICAL", since,
                 name + " is down",
                 // Deliberately generic: this reaches /api/alerts/active, which the demo can read. The probe's own text
@@ -227,14 +229,14 @@ public class RecoveryHeartbeatService {
             String name = text(m.get("name"), 41);
             if (name == null || !NAME.matcher(name).matches()) continue;
             String status = "down".equals(m.get("status")) ? "down" : "ok";
-            Instant lastOk = instant(m.get("lastOkAt"));
+            Instant lastOk = parseInstantOrNull(m.get("lastOkAt"));
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("name", name);
             row.put("status", status);
             row.put("lastOkAt", lastOk == null ? null : lastOk.toString());
             row.put("ageSeconds", lastOk == null ? null : Math.max(0, Duration.between(lastOk, now).toSeconds()));
             row.put("misses", number(m.get("misses")));
-            row.put("downSince", "down".equals(status) && instant(m.get("downSince")) != null ? instant(m.get("downSince")).toString() : null);
+            row.put("downSince", "down".equals(status) && parseInstantOrNull(m.get("downSince")) != null ? parseInstantOrNull(m.get("downSince")).toString() : null);
             row.put("detail", text(m.get("detail"), MAX_TEXT));
             out.add(row);
         }
@@ -285,10 +287,6 @@ public class RecoveryHeartbeatService {
 
     private static Long number(Object v) {
         return v instanceof Number n ? Long.valueOf(n.longValue()) : null;
-    }
-
-    private static Instant instant(Object v) {
-        try { return v == null ? null : Instant.parse(String.valueOf(v)); } catch (Exception e) { return null; }
     }
 
     private static long minutes(long seconds) {

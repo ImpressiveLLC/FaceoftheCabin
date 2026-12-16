@@ -11,6 +11,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
+import static com.cabin.orchestrator.time.Timestamps.parseInstantOrNull;
+
 /**
  * What the disk alert and the Trim control need to know about the host's automatic backup trim (W-11b),
  * read from the spool folder the host agent writes (plan.json and result.json, see StorageTrimService).
@@ -40,7 +42,7 @@ public record AutoTrimStatus(boolean installed, boolean enabled, boolean planSta
     static AutoTrimStatus read(Path spoolDir, Instant now) {
         Map<String, Object> plan = readJson(spoolDir.resolve("plan.json"));
         if (plan == null) return ABSENT;
-        Instant plannedAt = instant(plan.get("plannedAt"));
+        Instant plannedAt = parseInstantOrNull(plan.get("plannedAt"));
         boolean stale = plannedAt == null || Duration.between(plannedAt, now).compareTo(STALE_AFTER) > 0;
         boolean enabled = false;
         int above = 0, to = 0, floor = 0;
@@ -53,7 +55,7 @@ public record AutoTrimStatus(boolean installed, boolean enabled, boolean planSta
         boolean stuck = false;
         Map<String, Object> result = readJson(spoolDir.resolve("result.json"));
         if (result != null && Boolean.TRUE.equals(result.get("auto"))) {
-            Instant at = instant(result.get("finishedAt"));
+            Instant at = parseInstantOrNull(result.get("finishedAt"));
             boolean recent = at != null && Duration.between(at, now).compareTo(RESULT_RELEVANT_FOR) <= 0;
             stuck = recent && (!Boolean.TRUE.equals(result.get("ok")) || Boolean.FALSE.equals(result.get("reachedTarget")));
         }
@@ -62,10 +64,6 @@ public record AutoTrimStatus(boolean installed, boolean enabled, boolean planSta
 
     private static int intOf(Object v) {
         return v instanceof Number n ? n.intValue() : 0;
-    }
-
-    private static Instant instant(Object v) {
-        try { return v == null ? null : Instant.parse(String.valueOf(v)); } catch (Exception e) { return null; }
     }
 
     private static Map<String, Object> readJson(Path p) {

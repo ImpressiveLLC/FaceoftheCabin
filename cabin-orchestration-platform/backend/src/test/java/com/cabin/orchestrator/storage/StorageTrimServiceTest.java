@@ -21,7 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -139,6 +141,22 @@ class StorageTrimServiceTest {
     private void writeAutoResult(Instant at, String id, boolean ok, boolean reached, int removed) throws IOException {
         Files.writeString(spool.resolve("result.json"), "{\"requestId\":\"" + id + "\",\"finishedAt\":\"" + at + "\",\"ok\":" + ok
             + ",\"removed\":" + removed + ",\"freedBytes\":" + (70L * 1024 * 1024 * 1024) + ",\"auto\":true,\"reachedTarget\":" + reached + ",\"output\":\"auto-result\"}");
+    }
+
+    @Test
+    void automaticResultsAreAnnouncedAtExactlyFifteenMinutesButNotOneNanosecondLater() throws IOException {
+        Instant now = Instant.parse("2026-12-15T12:00:00Z");
+        Instant cutoff = now.minusSeconds(15 * 60);
+        try (var clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+            clock.when(Instant::now).thenReturn(now);
+            writeAutoResult(cutoff, "at-cutoff", true, true, 1);
+            service.announceAutoResult();
+            verify(publisher).publish(any(CabinEvent.class));
+
+            writeAutoResult(cutoff.minusNanos(1), "too-old", true, true, 1);
+            service.announceAutoResult();
+            verify(publisher, times(1)).publish(any(CabinEvent.class));
+        }
     }
 
     @Test
