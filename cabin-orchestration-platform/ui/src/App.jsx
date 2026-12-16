@@ -8230,7 +8230,7 @@ export async function acknowledgeAlert(authedFetch, alertKey, mode, snoozedUntil
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${response.status}`);
+    throw Object.assign(new Error(body.error || `HTTP ${response.status}`), { status: response.status });
   }
 }
 
@@ -8239,7 +8239,18 @@ export async function clearAlertAcknowledgment(authedFetch, alertKey, ownerApiBa
   const response = await authedFetch(`${ownerApiBase}/api/alerts/acknowledgments/${encodeURIComponent(alertKey)}`, {
     method: "DELETE",
   });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+}
+
+// What a failed acknowledgment write may say on screen. Chosen from the HTTP status alone: an error's own text can come
+// from the browser or a response body and carry a URL or private detail, and this message stays on the card.
+function acknowledgmentFailureMessage(error) {
+  const status = error?.status;
+  if (!Number.isInteger(status)) return "The request did not complete.";
+  if (status === 409) return "This check is now critical. Refresh, then snooze it as a critical alert.";
+  if (status === 400) return "The server did not allow this change (HTTP 400).";
+  if (status === 401 || status === 403) return `You are not allowed to change this check (HTTP ${status}).`;
+  return `HTTP ${status}`;
 }
 
 // Snooze duration options offered in the UI -- matches the user's own
@@ -8744,7 +8755,10 @@ function StatusChecksCard({ auth }) {
   // box grow an arbitrary number of simultaneously-expanded rows.
   const [expandedId, setExpandedId] = useState(null);
   const [snoozeOpenFor, setSnoozeOpenFor] = useState(null);
-  const [ackError, setAckError] = useState(null);
+  // A failed Ignore, snooze or Restore belongs to the check it was taken on: it is kept per target and names that check,
+  // so it cannot appear under whichever other row happens to be open. Only the newest attempt on a target may report.
+  const [ackFailures, setAckFailures] = useState([]);
+  const ackAttempts = useRef(new Map());
   const [showSilenced, setShowSilenced] = useState(false);
   const containerRef = useRef(null);
   const toggleExpanded = (id) => {
@@ -8776,29 +8790,41 @@ function StatusChecksCard({ auth }) {
     setActivePanel("RULES_ENGINE");
   };
   const doFetch = auth?.authedFetch || fetch;
-  const ignoreAlert = async (alertKeys, ownerApiBase) => {
-    setAckError(null);
+  const runAckAction = async (action, title, alertKeys, ownerApiBase, write) => {
+    const targets = alertKeys.map(alertKey => alertIdentity({ alertKey, ownerApiBase }));
+    const attempt = {};
+    targets.forEach(target => ackAttempts.current.set(target, attempt));
+    const untouched = failure => !failure.targets.some(target => targets.includes(target));
+    setAckFailures(prev => prev.filter(untouched));
     try {
-      await Promise.all(alertKeys.map(key => acknowledgeAlert(doFetch, key, "IGNORED", null, null, ownerApiBase)));
+      await write();
       refreshAlertAcknowledgments?.();
-    } catch (e) { setAckError(e.message); }
+    } catch (e) {
+      if (!targets.every(target => ackAttempts.current.get(target) === attempt)) return;
+      const message = acknowledgmentFailureMessage(e);
+      setAckFailures(prev => [...prev.filter(untouched), { targets, location: activeLocation, action, title, message }]);
+    }
   };
-  const snoozeAlert = async (alertKeys, ms, severity, ownerApiBase) => {
-    setAckError(null);
+  const ignoreAlert = (item) => runAckAction("ignore", item.title, item.alertKeys, item.ownerApiBase,
+    () => Promise.all(item.alertKeys.map(key => acknowledgeAlert(doFetch, key, "IGNORED", null, null, item.ownerApiBase))));
+  const snoozeAlert = (item, ms) => {
     setSnoozeOpenFor(null);
-    try {
-      const snoozedUntil = new Date(Date.now() + ms).toISOString();
-      await Promise.all(alertKeys.map(key => acknowledgeAlert(doFetch, key, "SNOOZED", snoozedUntil, severity, ownerApiBase)));
-      refreshAlertAcknowledgments?.();
-    } catch (e) { setAckError(e.message); }
+    const snoozedUntil = new Date(Date.now() + ms).toISOString();
+    return runAckAction("snooze", item.title, item.alertKeys, item.ownerApiBase,
+      () => Promise.all(item.alertKeys.map(key => acknowledgeAlert(doFetch, key, "SNOOZED", snoozedUntil, item.severity, item.ownerApiBase))));
   };
-  const restoreAlert = async (alertKey, ownerApiBase) => {
-    setAckError(null);
-    try {
-      await clearAlertAcknowledgment(doFetch, alertKey, ownerApiBase);
-      refreshAlertAcknowledgments?.();
-    } catch (e) { setAckError(e.message); }
-  };
+  const restoreAlert = (entry) => runAckAction("restore", entry.title, [entry.alertKey], entry.ownerApiBase,
+    () => clearAlertAcknowledgment(doFetch, entry.alertKey, entry.ownerApiBase));
+  const shownFailures = ackFailures.filter(failure => failure.location === activeLocation);
+  const failureList = shownFailures.map(failure => (
+    <p key={JSON.stringify(failure.targets)} className="action-result action-error" role="alert">
+      Couldn't {failure.action} “{failure.title}”: {failure.message}{" "}
+      <button type="button" className="active-condition-link" aria-label={`Dismiss: ${failure.title}`}
+        onClick={() => setAckFailures(prev => prev.filter(other => other !== failure))}>
+        Dismiss
+      </button>
+    </p>
+  ));
   const silenced = silencedStatusChecks(activeAlerts, automationAlerts, alertAcknowledgments);
   const silencedList = silenced.length > 0 && (
     <div className="active-condition-silenced">
@@ -8815,14 +8841,13 @@ function StatusChecksCard({ auth }) {
                 {entry.mode === "SNOOZED" ? `Snoozed until ${formatAlertTimestamp(entry.snoozedUntil)}` : "Ignored"}
               </span>
               {!entry.active && <span className="config-hint">not currently active</span>}
-              <button type="button" className="active-condition-link" onClick={() => restoreAlert(entry.alertKey, entry.ownerApiBase)}>
+              <button type="button" className="active-condition-link" onClick={() => restoreAlert(entry)}>
                 Restore
               </button>
             </li>
           ))}
         </ul>
       )}
-      {ackError && expandedId === null && <p className="action-result action-error">{ackError}</p>}
     </div>
   );
 
@@ -8841,13 +8866,17 @@ function StatusChecksCard({ auth }) {
   // nothing to show yet AND at least one source hasn't settled (so an
   // empty state doesn't flash before the other resolves).
   const nothingYet = visibleDeviceAlerts.length === 0 && automationAlerts.length === 0;
-  if (nothingYet && silenced.length === 0 && (!locationAvailable || automationAlertsLoading) && !automationAlertsUnavailable) return null;
+  if (nothingYet && silenced.length === 0 && (!locationAvailable || automationAlertsLoading) && !automationAlertsUnavailable) {
+    // Still unknown: a kept failure is shown on its own, never with the all-clear below.
+    return shownFailures.length > 0 ? <div className="active-conditions">{failureList}</div> : null;
+  }
 
   const items = mergeStatusCheckItems(activeAlerts, activeLocation, automationAlerts, alertAcknowledgments);
 
   if (items.length === 0 && automationAlertsUnavailable) {
     return <div className="active-conditions" role="status">
       <p>Automation alert status unavailable — current conditions could not be checked.</p>
+      {failureList}
       {silencedList}
     </div>;
   }
@@ -8860,6 +8889,7 @@ function StatusChecksCard({ auth }) {
             ? `No status checks need attention — ${silenced.length} silenced by you, restore below.`
             : "No status checks need attention — built-in safety rules are watching."}
         </p>
+        {failureList}
         {silencedList}
       </div>
     );
@@ -8951,7 +8981,7 @@ function StatusChecksCard({ auth }) {
                       {/* No open-ended Ignore for CRITICAL (safety floor, see
                           mergeStatusCheckItems) -- only a short snooze. */}
                       {(item.severity || "").toLowerCase() !== "critical" && (
-                        <button type="button" className="active-condition-link" onClick={() => ignoreAlert(item.alertKeys, item.ownerApiBase)}>
+                        <button type="button" className="active-condition-link" onClick={() => ignoreAlert(item)}>
                           Ignore for now
                         </button>
                       )}
@@ -8964,7 +8994,7 @@ function StatusChecksCard({ auth }) {
                           <div className="active-condition-snooze-menu">
                             {((item.severity || "").toLowerCase() === "critical" ? CRITICAL_SNOOZE_DURATIONS : SNOOZE_DURATIONS).map(d => (
                               <button key={d.label} type="button" className="active-condition-snooze-option"
-                                onClick={() => snoozeAlert(item.alertKeys, d.ms, item.severity, item.ownerApiBase)}>
+                                onClick={() => snoozeAlert(item, d.ms)}>
                                 {d.label}
                               </button>
                             ))}
@@ -8972,7 +9002,6 @@ function StatusChecksCard({ auth }) {
                         )}
                       </span>
                     </div>
-                    {ackError && <p className="action-result action-error">{ackError}</p>}
                     {/* W-62: a full-disk alert's Act is the Trim control, not a device. */}
                     {item.kind === "automation" && item.sourceDeviceId === STORAGE_HDD_SOURCE ? (
                       <StorageTrimWidget apiBase={LOCATIONS.cabin.apiBase} authedFetch={doFetch} />
@@ -9001,6 +9030,7 @@ function StatusChecksCard({ auth }) {
         }} />
       </div>
       )}
+      {failureList}
       {silencedList}
     </section>
   );
