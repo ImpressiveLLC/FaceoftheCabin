@@ -66,7 +66,7 @@ describe("a 401 for a credential that has been replaced or cleared", () => {
     await t.answer(request);
     expect(t.auth().cabinSessionToken).toBe("C");
     expect(t.auth().sessionExpired).toBe(false);
-    expect(localStorage.getItem("cabinSessionToken")).toBe("C");
+    expect(JSON.parse(localStorage.getItem("cabinSharedSession")).cabin.token).toBe("C");
   });
 
   it("L3: a callback captured under A sends after B is current", async () => {
@@ -140,6 +140,7 @@ describe("a 401 for the current credential", () => {
     await t.answer(request);
     expect(t.auth().sessionExpired).toBe(true);
     expect(localStorage.getItem("cabinSessionToken")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("cabinSharedSession")).empty).toBe(true);
   });
 
   it("a current managed session is cleared", async () => {
@@ -151,6 +152,7 @@ describe("a 401 for the current credential", () => {
     await t.answer(request);
     expect(t.auth().sessionExpired).toBe(true);
     expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(JSON.parse(localStorage.getItem("cabinSharedSession")).empty).toBe(true);
   });
 
   it("an anonymous 401 is not an expired session", async () => {

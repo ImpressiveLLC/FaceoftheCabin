@@ -6004,13 +6004,15 @@ describe("MagicLinkLanding (Tier 2 magic link, /auth/magic/{token})", () => {
     render(<MagicLinkLanding token="link-xyz" />);
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
-    await waitFor(() => expect(localStorage.getItem("managedSessionToken")).toBe("sess-abc"));
+    const saved = () => JSON.parse(localStorage.getItem("cabinSharedSession"))?.managed;
+    await waitFor(() => expect(saved()?.token).toBe("sess-abc"));
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain("/api/managed-users/magic/link-xyz/consume");
     expect(fetchMock.mock.calls[0][1].method).toBe("POST");
-    expect(localStorage.getItem("managedSessionEmail")).toBe("carol@example.com");
-    expect(localStorage.getItem("managedSessionRole")).toBe("HOUSEHOLD_MEMBER");
-    expect(Number(localStorage.getItem("managedSessionExpiresAt"))).toBe(new Date("2026-12-01T00:00:00Z").getTime());
+    expect(saved().email).toBe("carol@example.com");
+    expect(saved().role).toBe("HOUSEHOLD_MEMBER");
+    expect(saved().expiresAt).toBe(new Date("2026-12-01T00:00:00Z").getTime());
   });
 
   it("an invalid/expired token shows the server's error message and stores nothing", async () => {
