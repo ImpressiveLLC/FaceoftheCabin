@@ -11,6 +11,7 @@ setup() {
 #!/usr/bin/env bash
 echo "UI_IMAGE_TAG=${UI_IMAGE_TAG:-} $*" >> "$STUB/log"
 case "$1" in
+  tag) echo "$2" > "$STUB/tagged-${3//[:\/]/_}" ;;
   inspect)
     name=${!#}
     [ -f "$STUB/no-$name" ] && exit 1
@@ -24,6 +25,16 @@ case "$1" in
     ref=${!#}
     [ -f "$STUB/daemon-broken" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
     case "$ref" in
+      *:previous)
+        # Read-back of what `docker tag` saved: the identity of the image the tag now points at.
+        name=${ref%:previous}
+        [ -f "$STUB/tag-mismatch-$name" ] && { echo "sha256:some-other-image"; exit 0; }
+        src=$(cat "$STUB/tagged-${name}_previous" 2>/dev/null)
+        [ -z "$src" ] && { echo "Error response from daemon: No such image: $ref" >&2; exit 1; }
+        case $src in
+          sha256:old-*) echo "$src" ;;
+          infra-*) n=${src#infra-}; if [ -f "$STUB/moved-$n" ]; then echo "sha256:another-build"; else echo "sha256:manifest-$n"; fi ;;
+        esac ;;
       sha256:old-*)
         name=${ref#sha256:old-}
         # containerd image store: the container's image id cannot be inspected.
@@ -125,5 +136,64 @@ setup; BUILD_SOURCE="$T/nowhere" run
 check "a missing pinned source stops before any build" '[ $RC -ne 0 ] && ! log | grep -q " build "'
 setup; echo 'exit 1' >"$T/pin-check.sh"; PIN_CHECK="$T/pin-check.sh" run
 check "a failed pin check stops after the build, before anything is replaced" '[ $RC -ne 0 ] && log | grep -q " build " && ! log | grep -q " up "'
+
+# REQUIRE_PREVIOUS: opt-in guard. A named service must have its running image identified and read back under
+# :previous before anything is built; the default (unset) keeps warn-and-proceed.
+runreq() { REQUIRE_PREVIOUS="$1" run; }
+setup; runreq cabin-ui
+check "required, classic store: deploys" '[ $RC -eq 0 ]'
+check "required, classic store: :previous is read back by image id" 'log | grep -q "image inspect --format {{.Id}} cabin-ui:previous"'
+check "required: the verified identity is written to the log" 'grep -q "rollback capture verified: cabin-ui:previous = sha256:old-cabin-ui" "$T/out"'
+check "required: a service not named is not read back" '! log | grep -q "image inspect .*family-hub:previous"'
+setup; touch "$T/state/containerd"; runreq cabin-ui
+check "required, containerd fallback: deploys" '[ $RC -eq 0 ]'
+check "required, containerd fallback: read back on the container's platform" 'log | grep -q "image inspect --platform linux/amd64 --format {{.Id}} cabin-ui:previous"'
+check "required, containerd fallback: the manifest identity is logged" 'grep -q "rollback capture verified: cabin-ui:previous = sha256:manifest-cabin-ui (linux/amd64)" "$T/out"'
+setup; runreq cabin-ui,family-hub
+check "required, both services: both read back" '[ $RC -eq 0 ] && log | grep -q "image inspect .*cabin-ui:previous" && log | grep -q "image inspect .*family-hub:previous"'
+
+setup; touch "$T/state/gone-cabin-ui"; runreq cabin-ui
+check "required, running image cannot be named: stops before build and up" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) "'
+check "required, running image cannot be named: says why" 'grep -q "refusing to deploy: cabin-ui has no identifiable running image" "$T/out"'
+setup; touch "$T/state/containerd" "$T/state/moved-cabin-ui"; runreq cabin-ui
+check "required, the name now points at another build: stops before build" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) "'
+setup; touch "$T/state/gone-family-hub"; runreq cabin-ui
+check "required cabin-ui only: a missing family-hub image still proceeds" '[ $RC -eq 0 ] && log | grep -q " build "'
+setup; touch "$T/state/tag-mismatch-cabin-ui"; runreq cabin-ui
+check "required, :previous differs after tagging: stops before build and up" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) "'
+check "required, :previous differs: says so" 'grep -q "refusing to deploy: cabin-ui:previous does not match the running image" "$T/out"'
+setup; touch "$T/state/containerd" "$T/state/tag-mismatch-cabin-ui"; runreq cabin-ui
+check "required, containerd fallback, read-back differs: stops before build" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) "'
+setup; touch "$T/state/daemon-broken"; runreq cabin-ui
+check "required, Docker failure: still stops before build with the Docker error" '[ $RC -ne 0 ] && ! log | grep -qE " (build|up) " && grep -q "docker image inspect failed" "$T/out"'
+
+setup; touch "$T/state/gone-cabin-ui" "$T/state/tag-mismatch-cabin-ui"; run
+check "default (unset): a missing running image still warns and proceeds" '[ $RC -eq 0 ] && grep -q "no rollback image for cabin-ui" "$T/out"'
+setup; touch "$T/state/tag-mismatch-cabin-ui"; run
+check "default (unset): no read-back, deploy unchanged" '[ $RC -eq 0 ] && ! log | grep -q "image inspect .*cabin-ui:previous"'
+setup; REQUIRE_PREVIOUS= run
+check "empty setting behaves as unset" '[ $RC -eq 0 ] && ! log | grep -q "image inspect .*cabin-ui:previous"'
+
+for bad in backend all cabin-ui,backend ",cabin-ui" "cabin-ui, family-hub" "Cabin-UI" "family-hub cabin-ui" "cabin-ui," "cabin-ui,,family-hub" " cabin-ui" "cabin-ui " $'cabin-ui\nfamily-hub' $'cabin-ui\n' "family-hub;cabin-ui" "cabin-ui,cabin-uix"; do
+  setup; REQUIRE_PREVIOUS="$bad" run
+  check "invalid setting '$bad' is rejected before any Docker call" '[ $RC -eq 2 ] && [ ! -f "$T/state/log" ] && grep -q "REQUIRE_PREVIOUS" "$T/out"'
+done
+for good in family-hub,cabin-ui cabin-ui,family-hub family-hub cabin-ui; do
+  setup; REQUIRE_PREVIOUS="$good" run
+  check "valid setting '$good' is accepted and every listed service is read back" '[ $RC -eq 0 ] && for n in ${good//,/ }; do log | grep -q "image inspect .*$n:previous" || exit 1; done'
+done
+
+setup; echo 'exit 1' >"$T/pin-check.sh"; REQUIRE_PREVIOUS=cabin-ui PIN_CHECK="$T/pin-check.sh" run
+check "required: a failed pin check still stops after the build, before anything is replaced" '[ $RC -ne 0 ] && log | grep -q " build " && ! log | grep -q " up "'
+setup; touch "$T/state/new-unhealthy"; runreq cabin-ui
+check "required: an unhealthy deploy still rolls back to the verified image" '[ $RC -ne 0 ] && grep -q "rolled back" "$T/out"'
+
+# The hosted workflow turns the guard on for cabin-ui only (parsed, not grepped).
+check "the UI deploy step sets REQUIRE_PREVIOUS=cabin-ui" 'python3 - "$HERE/../.github/workflows/deploy-family-hub.yml" <<PY
+import sys, yaml
+steps = [st for job in yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["jobs"].values() for st in job.get("steps", [])
+         if "BUILD_SOURCE/scripts/deploy-ui.sh" in str(st.get("run", ""))]
+sys.exit(0 if len(steps) == 1 and steps[0].get("env", {}).get("REQUIRE_PREVIOUS") == "cabin-ui" else 1)
+PY'
 
 [ $FAILS -eq 0 ] && echo "all passed" || { echo "$FAILS failed"; cat "$T/out"; exit 1; }

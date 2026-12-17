@@ -189,6 +189,9 @@ jobs:
           PIN_CHECK="$RUNNER_TEMP/pin-check.sh" bash "$BUILD_SOURCE/scripts/deploy-ui.sh" "$DEPLOY_PATH/cabin-orchestration-platform/infra" "$BUILD_SHA"
         env:
           DEPLOY_PATH: ${{ vars.CABIN_REPO_PATH || '/home/nate/FaceoftheCabin-deploy' }}
+          # Refuse to replace cabin-ui unless its running image is identified and saved as :previous (the rollback
+          # image). See scripts/deploy-ui.sh. Not set for family-hub, whose rollback stays best effort.
+          REQUIRE_PREVIOUS: cabin-ui
 
       - name: Prune old images
         run: docker image prune -f
