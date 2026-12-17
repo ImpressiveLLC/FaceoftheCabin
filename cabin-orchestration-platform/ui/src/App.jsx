@@ -177,21 +177,38 @@ const GRAFANA_DASHBOARD_UID = {
 // and flips `sessionExpired` the moment any call comes back 401.
 // The bridge does not restore tab-private Google state after cutover.
 // A new Google sign-in then persists only through a successful cabin exchange.
+const privateGoogleKeys = ["cabinAccessToken", "cabinTokenExpiresAt", "cabinUserEmail", "cabinSharedId"];
+
+// Hydration of a shared record must never read retired private credentials.
+// Attempt every removal even if the browser refuses an individual key.
+function discardPrivateGoogle() {
+  let removed = true;
+  for (const key of privateGoogleKeys) {
+    try { sessionStorage.removeItem(key); }
+    catch { removed = false; }
+  }
+  return removed;
+}
+
+function privateGoogleAbsent() {
+  try { return privateGoogleKeys.every(key => sessionStorage.getItem(key) === null); }
+  catch { return false; }
+}
+
+// An identity change or completed logout requires verified absence. A browser
+// can silently ignore removeItem even when subsequent reads still work.
 function clearPrivateGoogle() {
-  try {
-    for (const key of ["cabinAccessToken", "cabinTokenExpiresAt", "cabinUserEmail", "cabinSharedId"]) sessionStorage.removeItem(key);
-    return true;
-  } catch { return false; }
+  return discardPrivateGoogle() && privateGoogleAbsent();
 }
 
 function savePrivate(key, value) {
   try { sessionStorage.setItem(key, value); }
-  catch { clearPrivateGoogle(); }
+  catch { discardPrivateGoogle(); }
 }
 
 function loadStoredGoogleSession(shared) {
   if (shared.interrupted || !shared.legacy) {
-    if (!shared.problem) clearPrivateGoogle();
+    if (!shared.problem) discardPrivateGoogle();
     return { token: null, email: null };
   }
   try {
@@ -199,7 +216,7 @@ function loadStoredGoogleSession(shared) {
     const email = sessionStorage.getItem("cabinUserEmail");
     const expiry = Number(sessionStorage.getItem("cabinTokenExpiresAt"));
     if (token && expiry > Date.now() && shared.legacy) return { token, email };
-    if (token) clearPrivateGoogle();
+    if (token) discardPrivateGoogle();
   } catch { /* unavailable */ }
   return { token: null, email: null };
 }
@@ -221,7 +238,8 @@ export function useGoogleAuth() {
   const [cabinSessionToken, setCabinSessionToken] = useState(shared.problem ? null : shared.cabin?.token ?? null);
   const [managedSession, setManagedSession] = useState(!shared.problem && shared.managed ? shared.managed : { token: null, role: null });
   const [storageProblem, setStorageProblem] = useState(shared.problem ||
-    (shared.interrupted && !shared.retryLogout ? "interrupted" : null));
+    (shared.obsoleteIntent ? "obsolete" :
+      shared.interrupted && !shared.retryLogout ? "interrupted" : null));
   const [signOutPending, setSignOutPending] = useState(shared.retryLogout);
   const signingOut = useRef(false);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -255,7 +273,7 @@ export function useGoogleAuth() {
     if (!shared.problem) return;
     setStorageProblem(shared.problem);
     if (generation !== signInState.current.generation) return;
-    clearPrivateGoogle();
+    discardPrivateGoogle();
     if (shared.problem === "changed" || !generation || !currentCredentials.current.google || currentCredentials.current.cabin) {
       signInState.current.popup += 1;
       clearLocal();
@@ -10243,8 +10261,10 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
           {cameraAuth.storageProblem && <p role="status" className="config-hint">
             {cameraAuth.storageProblem === "changed"
               ? "The saved session changed. Reload before signing in again."
+              : cameraAuth.storageProblem === "obsolete"
+              ? "The saved session changed. Reload to check the current sign-in."
               : cameraAuth.storageProblem === "interrupted"
-              ? "Sign-out was interrupted. Sign in again to use this tab."
+              ? "Sign-out was interrupted. Your previous sign-in may still be active elsewhere and may return after you close this tab. Sign in again to use this tab."
               : "This browser could not save session changes. Google sign-in works in this tab only when available. A previous sign-in may return on reload."}
           </p>}
           <div className="main-toolbar">
@@ -10588,15 +10608,14 @@ export function GuestDashboard({ token }) { // exported for src/App.test.jsx
 // instance, so writing shared storage + reloading is simpler and more
 // robust than trying to thread state across that boundary live.
 export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
-  const [status, setStatus] = useState("ready"); // ready | consuming | error
+  const [status, setStatus] = useState("ready"); // ready | consuming | unused | error
   const [error, setError] = useState(null);
   const alive = useRef(true);
   const [shared] = useState(openSharedSession);
   useEffect(() => {
     alive.current = true;
-    if ((shared.interrupted || !shared.legacy) && !shared.problem) clearPrivateGoogle();
     return () => { alive.current = false; };
-  }, [shared]);
+  }, []);
 
   // W-138 G4: do not spend a single-use link until recovery has committed.
   const continueSignIn = async () => {
@@ -10604,9 +10623,11 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
     const recovered = shared.retryLogout ? await shared.commitLogout({ resume: true })
       : !shared.needsRecovery || await shared.replace(null);
     if (!alive.current) return;
-    if (!recovered || !shared.owns() || (shared.interrupted && !clearPrivateGoogle())) {
-      setError("The browser session changed or storage is unavailable. Reload before using this link.");
-      setStatus("error");
+    // Only an explicit Continue can retire a valid private sign-in. Do not
+    // spend the link if cleanup fails or the saved viewer has changed.
+    if (!recovered || !shared.owns() || !clearPrivateGoogle() || !shared.owns()) {
+      setError("The browser session changed or storage is unavailable. This tab did not use the link. Reload before trying again.");
+      setStatus("unused");
       return;
     }
     fetch(`${LOCATIONS.cabin.apiBase}/api/managed-users/magic/${encodeURIComponent(token)}/consume`, { method: "POST" })
@@ -10619,10 +10640,11 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
           return;
         }
         const expiresAt = new Date(body.expiresAt).getTime();
-        // A failed legacy switch must not revive a previous tab-private bearer.
-        if (shared.legacy) clearPrivateGoogle();
+        // Recheck inside the lock. Never erase a newer private viewer that
+        // appeared during the request or while waiting for the lock.
         const saved = body.email && body.role && Number.isFinite(expiresAt) &&
-          await shared.replace({ token: body.sessionToken, email: body.email, role: body.role, expiresAt }, { current: () => alive.current });
+          await shared.replace({ token: body.sessionToken, email: body.email, role: body.role, expiresAt },
+            { current: () => alive.current && privateGoogleAbsent() });
         if (!alive.current) return;
         if (!saved || !shared.finishIntent()) {
           setError("The browser session changed or could not be saved. Request a new link.");
@@ -10636,12 +10658,12 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
       });
   };
 
-  if (status === "error") {
+  if (status === "error" || status === "unused") {
     return (
       <div className="guest-view">
         <h1>Sign-in link</h1>
         <p>{error}</p>
-        <p className="config-hint">Contact the person who invited you for a fresh link.</p>
+        {status === "error" && <p className="config-hint">Contact the person who invited you for a fresh link.</p>}
       </div>
     );
   }
@@ -10658,7 +10680,7 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
   return (
     <div className="guest-view">
       <h1>Sign-in link</h1>
-      <p className="config-hint">Press Continue to sign in on this device. The link works once.</p>
+      <p className="config-hint">Continue clears the app’s Google sign-in in this tab before checking the link. The link works once.</p>
       <button type="button" className="btn-primary" onClick={continueSignIn}>Continue</button>
     </div>
   );

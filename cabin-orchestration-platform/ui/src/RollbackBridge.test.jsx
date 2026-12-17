@@ -100,6 +100,119 @@ describe.each([false, true])("rollback bridge locks=%s", locks => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
   }
 
+  const privateKeys = ["cabinAccessToken", "cabinTokenExpiresAt", "cabinUserEmail", "cabinSharedId"];
+  function seedPrivate() {
+    sessionStorage.setItem("cabinAccessToken", "private-A");
+    sessionStorage.setItem("cabinTokenExpiresAt", String(expiry));
+    sessionStorage.setItem("cabinUserEmail", "a@example.test");
+    sessionStorage.setItem("cabinSharedId", "old-binding");
+    sessionStorage.setItem("unrelated", "keep");
+  }
+
+  function failRemoval(field, mode) {
+    const remove = Storage.prototype.removeItem;
+    return vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(k) {
+      if (this === sessionStorage && k === field) {
+        if (mode === "throw") throw new DOMException("blocked", "SecurityError");
+        return;
+      }
+      remove.call(this, k);
+    });
+  }
+
+  it("opening an invalid link alone preserves a valid private session", async () => {
+    seedPrivate();
+    const before = { ...sessionStorage };
+    const page = render(<MagicLinkLanding token="invalid" />);
+    expect({ ...sessionStorage }).toEqual(before);
+    expect(fetch).not.toHaveBeenCalled();
+    page.unmount();
+    expect(await mount().send()).toBe("Bearer private-A");
+  });
+
+  it.each(["interrupted", "shared"])("opening a link alone never discards private state (%s)", mode => {
+    seedPrivate();
+    if (mode === "shared") localStorage.setItem(key, record({ cabin }));
+    else sessionStorage.setItem(intentKey, "legacy");
+    const before = { ...sessionStorage };
+    render(<MagicLinkLanding token="invalid" />);
+    expect({ ...sessionStorage }).toEqual(before);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(privateKeys.flatMap(field => ["throw", "noop"].map(mode => [field, mode])))(
+    "refuses to consume or save a managed link when removal of %s fails by %s", async (field, mode) => {
+      seedPrivate();
+      const prior = sessionStorage.getItem(field);
+      const spy = failRemoval(field, mode);
+      try { await replaceManaged(); } finally { spy.mockRestore(); }
+      expect(sessionStorage.getItem(field)).toBe(prior);
+      expect(sessionStorage.getItem("unrelated")).toBe("keep");
+      expect(localStorage.getItem("managedSessionToken")).toBeNull();
+      expect(fetch).not.toHaveBeenCalled();
+      expect(screen.getByText(/this tab did not use the link/i)).toBeTruthy();
+      const reload = mount();
+      expect(reload.auth().managedUserRole).toBeNull();
+      expect(await reload.send()).toBeUndefined();
+    });
+
+  it("cannot consume the link if the cleanup readback itself fails", async () => {
+    seedPrivate();
+    const get = Storage.prototype.getItem;
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function(k) {
+      if (this === sessionStorage && k === "cabinAccessToken") throw new Error("blocked");
+      return get.call(this, k);
+    });
+    try { await replaceManaged(); } finally { spy.mockRestore(); }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(screen.getByText(/this tab did not use the link/i)).toBeTruthy();
+  });
+
+  it("private credentials appearing after consume prevent a mixed managed replacement", async () => {
+    seedPrivate();
+    let respond;
+    fetch.mockImplementationOnce(() => new Promise(done => { respond = done; }));
+    render(<MagicLinkLanding token="synthetic" />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    for (const k of privateKeys) expect(sessionStorage.getItem(k)).toBeNull();
+    seedPrivate();
+    await act(async () => respond(json({ ...managed, sessionToken: managed.token })));
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(screen.getByText(/request a new link/i)).toBeTruthy();
+    expect(sessionStorage.getItem("cabinAccessToken")).toBe("private-A");
+  });
+
+  it("verified private cleanup lets a managed viewer reload alone", async () => {
+    seedPrivate();
+    await replaceManaged();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    for (const k of privateKeys) expect(sessionStorage.getItem(k)).toBeNull();
+    expect(sessionStorage.getItem("unrelated")).toBe("keep");
+    expect(await mount().send()).toBe("ManagedSession M");
+  });
+
+  it("silent private removal failure keeps sign-out protection on reload", async () => {
+    seedPrivate();
+    const tab = mount();
+    const spy = failRemoval("cabinAccessToken", "noop");
+    try { await tab.out(); } finally { spy.mockRestore(); }
+    expect(tab.auth().storageProblem).toBe("unavailable");
+    expect(sessionStorage.getItem(intentKey)).toBe("legacy");
+    tab.unmount();
+    expect(await mount().send()).toBeUndefined();
+  });
+
+  it("silent private removal failure blocks Google replacement", async () => {
+    seedPrivate();
+    const tab = mount();
+    const spy = failRemoval("cabinAccessToken", "noop");
+    try { await tab.login(); } finally { spy.mockRestore(); }
+    expect(tab.auth()).toMatchObject({ signedIn: false, storageProblem: "unavailable" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each(["ExpiresAt", "Email", "Role", "Token"])(
     "legacy switch fails closed on quota failure at managedSession%s", async field => {
       seedManagedA();
@@ -435,6 +548,18 @@ describe("sign-out and switch with a delayed Web Lock", () => {
     expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
     tab.unmount();
     expect(await mount().send()).toBeUndefined();
+  });
+
+  it("rechecks private state when the managed write finally gets the lock", async () => {
+    render(<MagicLinkLanding token="synthetic" />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(pending).toHaveLength(1);
+    sessionStorage.setItem("cabinAccessToken", "new-private");
+    await act(async () => { await pending.shift()(); });
+    expect(screen.getByText(/request a new link/i)).toBeTruthy();
+    expect(localStorage.getItem("managedSessionToken")).toBe("A");
+    expect(sessionStorage.getItem("cabinAccessToken")).toBe("new-private");
   });
 
   it("a queued logout leaves a newer legacy viewer untouched", async () => {
