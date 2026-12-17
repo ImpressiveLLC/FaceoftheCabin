@@ -4,9 +4,12 @@ import com.cabin.orchestrator.devices.KnowledgeNodeRepository;
 import com.cabin.orchestrator.devices.model.KnowledgeChunkType;
 import com.cabin.orchestrator.devices.model.KnowledgeNode;
 import com.cabin.orchestrator.devices.model.KnowledgeSource;
+import com.cabin.orchestrator.security.HouseholdRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.DefaultResourceLoader;
 
 import java.io.IOException;
@@ -66,6 +69,63 @@ class AskContextBuilderMatcherTest {
 
     private static List<KnowledgeNode> documents(List<KnowledgeNode> context) {
         return context.stream().filter(n -> n.source() == KnowledgeSource.REVIEWED_DOCUMENT).toList();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\t", "\u00a0", "\u202f", " \u00a0\t\u202f "})
+    void phraseSpacingPreservesScoringAndFallbackOrder(String gap) {
+        String phrase = "QUILLON" + gap + "sync";
+        assertThat(builder.categoryIdsFor(phrase)).containsExactly("cat_alpha");
+        assertThat(builder.categoryIdsFor(phrase + " flumph")).containsExactly("cat_alpha");
+        assertThat(builder.categoryIdsFor("zelp" + gap + "mork")).containsExactly("cat_spare");
+        assertThat(builder.categoryIdsFor("zorbit zelp" + gap + "mork"))
+            .containsExactly("cat_alpha", "cat_beta", "cat_gamma");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\u00a0", "\u202f"})
+    void safetyPhraseLeadsEvenOverAHigherScore(String gap) {
+        String question = "quillon sync zorbit vexel" + gap + "glint drim plink flim torp";
+        assertThat(builder.categoryIdFor(question)).isEqualTo("cat_guard");
+        assertThat(refs(builder.buildContext(question)))
+            .containsExactly(GUIDE + "alpha-part", GUIDE + "small-part");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\u00a0", "\u202f"})
+    void statusPhraseStillComposesWithSafety(String gap) {
+        String question = "vexel glint drim" + gap + "plink flim torp";
+        assertThat(builder.categoryIdFor(question)).isEqualTo("cat_guard");
+        assertThat(refs(builder.buildContext(question)))
+            .containsExactly(GUIDE + "alpha-part", GUIDE + "small-part");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {" ", "\u00a0", "\u202f"})
+    void requiredPhraseRemainsAGate(String gap) {
+        assertThat(builder.categoryIdsFor("drim plink flim" + gap + "torp")).containsExactly("cat_signal");
+        assertThat(builder.categoryIdsFor("drim plink")).isEmpty();
+    }
+
+    @Test
+    void spacingDoesNotJoinPunctuationOrIdentifiers() {
+        for (String input : List.of("quillon-sync", "quillon.sync", "quillon_sync",
+                "pre_quillon\u00a0sync", "quillon\u202fsync_2", "quillon\u200bsync")) {
+            assertThat(builder.categoryIdsFor(input)).as(input).isEmpty();
+        }
+    }
+
+    @Test
+    void composedSpacingKeepsHouseholdOnlySafetyAndSharedBudget() {
+        String question = "vexel\u00a0glint drim\u202fplink flim torp";
+        AskContextBuilder roomy = builder(6000);
+        for (HouseholdRole role : HouseholdRole.values()) {
+            assertThat(refs(roomy.buildContext(question, role))).as(role.name())
+                .containsExactly(GUIDE + "alpha-part", GUIDE + "small-part");
+        }
+        List<KnowledgeNode> tight = builder(500).buildContext(question, null);
+        assertThat(refs(tight)).containsExactly(GUIDE + "alpha-part");
+        assertThat(tight.get(0).content()).contains("[section truncated").hasSizeLessThanOrEqualTo(500);
     }
 
     // ---- keyword endings ------------------------------------------------------------------------

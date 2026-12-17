@@ -124,6 +124,11 @@ public class AskContextBuilder {
         return List.copyOf(context);
     }
 
+    private static String normalizeQuestion(String question) {
+        // Treat nonbreaking and narrow nonbreaking spaces in pasted phrases like ordinary spaces.
+        return question.toLowerCase(Locale.ROOT).replaceAll("[\\s\\u00A0\\u202F]+", " ");
+    }
+
     /** Which category a question routes to first (null if none) -- lets tests assert routing without fixture nodes. */
     String categoryIdFor(String question) {
         List<CompiledCategory> composed = safetyAndStatus(question);
@@ -143,7 +148,7 @@ public class AskContextBuilder {
      * otherwise get no section, never take one from a question that already reaches one.
      */
     private List<CompiledCategory> select(String question) {
-        String normalized = question.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String normalized = normalizeQuestion(question);
         List<CompiledCategory> best = new ArrayList<>();
         int bestScore = 0;
         for (CompiledCategory candidate : categories) {
@@ -166,7 +171,7 @@ public class AskContextBuilder {
      * about device status; empty otherwise. No judgement is made about the wording, so both are delivered.
      */
     private List<CompiledCategory> safetyAndStatus(String question) {
-        String normalized = question.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String normalized = normalizeQuestion(question);
         CompiledCategory safety = categories.stream()
             .filter(c -> c.isSafetyTriggered(normalized)).findFirst().orElse(null);
         CompiledCategory status = null;
