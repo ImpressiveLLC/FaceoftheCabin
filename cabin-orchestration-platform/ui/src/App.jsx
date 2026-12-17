@@ -8136,11 +8136,14 @@ export function RulesPanel({ auth }) { // exported for src/App.test.jsx's locati
           );
         })}
       </div>
-      <div className="rules-layout">
-        <div className={locs.length > 1 ? "rules-nodered-split" : "rules-nodered-single"}>
-          {locs.map(loc => <LocationRulesSection key={loc.id} locCfg={loc} />)}
+      {/* D22 R-DM-12: the Node-RED link, hint and click-to-load frame are absent from a demo, not just disabled. */}
+      {!auth?.demo && (
+        <div className="rules-layout">
+          <div className={locs.length > 1 ? "rules-nodered-split" : "rules-nodered-single"}>
+            {locs.map(loc => <LocationRulesSection key={loc.id} locCfg={loc} />)}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
