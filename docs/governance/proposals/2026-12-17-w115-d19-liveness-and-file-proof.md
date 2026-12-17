@@ -6,7 +6,7 @@ Sources: Cowork recommendation 7808369238 (main `8b6d57c5` source and docs); Cod
 
 ## Two claims, kept apart
 
-1. **TELEMETRY export completeness.** The export contains every `TELEMETRY` row present in the sources it read, deduplicated by event id. Needs the file-side proof below. It is not restoration: nothing loads files back into `cabin_event`, the export drops `provenance`, and it substitutes `{}` for a payload it cannot parse.
+1. **TELEMETRY export completeness.** The export contains every `TELEMETRY` row present in the sources it read, deduplicated by event id. Needs the file-side proof below. It is not restoration: nothing loads files back into `cabin_event`, the export drops `provenance`, and it substitutes `{}` for a live payload it cannot parse and for a file row with no payload.
 2. **Full database recovery.** A different claim, served by `cabin-pg-dump` and `cabin-pg-restore-check` (`scripts/host/`). The repository does not install them, they need Nate's go (W-223), and their install state is unknown. Not part of entries A, B1 or B2.
 
 Neither claim is proven today. No acceptance criterion below may be read as a claim of complete recovery, and the repository evidence does not establish that the incremental and agent files are the sole physical copy: the repo shows no second copy, and the host, any second disk and any off-box copy were not observed.
@@ -15,7 +15,7 @@ Neither claim is proven today. No acceptance criterion below may be read as a cl
 
 | ID | Work | UC | Traces to | Origin | Owner | CoD (S×2+U+E+T) | Size | WSJF | Status | Blocked by |
 |---|---|---|---|---|---|---|---|---|---|---|
-| W-115-A (label) | **D19 liveness signal.** Record every attempt and every success of the hourly incremental job and the agent, and derive quiet, failed, stalled, overdue and unknown separately in the recovery heartbeat. Acceptance criteria A1 to A7 below. | UC-6 | D19, W-115 | Cowork recommendation 7808369238, Codex ratifying 7808605687 | Code (backend marker, probe, agent status); Codex (marker design, hourly selection) | 5×2+2+3+3 = 18 (proposed) | 5 (Code) | **3.6** | proposed | none; consumes Codex marker proposal v1 once ruled |
+| W-115-A (label) | **D19 liveness signal.** Record every attempt and every success of the hourly incremental job and the agent, and derive quiet, failed, stalled, overdue and unknown separately in the recovery heartbeat. Acceptance criteria A1 to A8 below. | UC-6 | D19, W-115 | Cowork recommendation 7808369238, Codex ratifying 7808605687 | Code (backend marker, probe, agent status); Codex (marker design, hourly selection) | 5×2+2+3+3 = 18 (proposed) | 5 (Code) | **3.6** | proposed | none; consumes Codex marker proposal v1 once ruled |
 | W-115-B1 (label) | **D19 file-side characterization.** Synthetic tests pinning today's behavior for matrix rows a, d, e, g, i. No runtime edit. Acceptance criteria B1 below. | UC-6 | D19, W-115 | same | Code | 2×2+1+2+1 = 8 (proposed share of 19) | 3 (Code) | **2.7** | proposed | none; Code assigned 7808605687 |
 | W-115-B2 (label) | **D19 file-side proof, remainder.** Matrix rows b, c, f, h, j and the decisions they wait on. Acceptance criteria B2 below. | UC-6 | D19, W-115 | same | Code, after Codex rules | 3×2+1+3+1 = 11 (proposed share of 19) | 5 (Code) | **2.2** | proposed | Codex ruling on the hourly selection and writer design; decisions B2-1 to B2-4 |
 
@@ -38,7 +38,7 @@ Why a new signal: `exportIncremental` returns early on an empty read and writes 
 
 Matrix rows a, d, e, g, i from 7808369238, reusing existing tests and filling gaps, on a separate branch, tests only.
 - Assert which payload actually wins for the same event id between an archive row and a live replacement, and record whether archive-first dedupe masks a newer live version (Codex 7808605687).
-- Assert whether the malformed-line count is visible to the caller or only internal.
+- Pin where the malformed-line count is visible: the service returns it and logs it, and the controller discards the returned result, so the caller never sees it (TelemetryExportController line 102, TelemetryExportService lines 146 and 194 to 196; Codex 7809377703).
 - Distinguish a missing file from a corrupted file.
 - Report gaps explicitly rather than fixing them. No runtime edit, host or real data. Frozen draft READY with hosted CI.
 
@@ -46,8 +46,8 @@ Matrix rows a, d, e, g, i from 7808369238, reusing existing tests and filling ga
 
 Blocked on decisions, each of which is a decision before it is a test.
 - **B2-1.** Codex rules on the hourly selection and writer design; then rows b (late and equal-timestamp rows, #932) and c (row exported more than 7 days after its month) can be written.
-- **B2-2.** Decide the fidelity of the export (row f): provenance is dropped from every tier, and an unparseable live payload and a file row with no payload become `{}` where the archive writer fails loudly.
-- **B2-3.** Decide truncated and corrupt gzip behavior and whether malformed lines fail or are counted and surfaced (row e follow-through).
+- **B2-2.** Decide the fidelity of the export (row f). Provenance is dropped from every tier. The archive writer's `storedJson` writes `{}` for a null or blank payload and fails the export for malformed non-blank JSON; the export instead substitutes `{}` for an unparseable live payload and for a file row with no payload. The difference to decide is the malformed non-blank case, where the archive fails and the export silently substitutes.
+- **B2-3.** Decide truncated and corrupt gzip behavior and whether malformed lines fail, or are counted and surfaced to the caller (today the count is log-only; row e follow-through).
 - **B2-4.** Watermark missing, corrupt or ahead of the data (row h), and any loader into `cabin_event` (row j) only if one is ever proposed; none exists.
 - Completeness evidence is a separate gate: an independent per-month and per-day count and id-set hash from the database, compared with the file union, run by the owner on the host with Nate's go. Until then neither claim in the first section is made.
 
@@ -58,8 +58,8 @@ a. Closed month archived, then a late row and a same-ID replacement. b. Late and
 ## Open findings preserved
 
 1. The export drops `provenance` from every tier.
-2. The export substitutes `{}` for an unparseable live payload and for a file row with no payload.
-3. Malformed lines are counted and skipped; whether the count reaches the caller is unchecked.
+2. The export substitutes `{}` for an unparseable live payload and for a file row with no payload, where the archive writer writes `{}` only for a null or blank payload and fails on malformed non-blank JSON.
+3. Malformed lines are counted and skipped; the service returns and logs the count, but the controller discards the returned result, so the caller never sees it.
 4. Truncated gzip behavior is unchecked.
 5. Archive-first dedupe may mask a newer live version of the same event id.
 6. The hourly incremental copy misses late and equal-timestamp rows (#932, reproduced synthetically, no live loss established).
