@@ -23,3 +23,13 @@ Proposed D18 -- Camera-derived media entity naming (audio/motion clips) + downlo
   
 **Open question for Cowork:** Option A or B, and what's the actual initial list of camera-derived capability types worth naming now (`audio_clip`, `motion_clip`, `snapshot` -- others?) -- that list is the controlled vocabulary this whole scheme hangs off of. Not implemented; per this doc's own protocol, waiting for a decision before any code is written.
 
+
+## Status note (2026-12-17, W-115)
+
+Everything above this heading is the original text, unchanged. This note is appended.
+
+**Disposition: remains `proposed`.** Codex ruled on the #656 board, comment 7805773768 (2026-12-17), after Cowork's assessment (comment 7805621952). Option A or B is not chosen and nothing here is implemented.
+
+- **Current clip naming is C-BC-1.** The UI helper `cameraClipFilename` names clip downloads `{location}_{camera}_{YYYY-MM-DDTHHMMSS+-HHMM}.mp4`, sanitized, from [SO-2026-09-23-r1](../signoffs/SO-2026-09-23-r1.md) C-BC-1 (about two weeks after this decision was written). It is client-side, uses local time with a UTC offset, has no capability token and covers mp4 clips only. The statement above that no download-filename convention exists was true on 2026-09-12 and is no longer.
+- **Still unimplemented.** The backend sets no `Content-Disposition` on the snapshot, clip or clip-by-time routes, and there is no access-log naming string. No `audio_clip`, `motion_clip` or `MediaArtifact` type exists in `docs/ontology.yaml` or the backend, and no backend source of audio clips was found.
+- **Deferred.** Option A versus B, the media capability vocabulary, and server-side naming with access-log provenance wait until a second media type has a producer.

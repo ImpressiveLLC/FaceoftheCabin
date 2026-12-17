@@ -34,8 +34,8 @@ Each decision carries exactly one status. These are the only allowed values.
 | D14 | Kiosk Auth Model — Public Read Tier + CabinSession | ratified | [link](ontology-decisions.md#d14--kiosk-auth-model--public-read-tier--cabinsession) |
 | D15 | Energy Device Ontology | ratified | [link](ontology-decisions.md#d15--energy-device-ontology) |
 | D16 | Reporting Topics IA | ratified | [link](ontology-decisions.md#d16--reporting-topics-ia) |
-| D17 | Place/room graph edge; `data_class: product` lineage tier | implemented — awaiting ratification (shipped 2026-09-11, `c925a03`) | [link](D17-place-room-graph-edge-and-product-lineage-tier.md) |
-| D18 | Camera-derived media entity naming + download/access-log provenance | proposed (Option A or B not chosen; not implemented) | [link](D18-camera-derived-media-entity-naming.md) |
+| D17 | Place/room graph edge; `data_class: product` lineage tier | ratified as vocabulary only, by Codex proxy ruling 2026-12-17 (#656 7805773768); D6 deferred; no runtime FK, migration or row enforcement claimed (shipped 2026-09-11, `c925a03`) | [link](D17-place-room-graph-edge-and-product-lineage-tier.md) |
+| D18 | Camera-derived media entity naming + download/access-log provenance | proposed (Option A or B not chosen; not implemented; clip filenames currently follow C-BC-1; media choices deferred, 2026-12-17) | [link](D18-camera-derived-media-entity-naming.md) |
 | D19 | Local telemetry backup / log-shipping for `cabin_event` hot tier | implemented — awaiting ratification (A+B deployed 2026-09-14) | [link](D19-local-telemetry-backup-log-shipping.md) |
 | D20 | Live MQTT tile: read-only SSE relay | implemented — awaiting ratification (deployed 2026-09-14) | [link](D20-live-mqtt-tile-read-only-sse-relay.md) |
 | D21 | Device self-discovery lookup: keyless web search | ratified | [link](D21-device-self-discovery-keyless-web-search.md) |
