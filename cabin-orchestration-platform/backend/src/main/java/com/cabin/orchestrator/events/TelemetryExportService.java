@@ -82,6 +82,11 @@ public class TelemetryExportService {
      * wrongly cased or oddly named files), any symbolic link, and any day directory that is not a real calendar day is
      * ignored. No writer produces these files yet.
      *
+     * <p>Link protection applies to the v2 reader only: the legacy {@code incremental-*.jsonl} reader still follows a
+     * linked {@code incremental} directory or file, unchanged. An event dated BEFORE its directory's day is read only when
+     * a range covers that directory's month; an open-ended export starts at the earliest finalized directory day, so such a
+     * misfiled row can fall before the start. The writer contract (directory = event day) is what prevents it.
+     *
      * <p>Path trust: {@code archiveDir} itself is operator configuration and is trusted (it may be a bind mount or sit
      * behind a link). Below it, {@code incremental}, {@code incremental/v2}, each day directory and each file must be a
      * real directory or regular file, never a link, so a link planted inside the writable archive folder cannot make
@@ -239,11 +244,21 @@ public class TelemetryExportService {
         return Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS);
     }
 
+    /** True when the day directory holds at least one finalized segment; stops at the first, reads no further. */
+    private static boolean hasFinalizedSegment(Path dayDir) throws IOException {
+        try (Stream<Path> files = Files.list(dayDir)) {
+            return files
+                .filter(f -> SEGMENT_FILE.matcher(f.getFileName().toString()).matches())
+                .anyMatch(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS));
+        }
+    }
+
     private static List<Path> finalizedSegments(Path dayDir) throws IOException {
         try (Stream<Path> files = Files.list(dayDir)) {
             List<Path> segments = files
                 .filter(f -> SEGMENT_FILE.matcher(f.getFileName().toString()).matches())
                 .filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
+                .limit(MAX_SEGMENTS_PER_DAY + 1L)   // never hold more than the cap plus one, however many files exist
                 .sorted(java.util.Comparator.comparing(f -> f.getFileName().toString()))
                 .toList();
             if (segments.size() > MAX_SEGMENTS_PER_DAY) {
@@ -433,7 +448,9 @@ public class TelemetryExportService {
             Path v2 = dir.resolve("incremental").resolve("v2");
             if (isRealDirectory(dir.resolve("incremental")) && isRealDirectory(v2)) {
                 try (Stream<Path> days = Files.list(v2)) {
-                    for (Path dayDir : days.toList()) {
+                    // streamed, one directory at a time; only the earliest valid day is kept
+                    for (Iterator<Path> it = days.iterator(); it.hasNext(); ) {
+                        Path dayDir = it.next();
                         String name = dayDir.getFileName().toString();
                         if (!SEGMENT_DAY.matcher(name).matches() || !isRealDirectory(dayDir)) continue;
                         LocalDate day;
@@ -442,9 +459,8 @@ public class TelemetryExportService {
                         } catch (DateTimeParseException e) {
                             continue;
                         }
-                        if (!finalizedSegments(dayDir).isEmpty()) {
-                            best = min(best, day.atStartOfDay(ZoneOffset.UTC).toInstant());
-                        }
+                        Instant dayStart = day.atStartOfDay(ZoneOffset.UTC).toInstant();
+                        if ((best == null || dayStart.isBefore(best)) && hasFinalizedSegment(dayDir)) best = dayStart;
                     }
                 }
             }

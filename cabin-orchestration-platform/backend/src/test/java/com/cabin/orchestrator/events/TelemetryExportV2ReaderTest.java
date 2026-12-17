@@ -190,6 +190,17 @@ class TelemetryExportV2ReaderTest {
     }
 
     @Test
+    void openEndedDiscoveryStartsAtTheEarliestDirectoryDayAndSoSkipsARowDatedBeforeItLimitationCharacterized(@TempDir Path dir) throws Exception {
+        segment(dir, "2026-10-03", "batch-a.jsonl",
+            line("on-day", "2026-10-03T08:00:00Z", "d", "{\"t\":1}"),
+            line("misfiled-early", "2026-10-01T08:00:00Z", "d", "{\"t\":1}"));
+        // from = null begins at 2026-10-03 (the only directory day), so the 10-01 row is outside the window
+        assertEquals(List.of("on-day"), ids(service(dir), range(null, "2026-11-01T00:00:00Z")));
+        // an explicit range over the month finds it: the segment directory's month is still read
+        assertEquals(List.of("on-day", "misfiled-early"), ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+    }
+
+    @Test
     void aDayDirectoryOverTheSegmentCapFailsTheExportInsteadOfDroppingRows(@TempDir Path dir) throws Exception {
         Path d = dir.resolve("incremental/v2/2026-10-03");
         Files.createDirectories(d);
