@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 DEFAULT_BASE_URL = "https://api.unicornpingpong.com"
 CHUNK = 1024 * 1024
@@ -93,6 +94,15 @@ def download(url, token, scheme, part_path, timeout):
     size = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp, open(part_path, "wb") as out:
+            if resp.status == 206:  # This client never requests a byte range.
+                raise FatalError("HTTP 206")
+            lengths = resp.headers.get_all("Content-Length", [])
+            expected = None
+            if lengths:
+                value = lengths[0].strip(" \t")
+                if len(lengths) != 1 or not value.isascii() or not value.isdecimal():
+                    raise ValueError("invalid Content-Length")
+                expected = int(value)
             while True:
                 block = resp.read(CHUNK)
                 if not block:
@@ -100,12 +110,13 @@ def download(url, token, scheme, part_path, timeout):
                 out.write(block)
                 digest.update(block)
                 size += len(block)
+            if expected is not None and size != expected:
+                raise ValueError("response size differs from Content-Length")
     except urllib.error.HTTPError as e:
+        e.close()
         if e.code == 429 or e.code >= 500:
             raise  # retryable
-        if e.code in (401, 403):
-            raise FatalError("HTTP %d: the server refused this credential (an administrator CabinSession token is required)" % e.code)
-        raise FatalError("HTTP %d from the export endpoint: %s" % (e.code, e.read(300).decode("utf-8", "replace")))
+        raise FatalError("HTTP %d" % e.code) from None
     return size, digest.hexdigest()
 
 
@@ -113,6 +124,8 @@ def verify(part_path, fmt):
     """Read the file back completely. Returns the number of data rows, or raises ValueError if it is not whole."""
     rows = 0
     if fmt.endswith(".gz"):
+        if os.path.getsize(part_path) == 0:
+            raise ValueError("missing gzip member")
         with gzip.open(part_path, "rb") as f:  # reads to the end, so a cut-off file fails here
             for _ in f:
                 rows += 1
@@ -130,7 +143,8 @@ RESUME_FILE = ".telemetry-resume.json"
 
 def scope_hash(args):
     # Months in one directory can be concatenated, even if two runs never overlap.
-    scope = [args.base_url.rstrip("/"), args.device_id or "", args.field or ""]
+    # Earlier draft indexes could authenticate a truncated download against its own hash.
+    scope = ["length-checked-v1", args.base_url.rstrip("/"), args.device_id or "", args.field or ""]
     return hashlib.sha256(json.dumps(scope).encode("utf-8")).hexdigest()
 
 
@@ -235,17 +249,20 @@ def main(argv=None):
         start = parse_day(args.start) if args.start else today.replace(year=today.year - 4, month=1, day=1)
         if start >= end:
             raise FatalError("--from must be earlier than --to")
-    except (FatalError, ValueError, OSError) as e:
+    except FatalError as e:
         print("error: %s" % e, file=sys.stderr)
+        return 2
+    except (ValueError, OSError):
+        print("error: invalid date or unreadable token", file=sys.stderr)
         return 2
 
     try:
         records, plan = preflight(args, month_chunks(start, end))
+        os.makedirs(args.out_dir, exist_ok=True)
     except (KeyError, TypeError, ValueError, OSError):
         print("error: incompatible or unverifiable export; preserve it and use a fresh --out-dir", file=sys.stderr)
         return 2
 
-    os.makedirs(args.out_dir, exist_ok=True)
     total_rows = 0
     fetched = skipped = 0
     for label, chunk_start, chunk_end, month_end, name, skip in plan:
@@ -282,8 +299,9 @@ def main(argv=None):
             except FatalError as e:
                 print("error: %s" % e, file=sys.stderr)
                 return 1
-            except (urllib.error.URLError, http.client.HTTPException, OSError, EOFError, ValueError) as e:
-                print("%s: attempt %d/%d failed (%s)" % (label, attempt, args.retries, type(e).__name__), file=sys.stderr)
+            except (http.client.HTTPException, OSError, EOFError, ValueError, zlib.error) as e:
+                reason = "HTTP %d" % e.code if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+                print("%s: attempt %d/%d failed (%s)" % (label, attempt, args.retries, reason), file=sys.stderr)
                 if attempt == args.retries:
                     print("error: %s could not be downloaded; run the same command again to resume" % label, file=sys.stderr)
                     return 1

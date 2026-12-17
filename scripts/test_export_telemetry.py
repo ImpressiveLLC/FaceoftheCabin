@@ -4,10 +4,12 @@ import gzip
 import hashlib
 import http.server
 import io
+import json
 import os
 import tempfile
 import threading
 import unittest
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -139,6 +141,7 @@ class ResumeTest(unittest.TestCase):
         self.calls = []
         self.now = 1893456000  # 2030-01-01 UTC
         self.body = gz_lines(2)
+        self.lengths = []
         for patcher in (patch.object(ex, "read_token", return_value=GOOD_TOKEN),
                         patch.object(ex.urllib.request, "urlopen", self.respond),
                         patch.object(ex.time, "time", lambda: self.now)):
@@ -147,7 +150,12 @@ class ResumeTest(unittest.TestCase):
 
     def respond(self, req, **kwargs):
         self.calls.append(req.full_url)
-        return io.BytesIO(self.body)
+        response = io.BytesIO(self.body)
+        response.status = 200
+        response.headers = Message()
+        for value in self.lengths:
+            response.headers["Content-Length"] = value
+        return response
 
     def export(self, *extra):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
@@ -166,6 +174,92 @@ class ResumeTest(unittest.TestCase):
         self.assertIn("--out-dir", self.errors)
         self.assertEqual(self.calls, [])
         self.assertEqual(self.snapshot(), before)
+
+    def assert_unpublished(self):
+        self.assertFalse([p for p in self.root.iterdir() if not p.name.endswith(".part")])
+
+    def test_prior_draft_index_cannot_attest_to_complete_transfer(self):
+        self.assertEqual(self.export(), 0)
+        path = self.root / ".telemetry-resume.json"
+        state = json.loads(path.read_text())
+        old_scope = ["https://synthetic.invalid/private-path", "", ""]
+        state["scope"] = hashlib.sha256(json.dumps(old_scope).encode()).hexdigest()
+        path.write_text(json.dumps(state))
+        self.conflict()
+
+    def test_partial_http_response_even_with_matching_length_is_not_an_export(self):
+        self.lengths = [str(len(self.body))]
+        response = self.respond(ex.urllib.request.Request("https://synthetic.invalid"))
+        response.status = 206
+        with patch.object(ex.urllib.request, "urlopen", return_value=response):
+            self.assertEqual(self.export(), 1)
+        self.assertIn("HTTP 206", self.errors)
+        self.assert_unpublished()
+
+    def test_bad_declared_lengths_never_publish_even_parseable_content(self):
+        base = self.root
+        for i, values in enumerate([["9"], ["1"], ["-1"], ["+3"], ["3.0"], [""], ["3", "4"], ["3, 3"]]):
+            with self.subTest(values=values):
+                self.root = base / str(i)
+                self.body = b"{}\n"
+                self.lengths = values
+                self.assertEqual(self.export("--format", "jsonl"), 1)
+                self.assert_unpublished()
+
+    def test_failed_length_check_preserves_open_month_and_resume_record(self):
+        self.now = 978480000
+        self.assertEqual(self.export(), 0)
+        before = self.snapshot()
+        self.body = gz_lines(1)
+        self.lengths = [str(len(self.body) + 1)]
+        self.assertEqual(self.export(), 1)
+        for name, data in before.items():
+            self.assertEqual((self.root / name).read_bytes(), data)
+        self.lengths = [str(len(self.body))]
+        self.assertEqual(self.export(), 0)
+        self.assertEqual(next(self.root.glob("*.gz")).read_bytes(), self.body)
+
+    def test_empty_gzip_transport_rejected_with_or_without_length(self):
+        for fmt in ("jsonl.gz", "csv.gz"):
+            for self.lengths in ([], ["0"]):
+                with self.subTest(fmt=fmt, headers=self.lengths):
+                    self.body = b""
+                    self.assertEqual(self.export("--format", fmt), 1)
+                    self.assert_unpublished()
+
+    def test_valid_empty_downloads_with_and_without_length(self):
+        base = self.root
+        for fmt in ("jsonl", "csv", "jsonl.gz", "csv.gz"):
+            for declared in (False, True):
+                with self.subTest(fmt=fmt, declared=declared):
+                    self.root = base / (fmt + str(declared))
+                    self.body = gzip.compress(b"") if fmt.endswith(".gz") else b""
+                    self.lengths = [str(len(self.body))] if declared else []
+                    self.assertEqual(self.export("--format", fmt), 0)
+                    self.assertEqual(self.export("--format", fmt), 0)
+                    self.assertEqual((self.root / "manifest.tsv").read_text().splitlines()[1].split("\t")[1], "0")
+
+    def test_http_error_status_only_and_no_trusted_output(self):
+        for code in (400, 401, 403, 404, 429, 503):
+            with self.subTest(code=code):
+                error = ex.urllib.error.HTTPError("https://synthetic.invalid/private-path", code, GOOD_TOKEN,
+                                                 {}, io.BytesIO(GOOD_TOKEN.encode()))
+                with patch.object(ex.urllib.request, "urlopen", side_effect=error):
+                    self.assertEqual(self.export(), 1)
+                self.assertNotIn(GOOD_TOKEN, self.errors)
+                self.assertNotIn("private-path", self.errors)
+                self.assertIn("HTTP %d" % code, self.errors)
+                self.assert_unpublished()
+
+    def test_exception_messages_are_not_echoed(self):
+        with patch.object(ex, "read_token", side_effect=OSError(GOOD_TOKEN)):
+            self.assertEqual(self.export(), 2)
+            self.assertNotIn(GOOD_TOKEN, self.errors)
+        for error in (ex.urllib.error.URLError(GOOD_TOKEN), ValueError(GOOD_TOKEN), OSError(GOOD_TOKEN)):
+            with patch.object(ex.urllib.request, "urlopen", side_effect=error):
+                self.assertEqual(self.export(), 1)
+                self.assertNotIn(GOOD_TOKEN, self.errors)
+                self.assert_unpublished()
 
     def test_closed_range_filters_and_source_cannot_change(self):
         self.assertEqual(self.export(), 0)
