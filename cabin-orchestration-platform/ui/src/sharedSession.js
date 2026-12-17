@@ -21,22 +21,28 @@ function valid(record) {
 function initial() {
   const raw = localStorage.getItem(sessionKey);
   if (raw !== null) {
-    const record = JSON.parse(raw);
-    if (!valid(record)) throw new Error("Invalid shared session");
-    return { raw, record };
+    let record;
+    try { record = JSON.parse(raw); } catch { /* recover from truncated JSON below */ }
+    if (valid(record)) return { raw, record };
+    // The authoritative key exists. Legacy fields are cleanup candidates only.
+    // Compare the original bytes again under the write guard before repairing.
+    const rev = Number.isSafeInteger(record?.rev) && record.rev > 0 &&
+      record.rev < Number.MAX_SAFE_INTEGER ? record.rev : 0;
+    return { raw, record: { rev }, legacy: readLegacy(), recover: true };
   }
   const legacy = readLegacy();
   const [cabin, ce, , managed, me] = legacy;
-  if (cabin && managed) throw new Error("Ambiguous legacy sessions");
+  // Neither legacy identity is authoritative when both credentials are present.
+  const recover = Boolean(cabin && managed);
   // Old keys had no binding. Never attach an independently written display
   // identity or write role to a token. A fresh managed sign-in restores its role.
   const record = { rev: 0 };
-  if (cabin || managed) {
+  if (!recover && (cabin || managed)) {
     const session = { token: cabin || managed, email: null, expiresAt: Number(cabin ? ce : me) };
     if (managed) record.managed = { ...session, role: "VIEWER" };
     else record.cabin = session;
   }
-  const seen = { raw, record, legacy };
+  const seen = { raw, record, legacy, recover };
   if (!unchanged(seen)) throw new Error("Legacy session changed");
   return seen;
 }
@@ -62,7 +68,7 @@ export function openSharedSession() {
   const payload = stored?.cabin ?? stored?.managed;
   const expired = payload && !(Number.isSafeInteger(payload.expiresAt) && payload.expiresAt > Date.now());
   const session = expired ? null : (payload ?? null);
-  const needsInit = expired || seen?.legacy?.some(v => v !== null);
+  const needsInit = seen?.recover || expired || seen?.legacy?.some(v => v !== null);
   const fail = reason => { problem = reason; return false; };
 
   // Never adopt a different record into this running tab, even for the same email.
@@ -75,7 +81,7 @@ export function openSharedSession() {
   async function replace(value, { current = () => true, accepted } = {}) {
     if (problem) return false;
     function write() {
-      if (problem || !current()) return false;
+      if (problem || (seen.recover && value) || !current()) return false;
       const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
       const next = { rev: seen.record.rev + 1, nonce };
       if (!value) next.empty = true;
@@ -102,6 +108,7 @@ export function openSharedSession() {
   return {
     session, managed: Boolean(session && stored.managed),
     get problem() { return problem; },
+    get needsRecovery() { return Boolean(seen?.recover); },
     get id() { return binding(seen?.record); },
     owns, replace,
     initialize: () => needsInit && seen.record === stored ? replace(session, { current: () => seen.record === stored }) : null,

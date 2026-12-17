@@ -104,19 +104,35 @@ describe.each([false, true])("shared session, locks=%s", locked => {
     expect(saved().managed).toEqual(managed);
   });
 
-  it.each(["{", "null", '{"rev":1,"nonce":"N","empty":false}',
-    JSON.stringify({ rev: 1, nonce: "N", managed, cabin: cabin("A") }),
-    JSON.stringify({ rev: 1, nonce: "N", managed: { ...managed, role: "UNKNOWN" } }),
-    JSON.stringify({ rev: 2, nonce: "N", cabin: { token: "A" } }),
-  ])("rejects malformed records without falling back to legacy", async raw => {
+  it.each([
+    ["{", 1], ["null", 1], ['{"rev":1,"nonce":"N","empty":false}', 2],
+    [JSON.stringify({ rev: 1, nonce: "N", managed, cabin: cabin("A") }), 2],
+    [JSON.stringify({ rev: 1, nonce: "N", managed: { ...managed, role: "UNKNOWN" } }), 2],
+    [JSON.stringify({ rev: 2, nonce: "N", cabin: { token: "A" } }), 3],
+  ])("repairs malformed records without falling back to legacy", async (raw, nextRev) => {
     localStorage.setItem(sessionKey, raw);
     localStorage.setItem("cabinSessionToken", "A");
     localStorage.setItem("cabinSessionExpiresAt", String(cabin("A").expiresAt));
     const tab = openSharedSession();
     expect(tab.session).toBeNull();
-    expect(tab.problem).toBe("unavailable");
-    expect(await tab.replace(null)).toBe(false);
+    expect(tab.needsRecovery).toBe(true);
+    expect(await tab.replace(managed)).toBe(false);
     expect(localStorage.getItem(sessionKey)).toBe(raw);
+    expect(await tab.initialize()).toBe(true);
+    expect(saved()).toEqual({ empty: true, rev: nextRev, nonce: expect.any(String) });
+    expect(openSharedSession().initialize()).toBeNull();
+    expect(await tab.replace(managed)).toBe(true);
+    expect(openSharedSession().session).toEqual(managed);
+  });
+
+  it("malformed JSON alone recovers once, even with two initialization attempts", async () => {
+    localStorage.setItem(sessionKey, "{");
+    const tab = openSharedSession();
+    await Promise.all([tab.initialize(), tab.initialize()]);
+    expect(saved()).toMatchObject({ rev: 1, empty: true });
+    expect(tab.needsRecovery).toBe(false);
+    expect(await tab.replace(cabin("new"))).toBe(true);
+    expect(saved().rev).toBe(2);
   });
 
   it("a backward revision or new nonce permanently retires this writer", async () => {

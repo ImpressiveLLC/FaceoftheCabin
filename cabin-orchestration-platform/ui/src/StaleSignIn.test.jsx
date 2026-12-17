@@ -284,6 +284,95 @@ describe.each([false, true])("W-247 S1 locks=%s", locked => {
   beforeEach(() => useLockMode(locked));
   const shared = record;
 
+  function seedRecovery(kind) {
+    const expiry = String(Date.now() + 3600000);
+    sessionStorage.setItem("cabinAccessToken", "unbound");
+    sessionStorage.setItem("cabinUserEmail", mail("old"));
+    sessionStorage.setItem("cabinTokenExpiresAt", expiry);
+    localStorage.setItem("cabinSessionToken", "old-cabin");
+    localStorage.setItem("cabinSessionEmail", mail("old"));
+    localStorage.setItem("cabinSessionExpiresAt", expiry);
+    if (kind === "malformed") localStorage.setItem(sessionKey, "{");
+    else {
+      localStorage.setItem("managedSessionToken", "old-managed");
+      localStorage.setItem("managedSessionExpiresAt", expiry);
+      localStorage.setItem("managedSessionEmail", mail("other"));
+      localStorage.setItem("managedSessionRole", "HOUSEHOLD_MEMBER");
+    }
+  }
+
+  for (const kind of ["ambiguous", "malformed"]) {
+    it(kind + ": sign out once, never send an old credential, then persist a fresh sign-in", async () => {
+      seedRecovery(kind);
+      const a = setup();
+      expect(a.auth()).toMatchObject({ signedIn: false, userEmail: null, sessionExpired: false });
+      await a.expectState(signedOut);
+      expect(sessionStorage.length).toBe(0);
+      expect(localStorage.length).toBe(1);
+      const tombstone = record();
+      expect(tombstone).toEqual({ rev: 1, nonce: expect.any(String), empty: true });
+      expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/revoke"))).toBe(false);
+      // An old client repopulating a legacy key cannot resurrect either identity.
+      localStorage.setItem("cabinSessionToken", "stale");
+      localStorage.setItem("cabinSessionExpiresAt", String(Date.now() + 3600000));
+      const fresh = setup();
+      await fresh.expectState(signedOut);
+      expect(record()).toEqual(tombstone);
+      await fresh.signInFully("N");
+      await setup().expectState(full("N"));
+      expect(record().rev).toBeGreaterThan(tombstone.rev);
+    });
+
+    it(kind + ": magic link consumes only after guarded recovery with no legacy authority", async () => {
+      seedRecovery(kind);
+      let atRequest;
+      vi.stubGlobal("fetch", vi.fn(() => {
+        atRequest = { saved: record(), keys: localStorage.length, privateKeys: sessionStorage.length };
+        return Promise.resolve(json({ sessionToken: "new", email: mail("new"), role: "VIEWER",
+          expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+      }));
+      render(<React.StrictMode><MagicLinkLanding token="synthetic" /></React.StrictMode>);
+      expect(fetch).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/consume"), { method: "POST" });
+      expect(atRequest).toEqual({ saved: { rev: 1, nonce: expect.any(String), empty: true }, keys: 1, privateKeys: 0 });
+      expect(record().managed.token).toBe("new");
+      await setup().expectState({ header: "ManagedSession new", email: mail("new") });
+    });
+
+    it(kind + ": failed tombstone does not spend the link or retire legacy keys", async () => {
+      seedRecovery(kind);
+      vi.stubGlobal("fetch", vi.fn());
+      render(<MagicLinkLanding token="synthetic" />);
+      const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+      try {
+        await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+      } finally { write.mockRestore(); }
+      expect(fetch).not.toHaveBeenCalled();
+      expect(screen.getByText(/Reload before using this link/)).toBeTruthy();
+      expect(localStorage.getItem("cabinSessionToken")).toBe("old-cabin");
+      expect(localStorage.getItem(sessionKey)).toBe(kind === "malformed" ? "{" : null);
+      expect(sessionStorage.length).toBe(0);
+    });
+
+    it(kind + ": concurrent winner survives both stale recovery and magic Continue", async () => {
+      seedRecovery(kind);
+      const stale = openSharedSession();
+      vi.stubGlobal("fetch", vi.fn());
+      render(<MagicLinkLanding token="synthetic" />);
+      const winner = openSharedSession();
+      expect(await winner.initialize()).toBe(true);
+      expect(await winner.replace({ token: "winner", email: mail("winner"), expiresAt: Date.now() + 60000 })).toBe(true);
+      const before = record();
+      expect(await stale.initialize()).toBe(false);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(record()).toEqual(before);
+    });
+  }
+
+
   async function otherTab(action) {
     const original = { sessionStorage, fetch, google: window.google };
     const data = new Map();

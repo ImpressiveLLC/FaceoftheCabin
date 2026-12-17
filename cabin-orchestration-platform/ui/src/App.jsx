@@ -188,6 +188,10 @@ function savePrivate(key, value) {
 }
 
 function loadStoredGoogleSession(shared) {
+  if (shared.needsRecovery) {
+    clearPrivateGoogle();
+    return { token: null, email: null };
+  }
   try {
     const token = sessionStorage.getItem("cabinAccessToken");
     const email = sessionStorage.getItem("cabinUserEmail");
@@ -11241,17 +11245,23 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
   const [status, setStatus] = useState("ready"); // ready | consuming | error
   const [error, setError] = useState(null);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-
-  // W-138 G4: the link is consumed on Continue, not on load.
   const [shared] = useState(openSharedSession);
-  const continueSignIn = () => {
-    if (!shared.owns()) {
+  useEffect(() => {
+    alive.current = true;
+    if (shared.needsRecovery) clearPrivateGoogle();
+    return () => { alive.current = false; };
+  }, [shared]);
+
+  // W-138 G4: do not spend a single-use link until recovery has committed.
+  const continueSignIn = async () => {
+    setStatus("consuming");
+    const recovered = !shared.needsRecovery || await shared.initialize();
+    if (!alive.current) return;
+    if (!recovered || !shared.owns()) {
       setError("The browser session changed or storage is unavailable. Reload before using this link.");
       setStatus("error");
       return;
     }
-    setStatus("consuming");
     fetch(`${LOCATIONS.cabin.apiBase}/api/managed-users/magic/${encodeURIComponent(token)}/consume`, { method: "POST" })
       .then(async r => {
         const body = await r.json().catch(() => ({}));
