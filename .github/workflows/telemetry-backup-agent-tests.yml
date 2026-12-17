@@ -1,0 +1,32 @@
+name: Telemetry backup agent characterization
+on:
+  pull_request:
+    paths:
+      - 'cabin-orchestration-platform/infra/telemetry-backup-agent/**'
+      - '.github/workflows/telemetry-backup-agent-tests.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cabin-orchestration-platform/infra/telemetry-backup-agent/**'
+      - '.github/workflows/telemetry-backup-agent-tests.yml'
+permissions:
+  contents: read
+jobs:
+  characterization:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Exercise the agent with synthetic inputs and in-memory streams
+        working-directory: cabin-orchestration-platform/infra/telemetry-backup-agent
+        run: node --test agent.test.js
