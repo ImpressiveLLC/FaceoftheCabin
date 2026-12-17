@@ -33,7 +33,7 @@ function setup() {
   const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
   const step = (fn) => act(async () => { fn(); await flush(); });
   const t = {
-    auth, step, exchange, profile,
+    auth, step, flush, exchange, profile,
     ask: async () => { await step(() => auth().signIn()); return callbacks[callbacks.length - 1]; },
     token: (value, callback = callbacks[callbacks.length - 1]) => step(() => { callback({ access_token: value, expires_in: 3600 }); }),
     out: () => step(() => auth().signOut()),
@@ -54,6 +54,35 @@ function setup() {
   };
   return t;
 }
+
+describe("W-247 S3 sign-out", () => {
+  const revokes = () => fetch.mock.calls.filter(([url]) => String(url).endsWith("/api/auth/session/revoke"));
+
+  it("16: revokes the accepted exchange before the next render", async () => {
+    const t = setup();
+    await t.signInFully("A");
+    const callback = await t.ask();
+    await act(async () => {
+      const pending = callback({ access_token: "B", expires_in: 3600 });
+      t.profile.B.resolve(json({ email: mail("B") }));
+      await pending;
+      t.exchange.B(json({ token: "cabin-of-B", expiresAt: new Date(Date.now() + 86400000).toISOString() }));
+      await t.flush();
+      expect(localStorage.getItem("cabinSessionToken")).toBe("cabin-of-B");
+      expect(t.auth().cabinSessionToken).toBe("cabin-of-A");
+      t.auth().signOut();
+    });
+    expect(revokes()).toHaveLength(1);
+    expect(JSON.parse(revokes()[0][1].body)).toEqual({ token: "cabin-of-B" });
+  });
+
+  it("17: skips revoke with no cabin token", async () => {
+    const t = setup();
+    await t.ask(); await t.token("A");
+    await t.out();
+    expect(revokes()).toHaveLength(0);
+  });
+});
 
 const signedOut = { header: null, email: null };
 const full = (v) => ({ header: `CabinSession cabin-of-${v}`, email: mail(v), google: v, cabin: `cabin-of-${v}`, cabinEmail: mail(v) });
