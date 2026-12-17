@@ -23,8 +23,9 @@ describe('device kind', () => {
 });
 
 describe('duplicateOfZigbeeParent', () => {
-  const parent = dev('z2m-kitchen', { vendorReportedFields: ['temperature'] });
-  const child = dev('ha-kitchen-t', { parentDeviceId: 'z2m-kitchen', entityId: 'sensor.k_t', device_class: 'temperature' });
+  const assigned = { enabled: true, deviceLifecycle: 'ASSIGNED', candidate: false };
+  const parent = dev('z2m-kitchen', { ...assigned, vendorReportedFields: ['temperature'] });
+  const child = dev('ha-kitchen-t', { ...assigned, parentDeviceId: 'z2m-kitchen', entityId: 'sensor.k_t', device_class: 'temperature' });
   const byId = new Map([parent, child].map(d => [d.deviceId, d]));
 
   it('names the parent and measurement when the parent reports the same thing', () => {
@@ -32,7 +33,7 @@ describe('duplicateOfZigbeeParent', () => {
   });
 
   it('is null for a measurement the parent does not report', () => {
-    const humidity = dev('ha-kitchen-h', { parentDeviceId: 'z2m-kitchen', entityId: 'sensor.k_h', device_class: 'humidity' });
+    const humidity = dev('ha-kitchen-h', { ...assigned, parentDeviceId: 'z2m-kitchen', entityId: 'sensor.k_h', device_class: 'humidity' });
     expect(duplicateOfZigbeeParent(humidity, new Map([...byId, [humidity.deviceId, humidity]]))).toBeNull();
   });
 });
