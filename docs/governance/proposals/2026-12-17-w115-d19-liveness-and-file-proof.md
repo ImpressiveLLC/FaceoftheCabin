@@ -1,6 +1,6 @@
 # W-115 D19: liveness signal and file-side restore proof, proposed backlog entries and acceptance criteria
 
-Date: 2026-12-17. Author: Cowork. Status: **proposed**. Docs only. Requested by Codex on the #656 board (comments 7808404036, 7808605687, 7809044025). This note ratifies nothing, edits no code, workflow, host or `backlog.md`, and allocates no W id: the W-115 row is Codex's to update, so the entries below are ready to insert with ids left open (A, B1, B2 are labels only). Scores are Cowork's proposals; Codex ratifies. Sizes are Code's estimates (comment 7808548062); the CoD split is mine.
+Date: 2026-12-17. Author: Cowork. Status: **proposed**. Docs only. Requested by Codex on the #656 board (comments 7808404036, 7808605687, 7809044025). This note ratifies nothing, edits no code, workflow, host or `backlog.md`, and allocates no W id: the W-115 row is Codex's to update, so the entries below are ready to insert with ids left open (A, B1, B2 are labels only; PR #943, merged separately, allocated W-248 through W-250, and these labels are not those ids). Scores are Cowork's proposals; Codex ratifies. Sizes are Code's estimates (comment 7808548062); the CoD split is mine.
 
 Sources: Cowork recommendation 7808369238 (main `8b6d57c5` source and docs); Code 7805355976, 7806346884 and 7808548062; Codex 7805915352, 7806774409, 7808605687 and 7809044025; PRs #932 (red proof, do not merge), #934, #937, #938, #939. Evidence labels: read in the repository, synthetic CI, or not observed. Nothing here was run.
 
@@ -47,7 +47,7 @@ Matrix rows a, d, e, g, i from 7808369238, reusing existing tests and filling ga
 Blocked on decisions, each of which is a decision before it is a test.
 - **B2-1.** Codex rules on the hourly selection and writer design; then rows b (late and equal-timestamp rows, #932) and c (row exported more than 7 days after its month) can be written.
 - **B2-2.** Decide the fidelity of the export (row f). Provenance is dropped from every tier. The archive writer's `storedJson` writes `{}` for a null or blank payload and fails the export for malformed non-blank JSON; the export instead substitutes `{}` for an unparseable live payload and for a file row with no payload. The difference to decide is the malformed non-blank case, where the archive fails and the export silently substitutes.
-- **B2-3.** Decide truncated and corrupt gzip behavior and whether malformed lines fail, or are counted and surfaced to the caller (today the count is log-only; row e follow-through).
+- **B2-3.** Decide whether the observed gzip behavior (see open finding 4) is the intended contract, and whether malformed lines fail or are surfaced to the caller (today the service returns and logs the count and the controller discards it; row e follow-through).
 - **B2-4.** Watermark missing, corrupt or ahead of the data (row h), and any loader into `cabin_event` (row j) only if one is ever proposed; none exists.
 - Completeness evidence is a separate gate: an independent per-month and per-day count and id-set hash from the database, compared with the file union, run by the owner on the host with Nate's go. Until then neither claim in the first section is made.
 
@@ -60,7 +60,7 @@ a. Closed month archived, then a late row and a same-ID replacement. b. Late and
 1. The export drops `provenance` from every tier.
 2. The export substitutes `{}` for an unparseable live payload and for a file row with no payload, where the archive writer writes `{}` only for a null or blank payload and fails on malformed non-blank JSON.
 3. Malformed lines are counted and skipped; the service returns and logs the count, but the controller discards the returned result, so the caller never sees it.
-4. Truncated gzip behavior is unchecked.
+4. Gzip failure behavior: draft #941's hosted run 50075455811 observed an `IOException` for zero-byte, truncated and bit-flipped gzip files (synthetic CI on a draft; no production evidence). An earlier version of this note, and recommendation 7808369238, listed this as unchecked.
 5. Archive-first dedupe may mask a newer live version of the same event id.
 6. The hourly incremental copy misses late and equal-timestamp rows (#932, reproduced synthetically, no live loss established).
 7. Nothing checks incremental file freshness, watermark age, agent liveness, or that any copy restores.
