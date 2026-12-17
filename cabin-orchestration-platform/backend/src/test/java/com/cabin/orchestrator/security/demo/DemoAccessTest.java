@@ -326,6 +326,25 @@ class DemoAccessTest {
     }
 
     @Test
+    void dashboardConfigThroughTheDemoFilterOmitsTheFamilyDashboardAddressAndOnlyThat() throws Exception {
+        com.cabin.orchestrator.api.DashboardController controller =
+            new com.cabin.orchestrator.api.DashboardController("https://family.example.test", "Self-hosted", "Tailscale");
+        MockFilterChain demoChain = new MockFilterChain();
+        assertEquals(200, run("GET", "/api/dashboard/config", demoToken(), demoChain).getStatus());
+        Map<String, Object> demo = controller.config((HttpServletRequest) demoChain.getRequest());
+        assertFalse(JSON.valueToTree(demo).toString().contains("family.example.test"));
+        assertEquals(java.util.Set.of("platformName", "platform", "remoteAccess"), demo.keySet());
+
+        for (String token : new String[] { null, tokens.create("Tier 1", List.of("device_states"), null, "nate@example.com").token() }) {
+            MockFilterChain chain = new MockFilterChain();
+            run("GET", "/api/dashboard/config", token, chain);
+            Map<String, Object> other = controller.config((HttpServletRequest) chain.getRequest());
+            assertEquals("https://family.example.test", other.get("familyDashboardUrl"));
+        }
+        assertEquals(DemoAccessPolicy.RouteClass.ALLOW, DemoAccessPolicy.classify("/api/dashboard/config"));
+    }
+
+    @Test
     void freeTextNamingAPresenceDeviceIsRedacted() {
         Map<String, Object> alert = new LinkedHashMap<>();
         alert.put("deviceId", "leak.kitchen");
