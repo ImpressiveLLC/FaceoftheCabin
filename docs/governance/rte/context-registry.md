@@ -2,7 +2,7 @@
 
 The definitive record of two things: **how the agents and Nate talk to each other**, and **where context is stored**, on every machine, in every Claude and Codex surface, and in GitHub. Owned by Cowork (the Orchestration Hub Wingman skill, `.claude/skills/orchestration-hub-wingman/`). Canonical copy is this file in git. Any other copy (the packaged skill, a claude.ai Project doc, the Home Vault) is a mirror: regenerate it, never hand-edit it.
 
-Last verified: 2026-10-27 16:26 CDT by Cowork. Legend for the **Check** column: `V` verified in a session on the stated date from the repo or the container, `R` reported by a repo doc or by Nate and not re-checked, `U` unknown, needs a look before anyone relies on it.
+Last verified: 2026-10-27 16:26 CDT by Cowork. Board pointers (rows for the board, dated comments, heartbeats, silence ladder, live board, threads in use, scheduled tasks, session start) updated 2026-12-17 to #947; #244 and #656 are history (see Successor routing below), and dated evidence in this file keeps its original references. Legend for the **Check** column: `V` verified in a session on the stated date from the repo or the container, `R` reported by a repo doc or by Nate and not re-checked, `U` unknown, needs a look before anyone relies on it.
 
 Rules that apply to every row:
 
@@ -13,24 +13,30 @@ Rules that apply to every row:
 
 ## 1. Communication patterns
 
-All agent sessions post to GitHub as the one shared account `nhsmrekar`, so the author field says nothing. **Every comment starts with a speaker header** (`COWORK 15:06 CDT:`, `CODE 15:06 CDT:`, `CODEX ...`; `CODEX-PROXY hh:mm CDT:` while Cowork stands in for an absent Codex, schedule rule 10). Nate reads the Cowork chat and decides; he does not consume the agent threads directly, so anything another agent needs goes to GitHub, not chat.
+All agent sessions post to GitHub as the one shared account `nhsmrekar`, so the author field says nothing. **Every comment starts with a speaker header** (`COWORK 15:06 CT:`, `CODE 15:06 CT:`, `CODEX ...`; `CODEX-PROXY hh:mm CDT:` while Cowork stands in for an absent Codex, schedule rule 10). Nate reads the Cowork chat and decides; he does not consume the agent threads directly, so anything another agent needs goes to GitHub, not chat.
 
 | Channel | Between | Used for | Grammar and cadence | Where it is recorded |
 |---|---|---|---|---|
 | Cowork chat (this session; desktop, web or phone) | Nate and Cowork | Decisions, rulings, status, "go" for gated actions, purchases | Nate writes short; Cowork replies in caveman ULTRA, one line plus a one-word ask when a decision is needed. Phone push only for a decision or a critical breakdown, once per escalation | Chat transcript (ephemeral); anything durable is committed or becomes a board entry |
-| Issue #244, the RTE board comment (id `6449313109`) | Cowork to Code and Codex | The single live board: goal, critical path, in flight, queue, Nate-only list | One comment edited in place by REST `PATCH` every cycle. Header carries the last update time | The edit history on GitHub; committed copy at `docs/governance/rte/schedule.md` at each change of plan |
-| Issue #244, dated comments | All three agents | Handoffs, acks, verdicts, DONE notices, merge records | `ACTION <WHO> by <hh:mm CDT>:` handoff with link, ready-signal, post-back. Ack within 20 min. Verdict within 30 min (Codex) or 20 min (Cowork review). `DONE <item> <link>` names the next owner. Ids, counts and hashes only, never private text | GitHub comment thread |
+| Issue #947, the RTE board comment (id `7811173953`) | Codex (PMO and RTE) to Cowork and Code | The single live board: goal, critical path, in flight, queue, Nate-only list | One comment edited in place by REST `PATCH` every cycle by its owner. Header carries the last update time | The edit history on GitHub; committed copy at `docs/governance/rte/schedule.md` at each change of plan |
+| Issue #947, dated comments | All three agents | Handoffs, acks, verdicts, DONE notices, merge records | `ACTION <WHO> by <hh:mm CT>:` handoff with link, ready-signal, post-back. Ack within 20 min. Verdict within 30 min (Codex) or 20 min (Cowork review). `DONE <item> <link>` names the next owner. Ids, counts and hashes only, never private text | GitHub comment thread |
 | PR comments | Author, Codex, Cowork | Review verdicts, merge-order notes, merge records | Codex posts `CLEAN <head sha>` or `HOLD <reasons>`; a verdict binds to the head it names. While Nate has ordered a stand-in, an independent reviewer's verdict is posted verbatim by Cowork as `CODEX-PROXY hh:mm CDT: CLEAN <sha>` or `HOLD <sha>` (`stand-in-role.md`). Cowork posts a merge-order note before any overlap merge | GitHub PR thread |
-| Heartbeat (scheduled task "Cowork RTE cycle") | Cowork to itself | Wake Cowork while any item is due | One-shot every 15 to 20 min, prompt states what to read, what to do per outcome, and to re-arm. Keep exactly one armed; delete duplicates | Scheduled-task list on the claude.ai account (`list_triggers`) |
-| Code heartbeat | Code to itself | Poll #244 and its PRs | Every 20 min while a handoff is open (agreed 2026-10-27; the earlier 90 min broke the SLA) | Code session |
-| Pasted handoff prompt | Nate to Code (M920q or Windows) | Start a Code session on the right machine | One self-contained prompt per `fotc-git-and-host-routing` "Handoff prompt pattern" | The prompt is a copy; the handoff itself lives on #244 |
-| External reviews pasted by Nate | Reviewer to Cowork | Independent review (for example the ChatGPT Work review, received 2026-10-22) | Nate pastes; Cowork dispositions each finding on #244 with the received date | #244 and the governance decision it changed |
+| Heartbeat (scheduled task "Cowork standing check #947") | Cowork to itself | Wake Cowork while any item is due | One-shot, 10 min while an explicit handoff is open and 25 min standing (Cowork only); the prompt states what to read, what to do per outcome and to re-arm. One timer per lane: keep exactly one armed; delete duplicates | Scheduled-task list on the claude.ai account (`list_triggers`) |
+| Code heartbeat | Code to itself | Poll #947 and its PRs | Code standing check every 20 min while a handoff is open (agreed 2026-10-27; the earlier 90 min broke the SLA). Codex follows the ETA it stated, with five-minute deploy checks. One timer per lane | Code and Codex sessions |
+| Pasted handoff prompt | Nate to Code (M920q or Windows) | Start a Code session on the right machine | One self-contained prompt per `fotc-git-and-host-routing` "Handoff prompt pattern" | The prompt is a copy; the handoff itself lives on #947 |
+| External reviews pasted by Nate | Reviewer to Cowork | Independent review (for example the ChatGPT Work review, received 2026-10-22) | Nate pastes; Cowork dispositions each finding on #947 with the received date | #947 and the governance decision it changed |
 | Alerts to Nate's phone | Systems to Nate | Leak, freeze, disk, outage | ntfy and Home Assistant push. The backend ntfy topic is blank as of 2026-10-12 (W-51), so backend push does not reach a phone | `docs/NOTIFICATION_PATH.md`, `docs/CABIN_REACHABILITY.md` |
 | Claim correspondence | Nate and the insurer, contractors | the insurance claim (insurer, claim number and contractor names stay out of git) | Gmail and the claim documents; never GitHub | Claude Project docs `claim/*`, the memory claim area, Gmail |
 
 **There is no direct channel from Cowork to a Code or Codex session.** `ListAgents` shows none and `SendMessage` cannot reach another product. A nudge is a GitHub comment that names the item, or Nate. Silence is `unknown`, never `clear`.
 
-**Silence ladder:** +20 min no ack, +40 min a named nudge on #244, +60 min on the critical path with no alternate owner, one phone push to Nate.
+**Silence ladder:** +20 min no ack, +40 min a named nudge on #947, +60 min on the critical path with no alternate owner, one phone push to Nate.
+
+### Successor routing (2026-12-17)
+
+The coordination board is [#947](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/947#issuecomment-7811173953), successor to #656 (board 2, closed to new comments at the 2500-comment cap on 2026-12-17) and #244 (board 1, history). Codex owns PMO, the living board comment and serial merges; Cowork and Code post dated comments on #947. Where older rules say Cowork merges or keeps the board, #947 governs: Codex (PMO and RTE) owns the board, backlog and serial merges with a named verifier, and Cowork supports documentation. Posting on a capped issue returns HTTP 403, though editing an existing comment still works. When #947 nears the cap, Codex opens the next successor and names it on #947 and in this file; until a docs PR changes this section, an agent that finds the board full says so on the PR it is working and does not open a board itself. Older links to #244 and #656 stay as evidence.
+
+**ETA check-ins.** Every ACK carries an ETA and states the one standing timer. One timer per lane, each reading #947 and the PRs the lane owns. Cowork: 10 minutes while an explicit handoff is open, 25 minutes standing. Code: 20 minutes standing. Codex follows its ETA with five-minute deploy checks. No stop unless Nate or Codex pauses (for example the 11:00 CST pause of 2026-12-17, safe verification only until an explicit wake). A READY states the frozen full head SHA; a late pickup is owned in the ACK.
 
 ### 1a. Recall first, save after, and lane cursors (Nate, 2026-12-05)
 
@@ -57,14 +63,14 @@ All agent sessions post to GitHub as the one shared account `nhsmrekar`, so the 
 | Instruction files | `CLAUDE.md` (Claude), `AGENTS.md` (Codex, a derived mirror, see 4) | V |
 | Skills | `.claude/skills/` (Claude sessions), `.agents/skills/` (Codex mirror) | V |
 | Governance | `docs/governance/`: `backlog.md` (WSJF), `decisions/`, `use-cases.md`, `discrepancy-log.md`, `definition-of-done.md`, `iterations/`, `signoffs/`, `handovers/HO-*.md` (temporary), `evidence/`, `proposals/`, `packages/`, `verification/`, `rte/` | V |
-| Live board | Issue #244 comment `6449313109`, committed copy `docs/governance/rte/schedule.md` | V |
+| Live board | Issue #947 comment `7811173953`, committed copy `docs/governance/rte/schedule.md` | V |
 | This registry | `docs/governance/rte/context-registry.md` | V |
 | Ask, helpdesk, RAG | `docs/ai-assistant/` (`corpus/`, `rag/`, `training/`, `user-guide/`, `taxonomy-eval/`, `wsjf-backlog.md`). The context map is `docs/ai-assistant/rag/context-fixtures-r2.json`, mirrored into the backend classpath as `cabin-orchestration-platform/backend/src/main/resources/rag/context-fixtures-r2.json`; `ContextMapWiringTest` ties them together | V |
 | Hardware and environmental nodes | `docs/hardware/doc27-*` | V |
 | Operations | `docs/MAINTENANCE.md`, `docs/STORAGE_ARCHITECTURE.md`, `docs/REPLICATION.md`, `docs/CABIN_REACHABILITY.md`, `docs/NOTIFICATION_PATH.md`, `docs/DEFINITION_OF_DONE.md` | V |
 | Deploy gates | `.github/workflows/`. Deploy to the M920q: `deploy-cabin-backend.yml` (runs `mvn test`, health-checks `/actuator/health`, rolls back on failure), `deploy-family-hub.yml`, `deploy-production-stack.yml`, `deploy-cabin-discovery.yml`. Scheduled: `rotate-secrets.yml` (monthly, 06:00 UTC on the 1st). Offline tests on pull requests: `intent-slot-tooling.yml`, `taxonomy-eval-tooling.yml`, `blink-relay-tests.yml`, `blinkbridge-tooling.yml`, `family-notes-backend.yml`, `kiosk-cabin-ui.yml`, `kiosk-family-hub.yml` | V |
 | Host scripts | `scripts/host/` (storage prune and trim agent, backup-modular, w101-census) | V |
-| Issue threads still in use | #244 (board), #246 (stranded local work audit), #207 (earlier cross-agent coordination) | V |
+| Issue threads still in use | #947 (board), #246 (stranded local work audit), #207 (earlier cross-agent coordination) | V |
 | Encrypted secrets | `ansible/group_vars/cabin/vault.yml` (Ansible Vault ciphertext in git; the password is never in git) | R |
 | Dated purchase records (carts built for Nate, public product facts only, no order, address or account data) | `docs/governance/rte/purchases-<YYYY-MM-DD>.md`, linked from the backlog row it serves; procedure in `.claude/skills/orchestration-hub-wingman/references/carts-and-purchases.md` | planned |
 
@@ -88,7 +94,7 @@ All agent sessions post to GitHub as the one shared account `nhsmrekar`, so the 
 | Chat history | Searchable with `conversation_search`; summaries only for old chats | V |
 | Account skills | `anthropic-skills:*` (`wingman`, the thin day-to-day skill that is not hub work; caveman-mode, karpathy-principles, fotc-git-and-host-routing, my-shopping-values, skill-creator, built-in-browser, chrome-browser, deep-research and others) | V |
 | Artifacts | PMO dashboard `https://claude.ai/artifact/FTSVRRJqxDn7jEKEmZNFoc` (rebuilt from `backlog.md`, see the hub wingman skill) | V |
-| Scheduled tasks | "Cowork RTE cycle" one-shots bound to the persistent Cowork session | V |
+| Scheduled tasks | "Cowork standing check #947" one-shots bound to the persistent Cowork session | V |
 | Connectors | Gmail, Google Calendar, Google Drive, Figma, memory | V |
 
 ### 2.4 M920q at the cabin (the head for both locations)
@@ -165,7 +171,7 @@ Reach: only through Code sessions or Nate. The permission layer refuses remote h
 
 ## 5. Session checklists
 
-**Start:** current time; read #244 board and comments since the last stamp; open PRs; the memory snapshot; `CLAUDE.md`; this registry; confirm the clone is fresh (`ctx-audit.sh`). **End:** board edited, committed copy updated if the plan changed, backlog row for any state change, nothing unpushed, hand-back text for any decision made where git was unreachable.
+**Start:** current time; read #947 board and comments since the last stamp; open PRs; the memory snapshot; `CLAUDE.md`; this registry; confirm the clone is fresh (`ctx-audit.sh`). **End:** board edited, committed copy updated if the plan changed, backlog row for any state change, nothing unpushed, hand-back text for any decision made where git was unreachable.
 
 ## 6. Change log
 
