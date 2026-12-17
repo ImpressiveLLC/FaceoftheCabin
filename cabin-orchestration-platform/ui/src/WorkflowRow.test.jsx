@@ -276,3 +276,29 @@ describe("workflow row: focus request", () => {
     expect(document.querySelector(".rule-row-focused")).toBeNull();
   });
 });
+
+describe("workflow card: mounting", () => {
+  it("is mounted by the Rules panel registry", async () => {
+    const { RulesPanel } = await import("./App.jsx");
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(
+      <AppContext.Provider value={{ activeLocation: "cabin", activeAlertLocations: ["cabin"], activeAlerts: [], alertAcknowledgments: [],
+        refreshAlertAcknowledgments: vi.fn(), pendingRulesFocus: null, setPendingRulesFocus: vi.fn(), workflows: [workflowWith({})], workflowsLoaded: true }}>
+        <RulesPanel auth={{ signedIn: true, authedFetch: vi.fn(() => new Promise(() => {})), signIn: vi.fn() }} />
+      </AppContext.Provider>,
+    );
+    expect(await screen.findByText("Workflows")).toBeTruthy();
+    expect(button("+ New Workflow")).toBeTruthy();
+  });
+
+  it("keeps its state, not remounting, when the parent re-renders with new props", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json([])));
+    const auth = { signedIn: true, authedFetch: vi.fn(() => json({})) };
+    const view = render(<WorkflowRulesCard workflows={[]} auth={auth} devices={devices} />);
+    fireEvent.click(button("+ New Workflow"));
+    await screen.findByRole("button", { name: "Save draft" });
+    view.rerender(<WorkflowRulesCard workflows={[workflowWith({})]} auth={{ ...auth }} devices={devices} />);
+    expect(maybeButton("Save draft")).toBeTruthy();
+    expect(screen.getByText("Row subject")).toBeTruthy();
+  });
+});
