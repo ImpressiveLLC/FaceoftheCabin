@@ -371,6 +371,29 @@ describe("workflow create form: location", () => {
     expect(ctx.posted[0].body.location).toBe("home");
     expect(ctx.posted[0].url.startsWith(ctx.calls.filter(u => u.endsWith("/vocabulary/triggers")).at(-1).replace("/api/rules/vocabulary/triggers", ""))).toBe(true);
   });
+
+  // Pins the guard that keeps a vocabulary tied to the API base it came from. The form scopes devices with
+  // devices.filter only when it holds a trigger from the vocabulary, so a filter spy sees every render that
+  // used one. Dropping the apiBase check in useWorkflowVocabulary makes the first render after a location
+  // change reuse the old base's triggers, and this test fails on the spy (verified by mutation).
+  it("never renders the previous location's vocabulary, not even for the first render after a change", async () => {
+    let vocabularyReads = 0;
+    vi.stubGlobal("fetch", vi.fn((url) => {
+      if (!String(url).includes("/vocabulary/")) return json([]);
+      vocabularyReads += 1;
+      if (vocabularyReads > 2) return new Promise(() => {}); // the second location never answers
+      return json(String(url).endsWith("/vocabulary/triggers") ? triggers : actions);
+    }));
+    const filter = vi.fn(function (...args) { return Array.prototype.filter.apply(this, args); });
+    const spied = Object.assign([...devices], { filter });
+    render(<WorkflowRulesCard workflows={[]} auth={{ signedIn: true, authedFetch: vi.fn(), signIn: vi.fn() }} devices={spied} />);
+    await openForm({});
+    expect(filter).toHaveBeenCalled(); // control: a loaded form does scope devices by its triggers
+    filter.mockClear();
+    fireEvent.change(field("Location"), { target: { value: "home" } });
+    expect(screen.getByText(/Loading available triggers and actions/)).toBeTruthy();
+    expect(filter).not.toHaveBeenCalled();
+  });
 });
 
 describe("workflow execution history", () => {
