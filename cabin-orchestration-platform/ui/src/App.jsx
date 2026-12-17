@@ -190,7 +190,7 @@ function savePrivate(key, value) {
 }
 
 function loadStoredGoogleSession(shared) {
-  if (!shared.legacy) {
+  if (shared.interrupted || !shared.legacy) {
     if (!shared.problem) clearPrivateGoogle();
     return { token: null, email: null };
   }
@@ -220,8 +220,9 @@ export function useGoogleAuth() {
   const [userEmail, setUserEmail] = useState(shared.problem ? null : google.email || shared.cabin?.email || shared.managed?.email || null);
   const [cabinSessionToken, setCabinSessionToken] = useState(shared.problem ? null : shared.cabin?.token ?? null);
   const [managedSession, setManagedSession] = useState(!shared.problem && shared.managed ? shared.managed : { token: null, role: null });
-  const [storageProblem, setStorageProblem] = useState(shared.problem);
-  const [signOutPending, setSignOutPending] = useState(false);
+  const [storageProblem, setStorageProblem] = useState(shared.problem ||
+    (shared.interrupted && !shared.retryLogout ? "interrupted" : null));
+  const [signOutPending, setSignOutPending] = useState(shared.retryLogout);
   const signingOut = useRef(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   // Sign-in finishes in steps (token callback, profile read, session exchange), and any step can land late. Two counters,
@@ -266,9 +267,9 @@ export function useGoogleAuth() {
     if (cleanup) void observe(cleanup);
   }, [shared, observe]);
 
-  const clearSession = useCallback(async (accepted) => {
+  const clearSession = useCallback(async () => {
     const privateCleared = clearLocal();
-    await observe(shared.replace(null, { accepted }));
+    await observe(shared.replace(null));
     if (!privateCleared) setStorageProblem("unavailable");
   }, [clearLocal, observe, shared]);
 
@@ -350,7 +351,14 @@ export function useGoogleAuth() {
         let profile;
         await observe(shared.replace(null, {
           current: isCurrent,
-          accepted() { if (privateCleared) profile = activate(); },
+          accepted() {
+            if (!privateCleared || !shared.finishIntent()) {
+              setStorageProblem("unavailable");
+              return;
+            }
+            setStorageProblem(null);
+            profile = activate();
+          },
         }));
         if (!privateCleared) setStorageProblem("unavailable");
         return profile;
@@ -364,8 +372,9 @@ export function useGoogleAuth() {
     client?.requestAccessToken({ prompt: "select_account" });
   }, [tokenClientFor]);
 
-  const signOut = useCallback(() => {
+  const performLogout = useCallback((resume) => {
     if (signingOut.current) return;
+    const protectedReload = resume || shared.beginLogout();
     signInState.current.popup += 1;
     setSessionExpired(false);
     const token = currentCredentials.current.cabin;
@@ -375,7 +384,10 @@ export function useGoogleAuth() {
     window.addEventListener("beforeunload", warn);
     setSignOutPending(true);
     signingOut.current = true;
-    void clearSession(() => {
+    const privateCleared = clearLocal();
+    if (!protectedReload || !privateCleared) setStorageProblem("unavailable");
+    const accepted = () => {
+      if (privateCleared && !shared.finishIntent()) setStorageProblem("unavailable");
       if (!token) return;
       // Only revoke the captured token after this tab wins the guarded clear.
       trustedApiFetch(`${LOCATIONS.cabin.apiBase}/api/auth/session/revoke`, {
@@ -383,12 +395,21 @@ export function useGoogleAuth() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
       }).catch(() => {});
-    }).finally(() => {
+    };
+    void observe(shared.commitLogout({ resume, protectedReload, accepted })).finally(() => {
       window.removeEventListener("beforeunload", warn);
       signingOut.current = false;
       setSignOutPending(false);
     });
-  }, [clearSession]);
+  }, [clearLocal, observe, shared]);
+  const signOut = useCallback(() => performLogout(false), [performLogout]);
+
+  useEffect(() => {
+    if (shared.retryLogout) performLogout(true);
+    else if (shared.obsoleteIntent && (!clearPrivateGoogle() || !shared.finishIntent())) {
+      setStorageProblem("unavailable");
+    }
+  }, [shared, performLogout]);
 
   // Called by authedFetch on a 401 -- the credential looked valid
   // client-side (present, not past its tracked expiry) but the server
@@ -10192,6 +10213,8 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
     <main className="guest-view" role="status">
       <h1>Signing out…</h1>
       <p>Keep this tab open. If you leave now, the previous sign-in may return.</p>
+      {cameraAuth.storageProblem === "unavailable" &&
+        <p>Browser storage is unavailable. Reloading may interrupt sign-out.</p>}
     </main>
   );
 
@@ -10220,6 +10243,8 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
           {cameraAuth.storageProblem && <p role="status" className="config-hint">
             {cameraAuth.storageProblem === "changed"
               ? "The saved session changed. Reload before signing in again."
+              : cameraAuth.storageProblem === "interrupted"
+              ? "Sign-out was interrupted. Sign in again to use this tab."
               : "This browser could not save session changes. Google sign-in works in this tab only when available. A previous sign-in may return on reload."}
           </p>}
           <div className="main-toolbar">
@@ -10569,16 +10594,17 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
   const [shared] = useState(openSharedSession);
   useEffect(() => {
     alive.current = true;
-    if (!shared.legacy && !shared.problem) clearPrivateGoogle();
+    if ((shared.interrupted || !shared.legacy) && !shared.problem) clearPrivateGoogle();
     return () => { alive.current = false; };
   }, [shared]);
 
   // W-138 G4: do not spend a single-use link until recovery has committed.
   const continueSignIn = async () => {
     setStatus("consuming");
-    const recovered = !shared.needsRecovery || await shared.replace(null);
+    const recovered = shared.retryLogout ? await shared.commitLogout({ resume: true })
+      : !shared.needsRecovery || await shared.replace(null);
     if (!alive.current) return;
-    if (!recovered || !shared.owns()) {
+    if (!recovered || !shared.owns() || (shared.interrupted && !clearPrivateGoogle())) {
       setError("The browser session changed or storage is unavailable. Reload before using this link.");
       setStatus("error");
       return;
@@ -10598,7 +10624,7 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
         const saved = body.email && body.role && Number.isFinite(expiresAt) &&
           await shared.replace({ token: body.sessionToken, email: body.email, role: body.role, expiresAt }, { current: () => alive.current });
         if (!alive.current) return;
-        if (!saved) {
+        if (!saved || !shared.finishIntent()) {
           setError("The browser session changed or could not be saved. Request a new link.");
           setStatus("error");
           return;

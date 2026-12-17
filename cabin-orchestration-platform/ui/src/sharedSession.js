@@ -1,6 +1,15 @@
 // Rollback bridge. Never create the first cabinSharedSession. Once present,
 // even an empty string is a format boundary. Never inspect retired keys then.
 const key = "cabinSharedSession";
+// Tab-private only. Never serialize any part of the viewer into this marker.
+const intentKey = "cabinSignedOut";
+function isBinding(value) {
+  try {
+    const pair = JSON.parse(value);
+    return Array.isArray(pair) && pair.length === 2 && Number.isSafeInteger(pair[0]) &&
+      pair[0] > 0 && text(pair[1]) && JSON.stringify(pair) === value;
+  } catch { return false; }
+}
 const text = v => typeof v === "string" && v.trim().length > 0;
 
 // Wire format and lock name must match W-247 S1.
@@ -42,7 +51,7 @@ function writeLegacy(value, mutate) {
 }
 
 export function openSharedSession() {
-  let raw, record, legacy, problem = null, cabin = null, managed = null;
+  let raw, record, legacy, intent = null, problem = null, cabin = null, managed = null;
   const expired = [];
   function owns() {
     if (problem) return false;
@@ -55,10 +64,11 @@ export function openSharedSession() {
   }
 
   try {
+    intent = sessionStorage.getItem(intentKey);
     raw = localStorage.getItem(key);
     if (raw === null) {
       legacy = new Map(legacyKeys.map(k => [k, localStorage.getItem(k)]));
-      if (owns()) {
+      if (intent === null && owns()) {
         cabin = readLegacy(cabinKeys, legacy);
         managed = readLegacy(managedKeys, legacy);
         if (!cabin && legacy.get(cabinKeys[0])) expired.push(...cabinKeys);
@@ -66,7 +76,7 @@ export function openSharedSession() {
       }
     } else {
       try { record = JSON.parse(raw); } catch { /* malformed: stay signed out */ }
-      if (valid(record)) {
+      if (intent === null && valid(record)) {
         if (record.cabin?.expiresAt > Date.now()) cabin = record.cabin;
         if (record.managed?.expiresAt > Date.now()) managed = record.managed;
       }
@@ -74,6 +84,55 @@ export function openSharedSession() {
   } catch {
     problem = "unavailable";
     cabin = managed = null;
+  }
+
+  // Use the tab's expected record, never a fresh lookup of another viewer.
+  const binding = () => valid(record) ? JSON.stringify([record.rev, record.nonce]) : null;
+  const interrupted = intent !== null;
+  const retryLogout = interrupted && intent === binding() && !record.empty;
+  const obsoleteIntent = interrupted && isBinding(intent) && valid(record) && !retryLogout;
+
+  function beginLogout() {
+    if (intent !== null || !owns()) return false;
+    try {
+      if (sessionStorage.getItem(intentKey) !== null) return false;
+      const expected = binding() ?? "legacy";
+      sessionStorage.setItem(intentKey, expected);
+      if (sessionStorage.getItem(intentKey) !== expected) return false;
+      intent = expected;
+      return true;
+    } catch { return false; }
+  }
+
+  // A late completion must not remove a newer intent in this tab.
+  function finishIntent() {
+    if (intent === null) return true;
+    try {
+      if (sessionStorage.getItem(intentKey) !== intent) return false;
+      sessionStorage.removeItem(intentKey);
+      if (sessionStorage.getItem(intentKey) !== null) return false;
+      intent = null;
+      return true;
+    } catch { return false; }
+  }
+
+  function commitLogout({ resume, protectedReload, accepted }) {
+    const expected = intent;
+    // A legacy sentinel can suppress a reload but can never authorize a clear.
+    // Only the original writer has the seven-field snapshot for that operation.
+    if (resume && (!retryLogout || expected === null)) return false;
+    if (!resume && !protectedReload && expected !== null) return false;
+    return replace(null, {
+      current() {
+        // Storage denied on the original click: still try the guarded clear.
+        if (expected === null) return true;
+        if (intent === expected && sessionStorage.getItem(intentKey) === expected &&
+            (!resume || binding() === expected)) return true;
+        problem = "changed";
+        return false;
+      },
+      accepted,
+    });
   }
 
   // Advance only the field we just wrote. Re-reading a whole new snapshot here
@@ -135,6 +194,7 @@ export function openSharedSession() {
 
   return {
     cabin, managed, owns, replace, cleanupExpired,
+    interrupted, retryLogout, obsoleteIntent, beginLogout, finishIntent, commitLogout,
     // Only a tab that started without storage can use the memory-only path.
     // A later failure may have left a prior viewer on disk.
     startedUnavailable: problem === "unavailable",

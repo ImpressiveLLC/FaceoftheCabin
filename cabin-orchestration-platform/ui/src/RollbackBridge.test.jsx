@@ -81,7 +81,7 @@ describe.each([false, true])("rollback bridge locks=%s", locks => {
     const tab = mount();
     expect(await tab.send()).toBe(header);
     expect(tab.auth().userEmail).toBe(email);
-    expect(get.mock.calls.map(([k]) => k).filter(k => k !== key)).toEqual([]);
+    expect(get.mock.calls.map(([k]) => k).filter(k => k !== key && k !== intentKey)).toEqual([]);
     get.mockRestore();
     expect(localStorage.getItem("unrelated")).toBe("keep");
     expect(localStorage.getItem("cabinSessionToken")).toBe("old");
@@ -483,5 +483,260 @@ describe("sign-out and switch with a delayed Web Lock", () => {
     await act(async () => { await pending.shift()(); });
     expect(localStorage.getItem("managedSessionToken")).toBe("B");
     expect(tab.auth().signedIn).toBe(false);
+  });
+});
+
+const intentKey = "cabinSignedOut";
+const binding = JSON.stringify([7, "prior"]);
+
+describe.each([false, true])("same-tab sign-out intent locks=%s", locks => {
+  beforeEach(() => {
+    vi.stubGlobal("navigator", { locks: locks ? { request: (_, fn) => Promise.resolve().then(fn) } : undefined });
+  });
+
+  it.each([{ cabin }, { managed }])("suppresses the matching viewer before retry and commits once %o", async payload => {
+    residue();
+    localStorage.setItem(key, record(payload));
+    sessionStorage.setItem(intentKey, binding);
+    const tab = mount();
+    expect(tab.auth()).toMatchObject({ signedIn: false, userEmail: null, accessToken: null });
+    await act(async () => {});
+    expect(fetch).not.toHaveBeenCalled();
+    expect(saved()).toMatchObject({ rev: 8, empty: true });
+    expect(sessionStorage.getItem(intentKey)).toBeNull();
+    expect(sessionStorage.getItem("cabinAccessToken")).toBeNull();
+    expect(await tab.send()).toBeUndefined();
+    tab.unmount();
+    expect(await mount().send()).toBeUndefined();
+  });
+
+  it.each([[7, "new"], [8, "prior"]])("does not adopt or delete a replacement at %i/%s", async (rev, nonce) => {
+    const winner = JSON.stringify({ rev, nonce, cabin });
+    localStorage.setItem(key, winner);
+    sessionStorage.setItem(intentKey, binding);
+    const tab = mount();
+    expect(await tab.send()).toBeUndefined();
+    expect(localStorage.getItem(key)).toBe(winner);
+    expect(sessionStorage.getItem(intentKey)).toBeNull();
+    expect(tab.auth().signedIn).toBe(false);
+  });
+
+  it.each(["legacy", "{", "", "[0,1]", binding])("unbound intent %j cannot replay over legacy or restore private state", async marker => {
+    residue();
+    localStorage.setItem("managedSessionExpiresAt", "1");
+    sessionStorage.setItem(intentKey, marker);
+    const before = { ...localStorage };
+    for (let i = 0; i < 2; i++) {
+      const tab = mount();
+      expect(await tab.send()).toBeUndefined();
+      expect(tab.auth()).toMatchObject({ signedIn: false, userEmail: null });
+      tab.unmount();
+    }
+    expect(sessionStorage.getItem(intentKey)).toBe(marker);
+    expect(sessionStorage.getItem("cabinAccessToken")).toBeNull();
+    expect({ ...localStorage }).toEqual(before);
+  });
+
+  it.each(["legacy", "bad"])("intent %s has no authority over a later shared identity", async marker => {
+    const winner = record({ managed });
+    localStorage.setItem(key, winner);
+    sessionStorage.setItem(intentKey, marker);
+    expect(await mount().send()).toBeUndefined();
+    expect(localStorage.getItem(key)).toBe(winner);
+    expect(sessionStorage.getItem(intentKey)).toBe(marker);
+  });
+
+  it.each(["Google", "managed"])("explicit %s recovery replaces suppressed legacy and survives reload", async method => {
+    residue();
+    sessionStorage.setItem(intentKey, "legacy");
+    const tab = mount();
+    expect(tab.auth().signedIn).toBe(false);
+    if (method === "Google") await tab.login();
+    else {
+      render(<MagicLinkLanding token="synthetic" />);
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" })));
+    }
+    expect(sessionStorage.getItem(intentKey)).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+    tab.unmount();
+    expect(await mount().send()).toBe(method === "Google" ? "CabinSession C" : "ManagedSession M");
+  });
+
+  it("a repeated sign-out on a suppressed legacy tab has no authority to clear", async () => {
+    residue();
+    sessionStorage.setItem(intentKey, "legacy");
+    const before = { ...localStorage };
+    const tab = mount();
+    await tab.out();
+    expect({ ...localStorage }).toEqual(before);
+    expect(sessionStorage.getItem(intentKey)).toBe("legacy");
+  });
+
+  it("a stale tab cannot bind its intent to a replacement even with the same email", async () => {
+    localStorage.setItem(key, record({ cabin }));
+    const tab = mount();
+    const winner = JSON.stringify({ rev: 7, nonce: "winner", cabin });
+    localStorage.setItem(key, winner);
+    await tab.out();
+    expect(sessionStorage.getItem(intentKey)).toBeNull();
+    expect(localStorage.getItem(key)).toBe(winner);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("failed explicit managed recovery leaves legacy suppression in place", async () => {
+    residue();
+    sessionStorage.setItem(intentKey, "legacy");
+    render(<MagicLinkLanding token="synthetic" />);
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try { await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" }))); }
+    finally { spy.mockRestore(); }
+    expect(sessionStorage.getItem(intentKey)).toBe("legacy");
+    expect(await mount().send()).toBeUndefined();
+  });
+
+  it("blocked intent reads fail closed without shared cleanup", async () => {
+    localStorage.setItem(key, record({ managed }));
+    const get = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function(k) {
+      if (k === intentKey) throw new Error("blocked");
+      return get.call(this, k);
+    });
+    const tab = mount();
+    expect(await tab.send()).toBeUndefined();
+    expect(tab.auth().storageProblem).toBe("unavailable");
+    expect(saved().managed).toEqual(managed);
+  });
+
+  it("blocked intent writes still allow the original guarded clear and warn", async () => {
+    localStorage.setItem(key, record({ managed }));
+    const tab = mount();
+    const set = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(k, v) {
+      if (k === intentKey) throw new Error("blocked");
+      return set.call(this, k, v);
+    });
+    await tab.out();
+    expect(saved().empty).toBe(true);
+    expect(tab.auth().storageProblem).toBe("unavailable");
+  });
+
+  it("marker removal failure leaves the tab suppressed and reports storage failure", async () => {
+    localStorage.setItem(key, record({ managed }));
+    sessionStorage.setItem(intentKey, binding);
+    const remove = Storage.prototype.removeItem;
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(k) {
+      if (k === intentKey) throw new Error("blocked");
+      remove.call(this, k);
+    });
+    const tab = mount();
+    await act(async () => {});
+    expect(tab.auth()).toMatchObject({ signedIn: false, storageProblem: "unavailable" });
+    expect(saved().empty).toBe(true);
+    expect(sessionStorage.getItem(intentKey)).toBe(binding);
+  });
+
+  it("matching intent retries before spending a single-use link", async () => {
+    localStorage.setItem(key, record({ managed }));
+    sessionStorage.setItem(intentKey, binding);
+    render(<MagicLinkLanding token="synthetic" />);
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    try { await act(async () => fireEvent.click(screen.getByRole("button", { name: "Continue" }))); }
+    finally { spy.mockRestore(); }
+    expect(fetch).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(intentKey)).toBe(binding);
+    expect(saved().managed).toEqual(managed);
+  });
+
+  it("failed tombstone retains intent for another reload", async () => {
+    localStorage.setItem(key, record({ managed }));
+    const set = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(k, v) {
+      if (k === key) throw new Error("blocked");
+      return set.call(this, k, v);
+    });
+    const tab = mount();
+    await tab.out();
+    expect(sessionStorage.getItem(intentKey)).toBe(binding);
+    tab.unmount();
+    spy.mockRestore();
+    const reload = mount();
+    expect(reload.auth().signedIn).toBe(false);
+    await act(async () => {});
+    expect(saved().empty).toBe(true);
+    expect(sessionStorage.getItem(intentKey)).toBeNull();
+  });
+});
+
+describe("forced reload with a queued sign-out", () => {
+  let pending;
+  beforeEach(() => {
+    pending = [];
+    vi.stubGlobal("navigator", { locks: { request: (_, fn) => new Promise((resolve, reject) =>
+      pending.push(() => Promise.resolve().then(fn).then(resolve, reject))) } });
+  });
+
+  it.each(["cabin", "managed", "legacy"])("%s intent contains only the expected binding or a sentinel", async type => {
+    if (type === "legacy") residue();
+    else localStorage.setItem(key, record(type === "cabin" ? { cabin } : { managed }));
+    const tab = mount();
+    const before = { ...localStorage };
+    await tab.out();
+    expect({ ...sessionStorage }).toEqual({ [intentKey]: type === "legacy" ? "legacy" : binding });
+    expect({ ...localStorage }).toEqual(before);
+    tab.unmount();
+    const reload = mount();
+    expect(reload.auth().signedIn).toBe(false);
+    expect(pending).toHaveLength(type === "legacy" ? 1 : 2);
+    if (type !== "legacy") {
+      expect(reload.auth().signOutPending).toBe(true);
+      await act(async () => { await pending.pop()(); });
+      expect(saved().empty).toBe(true);
+      expect(sessionStorage.getItem(intentKey)).toBeNull();
+    } else {
+      expect({ ...localStorage }).toEqual(before);
+      expect(reload.auth().signOutPending).toBe(false);
+      // The original live writer still has its snapshot. A competing viewer
+      // must defeat it even if the browser happens to let it finish.
+      localStorage.setItem("cabinSessionToken", "winner");
+    }
+    // Settle the original request too, simulating a late callback.
+    await act(async () => { await pending.shift()(); });
+    expect(fetch).not.toHaveBeenCalled();
+    if (type === "legacy") expect(localStorage.getItem("cabinSessionToken")).toBe("winner");
+  });
+
+  it("a replacement while retry waits wins without adoption or revocation", async () => {
+    localStorage.setItem(key, record({ cabin }));
+    sessionStorage.setItem(intentKey, binding);
+    const tab = mount();
+    const winner = JSON.stringify({ rev: 7, nonce: "new", cabin });
+    localStorage.setItem(key, winner);
+    await act(async () => { await pending.shift()(); });
+    expect(tab.auth().signedIn).toBe(false);
+    expect(localStorage.getItem(key)).toBe(winner);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("a newer private intent cancels a queued retry even when the record still matches", async () => {
+    localStorage.setItem(key, record({ managed }));
+    sessionStorage.setItem(intentKey, binding);
+    const tab = mount();
+    const newer = JSON.stringify([8, "new"]);
+    sessionStorage.setItem(intentKey, newer);
+    await act(async () => { await pending.shift()(); });
+    expect(tab.auth().signedIn).toBe(false);
+    expect(sessionStorage.getItem(intentKey)).toBe(newer);
+    expect(saved().managed).toEqual(managed);
+  });
+
+  it("a late operation cannot erase newer private intent", async () => {
+    localStorage.setItem(key, record({ managed }));
+    const tab = mount();
+    await tab.out();
+    const newer = JSON.stringify([8, "new"]);
+    sessionStorage.setItem(intentKey, newer);
+    await act(async () => { await pending.shift()(); });
+    expect(saved().managed).toEqual(managed);
+    expect(sessionStorage.getItem(intentKey)).toBe(newer);
   });
 });
