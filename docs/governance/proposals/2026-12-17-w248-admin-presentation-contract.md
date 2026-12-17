@@ -12,24 +12,24 @@ One future implementation slice: a separate, administrator-only, read-only route
 
 **C1. Separate surface.** A new route (name chosen at implementation) and a card beside the recovery card. The recovery view, its `state` word and its banner conditions are unchanged. Job status, alert state and component health are three separate things and none is derived from another.
 
-**C2. Gate.** Administrator only. Every other role, including none, gets 403 and the probe is never called. Demo policy DENY. Class-level `@CrossOrigin`. Read only: the route creates, writes and touches nothing.
+**C2. Gate.** Administrator only. A signed-in non-administrator gets 403 and the probe is never called. An anonymous caller may get 401 from the session interceptor before the role check is reached; either refusal is acceptable and neither calls the probe. Demo policy DENY. Class-level `@CrossOrigin`. Read only: the route creates, writes and touches nothing.
 
 **C3. Latest record only.** One object per job, `hourlyExport` first. The marker holds one record, so no history is shown.
 
-**C4. Fields, exact set.** `job`, `state`, `attemptAt`, `completedAt`, `lastSuccessAt` (UTC ISO-8601, null when absent), `attemptAgeSeconds` (from the attempt time, never from file mtime), `schedule`, `evidenceKind` (fixed text "job marker"), `scope` (fixed text, see C7), `placeholders` (see C6). No path, host name, raw marker text, row count or payload. A test asserts the exact key set.
+**C4. Fields, exact set.** `job`, `state`, `lastOutcome` (nullable: RUNNING, QUIET, WRITTEN or FAILED as the marker recorded it, null when no record was read), `attemptAt`, `completedAt`, `lastSuccessAt` (UTC ISO-8601, null when absent), `attemptAgeSeconds` (from the attempt time, never from file mtime), `schedule`, `evidenceKind` (fixed text "job marker"), `scope` (fixed text, see C7), `placeholders` (see C6). No path, host name, raw marker text, row count or payload. A test asserts the exact key set.
 
 **C5. States and card lines.** Server sends the state word; the UI maps it to the line below. UTC ISO from the server is shown in local time by the UI, as the recovery widget does.
 
 | State | Card line | Notes |
 |---|---|---|
-| quiet | Ran on time. No new rows to write. | Normal. Not "healthy". |
-| written | Ran on time. Wrote rows. | Says the job ran, nothing about completeness. |
+| quiet | Run completed. No new rows to write. | Normal. Not "healthy". A late attempt for the current hour also qualifies; the card does not claim it ran on the hour. |
+| written | Run completed. Wrote rows. | Says the job ran, nothing about completeness. Same late-attempt rule as quiet. |
 | running | Running now, started <time>. | Inside the runtime limit. |
-| awaiting | This hour's run has not started yet. | Inside the grace window only. Neutral colour. |
-| overdue | No run recorded for an hour that is due. | Counted from the attempt. Last outcome stays visible. |
+| awaiting | No attempt recorded yet for this hour. | Inside the grace window only. Neutral colour. Says what the record shows, not that the job has not started. |
+| overdue | No run recorded for an hour that is due. Last outcome: <lastOutcome>. | Counted from the attempt. The last recorded outcome stays visible, including FAILED. |
 | failed | Last run failed. Last success: <time or "none seen">. | Last success shown beside, never replaced. |
 | stalled | A run started <time> and has not finished. | RUNNING past the runtime limit. |
-| unknown | Cannot tell. No readable job record. | Absent, malformed, unsafe path, changed while read, future-dated or unexpected schedule. Never shown as ok or as off. |
+| unknown | Cannot tell. No readable job record. | The job may have run: publishing the marker can fail, so a missing or stale record is not proof the job did not run. Absent, malformed, unsafe path, changed while read, future-dated or unexpected schedule. Never shown as ok or as off. |
 | disabled | Turned off in configuration. | Only from an explicit setting or the `-` schedule sentinel. Never from a missing file. |
 
 Alarm colour only for failed, stalled and overdue.
@@ -38,17 +38,17 @@ Alarm colour only for failed, stalled and overdue.
 
 **C7. Fixed footer on every state.** "Shows whether the job ran. It does not show that the backup is complete." Wording such as "backed up", "protected" or "recovered" is forbidden anywhere on the card.
 
-**C8. Failure handling.** If the route fails (non-403), the card says "The hub could not read the job status." and shows no state. A 403 is quiet for non-administrators, as in the recovery widget.
+**C8. Failure handling.** If the route fails (not 401 or 403), the card says "The hub could not read the job status." and shows no state. A 401 or 403 is quiet for non-administrators, as in the recovery widget.
 
 ## Acceptance tests (all new, hosted CI)
 
-1. Every non-admin role and no role: 403, probe never called.
+1. Every signed-in non-admin role: 403, probe never called. Anonymous: 401 (interceptor) or 403, probe never called.
 2. Admin: 200, exact key set from C4, nothing else.
 3. Demo classification (`DemoAccessTest.everyMappedGetRouteIsClassified`) and `RestControllerCorsGuardTest` pass with the new route; `RoleMatrixTest` has an ADMIN row.
 4. A response built from a path-like root, a raw marker and a host name contains none of them.
-5. One backend state test per C5 state, including running, unknown (each cause), disabled (explicit and sentinel, not absent).
+5. One backend state test per C5 state, including running, unknown (each cause), disabled (explicit and sentinel, not absent). An OVERDUE case whose last recorded outcome is FAILED returns `state` overdue with `lastOutcome` FAILED and the card shows both. A null record gives `lastOutcome` null.
 6. Observing twice leaves the archive directory unchanged (no write, no marker creation).
-7. UI: one render test per state, the C6 details block, the C7 footer on every state, quiet 403, and the C8 error line.
+7. UI: one render test per state, the C6 details block, the C7 footer on every state, quiet 401 and 403, the OVERDUE line naming its last outcome, and the C8 error line.
 8. Static check: the card source contains none of the C7 forbidden words.
 
 ## Does not change, does not claim
