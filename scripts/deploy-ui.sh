@@ -8,11 +8,26 @@
 # PIN_CHECK, if set, is a script run after the build and before `up`; if it fails, nothing is replaced.
 # A failed build stops before anything is replaced. A failed `up` or health check redeploys the previous images
 # through docker compose, and the script still exits non-zero.
+# REQUIRE_PREVIOUS, if set, is a comma-separated list of services (family-hub, cabin-ui) that must have a verified
+# rollback image: the deploy stops before the build if a listed service's running image cannot be identified, or
+# if `<service>:previous` does not read back as that same image. Unset or empty keeps the default, which warns and
+# deploys without a rollback image. Any other value is rejected before Docker is called.
 set -euo pipefail
 
 INFRA_DIR=${1:?compose directory}
 TAG=${2:?image tag}
 SERVICES=(family-hub cabin-ui)
+REQUIRED=()
+if [ -n "${REQUIRE_PREVIOUS:-}" ]; then
+  IFS=, read -ra REQUIRED <<<"$REQUIRE_PREVIOUS"
+  for s in "${REQUIRED[@]}"; do
+    case " ${SERVICES[*]} " in
+      *" $s "*) [ -n "$s" ] ;;
+      *) echo "::error::REQUIRE_PREVIOUS is invalid: '$s'. Expected a comma-separated list of: ${SERVICES[*]}" >&2; exit 2 ;;
+    esac
+  done
+fi
+required() { case ",${REQUIRE_PREVIOUS:-}," in *",$1,"*) return 0 ;; esac; return 1; }
 TRIES=${HEALTH_TRIES:-30}
 PAUSE=${HEALTH_SLEEP:-2}
 
@@ -66,7 +81,9 @@ image_inspect() {
   exit 2
 }
 
-# Prints a reference that names the image this container is running, or returns 1.
+# Prints "<reference> <identity> <platform>" for the image this container is running, or returns 1. The identity is
+# what a later read-back of the saved tag must equal: the image id (classic store, platform "-") or the platform
+# manifest digest (containerd store).
 # Classic image store: the container's .Image is an image id. containerd image store (the M920q): .Image cannot be
 # inspected at all ("No such image", found on the first real run), so accept the name the container was created
 # from, but only when that name still resolves to the very platform manifest the container runs. A tag that has
@@ -75,27 +92,50 @@ running_image_ref() {
   local name=$1 id ref manifest platform found rc
   id=$(docker inspect --format '{{.Image}}' "$name" 2>/dev/null) || return 1
   rc=0; image_inspect --format '{{.Id}}' "$id" >/dev/null || rc=$?
-  [ $rc -eq 0 ] && { echo "$id"; return 0; }
+  [ $rc -eq 0 ] && { echo "$id $id -"; return 0; }
   [ $rc -eq 1 ] || exit "$rc"
   ref=$(docker inspect --format '{{.Config.Image}}' "$name" 2>/dev/null) || return 1
   read -r manifest platform < <(docker inspect --format     '{{.ImageManifestDescriptor.digest}} {{.ImageManifestDescriptor.platform.os}}/{{.ImageManifestDescriptor.platform.architecture}}'     "$name" 2>/dev/null) || return 1
   [ -n "$ref" ] && [[ $manifest == sha256:* ]] || return 1
   rc=0; found=$(image_inspect --platform "$platform" --format '{{.Id}}' "$ref") || rc=$?
   [ $rc -le 1 ] || exit "$rc"
-  [ $rc -eq 0 ] && [ "$found" = "$manifest" ] && { echo "$ref"; return 0; }
+  [ $rc -eq 0 ] && [ "$found" = "$manifest" ] && { echo "$ref $manifest $platform"; return 0; }
   return 1
 }
 
+# Does `<service>:previous` now resolve to the identity just captured? Same read as running_image_ref: the platform
+# manifest where the containerd store needed it, the image id otherwise. A Docker failure stops the deploy.
+previous_matches() {
+  local name=$1 identity=$2 platform=$3 got rc=0
+  if [ "$platform" = - ]; then got=$(image_inspect --format '{{.Id}}' "$name:previous") || rc=$?
+  else got=$(image_inspect --platform "$platform" --format '{{.Id}}' "$name:previous") || rc=$?; fi
+  [ $rc -le 1 ] || exit "$rc"
+  [ $rc -eq 0 ] && [ "$got" = "$identity" ]
+}
+
 # Keep the images that are running now under a fixed tag, before anything is built. A service whose running image
-# cannot be named is deployed anyway, without a rollback image, and is left out of any rollback.
+# cannot be named is deployed anyway, without a rollback image, and is left out of any rollback, unless it is
+# listed in REQUIRE_PREVIOUS, which refuses to go on without a verified one.
 HAVE_PREVIOUS=()
 for s in "${SERVICES[@]}"; do
-  rc=0; ref=$(running_image_ref "$s") || rc=$?
+  rc=0; captured=$(running_image_ref "$s") || rc=$?
   [ $rc -le 1 ] || exit "$rc"
   if [ $rc -eq 0 ]; then
+    read -r ref identity platform <<<"$captured"
     docker tag "$ref" "$s:previous"
+    if required "$s"; then
+      if ! previous_matches "$s" "$identity" "$platform"; then
+        echo "::error::refusing to deploy: $s:previous does not match the running image ($identity). Nothing was built or replaced." >&2
+        exit 1
+      fi
+      if [ "$platform" = - ]; then where=; else where=" ($platform)"; fi
+      echo "rollback capture verified: $s:previous = $identity$where"
+    fi
     HAVE_PREVIOUS+=("$s")
     echo "previous $s image: $ref"
+  elif required "$s"; then
+    echo "::error::refusing to deploy: $s has no identifiable running image, so it would have no rollback image. Nothing was built or replaced." >&2
+    exit 1
   else
     echo "::warning::no rollback image for $s: its running image cannot be named. If $s:previous exists it is older; do not use it."
   fi
