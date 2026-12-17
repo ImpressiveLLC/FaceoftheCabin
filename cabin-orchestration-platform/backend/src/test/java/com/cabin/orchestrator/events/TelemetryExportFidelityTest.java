@@ -216,7 +216,7 @@ class TelemetryExportFidelityTest {
 
         assertEquals(List.of("np"), out.ids());
         assertTrue(out.rows().get(0).get("payload").isObject() && out.rows().get(0).get("payload").isEmpty(),
-            "limitation: a row with no payload becomes {} (the archive writer refuses such a row)");
+            "limitation: a file row with a missing payload becomes {}. The archive writer (storedJson) also writes {} for a null or blank payload, and fails only on malformed non-blank JSON");
     }
 
     // ---- row g: month edges ----
@@ -230,15 +230,25 @@ class TelemetryExportFidelityTest {
         legacy(dir, "2026-11-02",
             line("l-start", "2026-10-01T00:00:00Z", "{\"t\":1}"),
             line("l-end", "2026-11-01T00:00:00Z", "{\"t\":1}"));
+        Path segStart = dir.resolve("incremental/v2/2026-10-01");
+        Files.createDirectories(segStart);
+        Files.writeString(segStart.resolve("batch-a.jsonl"), line("s-start", "2026-10-01T00:00:00Z", "{\"t\":1}") + "\n");
+        Path segLast = dir.resolve("incremental/v2/2026-10-31");
+        Files.createDirectories(segLast);
+        Files.writeString(segLast.resolve("batch-a.jsonl"), String.join("\n",
+            line("s-last", "2026-10-31T23:59:59.999Z", "{\"t\":1}"),
+            line("s-end-misfiled", "2026-11-01T00:00:00Z", "{\"t\":1}")) + "\n");
 
         Out oct = run(service(dir), OCT);
-        assertEquals(List.of("a-start", "a-last", "l-start").stream().sorted().toList(), oct.ids().stream().sorted().toList());
+        assertEquals(List.of("a-last", "a-start", "l-start", "s-last", "s-start"), oct.ids().stream().sorted().toList());
 
-        // the row dated exactly 2026-11-01 sits in the October archive file and the November request never opens that file
+        // November finds l-end through its normal scan of the 2026-11-02 legacy file (October reached l-start through the
+        // seven-day lookahead). The rows dated 2026-11-01 inside the October archive file and the 2026-10-31 segment are
+        // found by no month request: November never opens either.
         Out nov = run(service(dir), range("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z"));
         assertEquals(List.of("l-end"), nov.ids(),
-            "limitation: a row misfiled in the previous month's archive file is found by no month request (l-end is found only through the legacy lookahead)");
-        assertTrue(!nov.ids().contains("a-end"));
+            "limitation: a row misfiled in the previous month's archive file or v2 day directory is found by no month request");
+        assertTrue(!nov.ids().contains("a-end") && !nov.ids().contains("s-end-misfiled"));
     }
 
     // ---- row i: links and non-regular files in the LEGACY tier ----
