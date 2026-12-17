@@ -28,3 +28,32 @@ Proposed D19 -- Local telemetry backup / log-shipping for cabin_event's hot tier
   
 **Confirmed live, deployed (2026-09-14):** `deploy-cabin-backend.yml` ran `mvn test` for real in CI this time -- green, image built, health check passed, `cabin-backend` redeployed successfully. Option A's own code is now genuinely live on the M920q, not just merged to `main`. **Not yet ratified by Cowork** on the original D19 implementation shape (Options A+B) -- unaffected by this fix, which was purely about the test gate.
 
+
+## Evidence addendum (2026-12-17, W-115)
+
+Everything above this heading is the original text, unchanged. This addendum is evidence only. It ratifies nothing, changes no status and authorizes no implementation. Status stays `implemented - awaiting ratification`. Each line says how it is known: read in the repository, run in a synthetic test, or not observed.
+
+**1. Defaults versus configuration.**
+- The text above says the monthly archive takes only rows 3 or more months old. That is the class default (`@Value("${cabin.telemetryArchival.hotRetentionMonths:3}")` in `TelemetryArchivalService`). `application.yml` line 220 sets `hotRetentionMonths: ${TELEMETRY_ARCHIVAL_HOT_MONTHS:36}`. I found no override in the repository's compose files, so the repository-configured window is 36 months. The host environment was not observed. (Read in the repository: Code, #656 7805355976; rechecked by Cowork.)
+- The agent keeps raw files 30 days by default and prunes by filename date. Nothing prunes `incremental/`. (Read: Code, 7805355976 and 7806346884.)
+
+**2. Hourly incremental copy (Option A) and the #932 HOLD.**
+- The hourly export selects rows with `time > since` on event time. A row committed after a run with a time at or before the watermark, including an equal timestamp, is never exported. The javadoc claim that a missed run never drops rows holds only for in-order inserts. (Read: Code, 7805355976.)
+- Reproduced in a synthetic PostgreSQL run, 50051924455, on PR #932 head `0a30707a`: three late commits were present in the database and absent from the hourly output, with exactly three failures, zero errors and one skip. (Codex, 7805915352.) This is a coverage defect. No live loss is established.
+- #932 is a draft that is intentionally red and must not be merged. The hourly code is unchanged. Codex owns the durable selection and retrieval design.
+
+**3. Monthly cleanup (PR #934, merged `3e1a60b7`) is a separate path from the hourly copy.**
+- Before: after the monthly gzip was published, one range DELETE could remove an unarchived row committed after selection. After: it deletes only the selected TELEMETRY event IDs whose PostgreSQL `xmin` still matches the selected version, in batches of at most 1,000, with no range fallback.
+- Evidence: a local red run on the original service (34 tests, two failures; a late insert, a same-ID replacement and a provenance update all disappeared), then green (24 archival and 10 export tests) on a disposable PostgreSQL 16.4. Hosted backend run 50057598817 was healthy with 2,422 tests reported, zero failures and one unrelated skip, and archival 24/24 and export 10/10 passed. (PR #934 body; Codex, 7806774409.)
+- Limits stated by the PR: it assumes one monthly publisher; `xmin` is a short-lived check that can wrap or be reused; file publication and the database commit are separate, with no fsync or power-loss guarantee; the full month is held in memory; no production-scale timing. No production cleanup was exercised manually.
+- It does not backfill historical files and does not fix the hourly omission in section 2. Existing month files still skip later passes, so a surviving late or changed row can stay live indefinitely, and an archive-first download can mask a later version with the same ID.
+
+**4. Local copies versus restore guarantees (read in the repository only; Code, 7806346884).**
+- The incremental files and the agent files are single copies on the `/storage` disk. `backup-modular` does not take `/storage/archives/cabin_event` or `/storage/telemetry-backup` as a source, and `/storage/backups` is on the same disk, not an independent one.
+- No checksum or manifest covers these files. If they were ever added to a snapshot, rsync's default size-and-mtime check would recopy an appended file but not a same-size, same-mtime edit.
+- The restore contract is prose only (the D19 "Recovery procedure" in `docs/MAINTENANCE.md`): there is no restore script, no restore test, and nothing checks that an incremental line round-trips into `cabin_event`.
+- The tested restore path is the database one, `cabin-pg-dump` and `cabin-pg-restore-check`. The repository does not install them and they need Nate's go (W-223). Whether they are installed is unknown.
+- Monitoring: the recovery heartbeat sees backup timers as active or not, not whether a run succeeded. Nothing found checks incremental file freshness, watermark age, agent liveness or that any copy restores. The Option B agent has no tests and subscribes at QoS 0 with no offline queue, so "every message" is best effort across a reconnect.
+- Not observed: host install state of the agent and the pg timers, the contents of `/storage/cabin`, and any second disk or off-box copy (Option C remains deferred).
+
+**5. Still open, none decided here:** the durable hourly selection design (Codex), a restore proof for these files, liveness checks, Option C, and the ratification itself.
