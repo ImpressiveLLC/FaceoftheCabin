@@ -6,9 +6,9 @@ telemetry-YYYY-MM.jsonl.gz (or .csv.gz and so on, see --format) in --out-dir. St
 
 Resume-safe: each month is first written to a .part file and renamed only after it has been read back
 completely (gzip files are decompressed to the end and their lines counted), so a finished file is always
-whole. Run the same command again after an interruption and finished months are skipped; the month that was
-in flight is fetched again. A month that was still in progress when it was downloaded (the current month) is
-fetched again on the next run too. manifest.tsv records month, rows, bytes and sha256 of each finished file.
+checked before publication. Reruns verify the request and file digest before skipping closed months.
+Open months can advance. Keep .telemetry-resume.json and manifest.tsv with the files. Use a fresh --out-dir
+for historical corrections, changed selections, legacy downloads or inconsistent publication metadata.
 
 Credentials: an administrator CabinSession token, from the environment (CABIN_SESSION_TOKEN) or a file
 (--token-file). It is never taken from the command line, so it does not land in shell history or a process list,
@@ -23,12 +23,14 @@ import datetime
 import gzip
 import hashlib
 import http.client
+import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 DEFAULT_BASE_URL = "https://api.unicornpingpong.com"
 CHUNK = 1024 * 1024
@@ -92,6 +94,15 @@ def download(url, token, scheme, part_path, timeout):
     size = 0
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp, open(part_path, "wb") as out:
+            if resp.status == 206:  # This client never requests a byte range.
+                raise FatalError("HTTP 206")
+            lengths = resp.headers.get_all("Content-Length", [])
+            expected = None
+            if lengths:
+                value = lengths[0].strip(" \t")
+                if len(lengths) != 1 or not value.isascii() or not value.isdecimal():
+                    raise ValueError("invalid Content-Length")
+                expected = int(value)
             while True:
                 block = resp.read(CHUNK)
                 if not block:
@@ -99,12 +110,13 @@ def download(url, token, scheme, part_path, timeout):
                 out.write(block)
                 digest.update(block)
                 size += len(block)
+            if expected is not None and size != expected:
+                raise ValueError("response size differs from Content-Length")
     except urllib.error.HTTPError as e:
+        e.close()
         if e.code == 429 or e.code >= 500:
             raise  # retryable
-        if e.code in (401, 403):
-            raise FatalError("HTTP %d: the server refused this credential (an administrator CabinSession token is required)" % e.code)
-        raise FatalError("HTTP %d from the export endpoint: %s" % (e.code, e.read(300).decode("utf-8", "replace")))
+        raise FatalError("HTTP %d" % e.code) from None
     return size, digest.hexdigest()
 
 
@@ -112,6 +124,8 @@ def verify(part_path, fmt):
     """Read the file back completely. Returns the number of data rows, or raises ValueError if it is not whole."""
     rows = 0
     if fmt.endswith(".gz"):
+        if os.path.getsize(part_path) == 0:
+            raise ValueError("missing gzip member")
         with gzip.open(part_path, "rb") as f:  # reads to the end, so a cut-off file fails here
             for _ in f:
                 rows += 1
@@ -124,9 +138,93 @@ def verify(part_path, fmt):
     return rows
 
 
-def is_current(path, chunk_end):
-    """A finished file is reusable only if it was written after the month it covers had ended."""
-    return os.path.isfile(path) and os.path.getmtime(path) >= chunk_end.timestamp()
+RESUME_FILE = ".telemetry-resume.json"
+
+
+def scope_hash(args):
+    # Months in one directory can be concatenated, even if two runs never overlap.
+    # Earlier draft indexes could authenticate a truncated download against its own hash.
+    scope = ["length-checked-v1", args.base_url.rstrip("/"), args.device_id or "", args.field or ""]
+    return hashlib.sha256(json.dumps(scope).encode("utf-8")).hexdigest()
+
+
+def request_hash(args, start, end, closed):
+    # Hash exactly the request sent, without the Authorization header. Never persist the URL.
+    identity = [request_url(args, start, end), closed]
+    return hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest()
+
+
+def file_hash(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(CHUNK), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def manifest_text(records):
+    lines = ["month\trows\tbytes\tsha256\tfile\n"]
+    for name, entry in sorted(records.items()):
+        lines.append("%s\t%d\t%d\t%s\t%s\n" % (
+            name[10:17], entry["rows"], entry["bytes"], entry["sha256"], name))
+    return "".join(lines)
+
+
+def preflight(args, chunks):
+    """Plan every month before touching output. Never adopt a file based on its name or mtime."""
+    root = args.out_dir
+    index = os.path.join(root, RESUME_FILE)
+    manifest = os.path.join(root, "manifest.tsv")
+    records = {}
+    if os.path.lexists(index):
+        with open(index, encoding="utf-8") as f:
+            state = json.load(f)
+        if state["scope"] != scope_hash(args):
+            raise ValueError
+        records = state["files"]
+        if not isinstance(records, dict):
+            raise ValueError
+    if os.path.isdir(root):
+        for name in os.listdir(root):
+            if (name.startswith("telemetry-") and name.endswith((".jsonl", ".csv", ".jsonl.gz", ".csv.gz"))
+                    and name not in records):
+                raise ValueError
+    if os.path.lexists(manifest):
+        with open(manifest, encoding="utf-8") as f:
+            if f.read() != manifest_text(records):
+                raise ValueError
+    elif records:
+        raise ValueError
+
+    plan = []
+    for label, start, end, month_end in chunks:
+        name = "telemetry-%s.%s" % (label, args.format)
+        final = os.path.join(root, name)
+        skip = False
+        if name in records:
+            entry = records[name]
+            previous_end = parse_day(entry["to"])
+            if (type(entry["closed"]) is not bool
+                    or not start < previous_end <= end
+                    or (entry["closed"] and previous_end != end)
+                    or entry["request"] != request_hash(args, start, previous_end, entry["closed"])
+                    or not os.path.isfile(final) or os.path.islink(final)
+                    or os.path.getsize(final) != entry["bytes"]
+                    or file_hash(final) != entry["sha256"]):
+                raise ValueError
+            skip = entry["closed"]
+        elif os.path.lexists(final):
+            raise ValueError
+        plan.append((label, start, end, month_end, name, skip))
+    return records, plan
+
+
+def publish_text(path, text):
+    if os.path.lexists(path + ".part"):
+        os.remove(path + ".part")
+    with open(path + ".part", "x", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(path + ".part", path)
 
 
 def main(argv=None):
@@ -151,22 +249,25 @@ def main(argv=None):
         start = parse_day(args.start) if args.start else today.replace(year=today.year - 4, month=1, day=1)
         if start >= end:
             raise FatalError("--from must be earlier than --to")
-    except (FatalError, ValueError, OSError) as e:
+    except FatalError as e:
         print("error: %s" % e, file=sys.stderr)
         return 2
+    except (ValueError, OSError):
+        print("error: invalid date or unreadable token", file=sys.stderr)
+        return 2
 
-    os.makedirs(args.out_dir, exist_ok=True)
-    manifest_path = os.path.join(args.out_dir, "manifest.tsv")
-    if not os.path.exists(manifest_path):
-        with open(manifest_path, "w", encoding="utf-8") as m:
-            m.write("month\trows\tbytes\tsha256\tfile\n")
+    try:
+        records, plan = preflight(args, month_chunks(start, end))
+        os.makedirs(args.out_dir, exist_ok=True)
+    except (KeyError, TypeError, ValueError, OSError):
+        print("error: incompatible or unverifiable export; preserve it and use a fresh --out-dir", file=sys.stderr)
+        return 2
 
     total_rows = 0
     fetched = skipped = 0
-    for label, chunk_start, chunk_end, month_end in month_chunks(start, end):
-        name = "telemetry-%s.%s" % (label, args.format)
+    for label, chunk_start, chunk_end, month_end, name, skip in plan:
         final = os.path.join(args.out_dir, name)
-        if is_current(final, month_end):
+        if skip:
             print("%s: already downloaded, skipped" % label)
             skipped += 1
             continue
@@ -174,13 +275,23 @@ def main(argv=None):
         url = request_url(args, chunk_start, chunk_end)
         for attempt in range(1, args.retries + 1):
             try:
-                if os.path.exists(part):
+                if os.path.lexists(part):
                     os.remove(part)
+                closed = time.time() >= month_end.timestamp()
                 size, sha = download(url, token, args.auth_scheme, part, args.timeout)
                 rows = verify(part, args.format)
                 os.replace(part, final)
-                with open(manifest_path, "a", encoding="utf-8") as m:
-                    m.write("%s\t%d\t%d\t%s\t%s\n" % (label, rows, size, sha, name))
+                records[name] = {
+                    "request": request_hash(args, chunk_start, chunk_end, closed),
+                    "to": chunk_end.strftime("%Y-%m-%d"), "closed": closed,
+                    "rows": rows, "bytes": size, "sha256": sha,
+                }
+                state = {"scope": scope_hash(args), "files": records}
+                try:
+                    publish_text(os.path.join(args.out_dir, RESUME_FILE), json.dumps(state, sort_keys=True))
+                    publish_text(os.path.join(args.out_dir, "manifest.tsv"), manifest_text(records))
+                except OSError:
+                    raise FatalError("metadata publication interrupted; preserve output and use a fresh --out-dir")
                 print("%s: %d rows, %d bytes, sha256 %s" % (label, rows, size, sha[:12]))
                 total_rows += rows
                 fetched += 1
@@ -188,8 +299,9 @@ def main(argv=None):
             except FatalError as e:
                 print("error: %s" % e, file=sys.stderr)
                 return 1
-            except (urllib.error.URLError, http.client.HTTPException, OSError, EOFError, ValueError) as e:
-                print("%s: attempt %d/%d failed (%s)" % (label, attempt, args.retries, type(e).__name__), file=sys.stderr)
+            except (http.client.HTTPException, OSError, EOFError, ValueError, zlib.error) as e:
+                reason = "HTTP %d" % e.code if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+                print("%s: attempt %d/%d failed (%s)" % (label, attempt, args.retries, reason), file=sys.stderr)
                 if attempt == args.retries:
                     print("error: %s could not be downloaded; run the same command again to resume" % label, file=sys.stderr)
                     return 1
