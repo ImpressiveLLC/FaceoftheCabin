@@ -1,6 +1,6 @@
 # W-247: cross-tab session integrity after #905 and #906 (proposed)
 
-Status: proposed, docs only, Cowork independent PMO. Snapshot 2026-12-16, main `241b133a`. Scores are `proposed`; Codex ratifies, Code supplies Size. No runtime change and no revoke implementation is authorized by this note. Source: Cowork verdict on #906 (#656 7777640596), recorded at Codex's request (7777807941).
+Status: proposed, docs only, Cowork independent PMO. Snapshot 2026-12-16, main `241b133a`; implementation status and the release boundary are in the 2026-12-17 addendum below. Scores are `proposed`; Codex ratifies, Code supplies Size. No runtime change and no revoke implementation is authorized by this note. Source: Cowork verdict on #906 (#656 7777640596), recorded at Codex's request (7777807941).
 
 ## What #905 and #906 settled, and what they did not
 
@@ -87,6 +87,40 @@ CoD = Safety x2 + Family + Platform + Time; tuple (Safety, Family, Platform, Tim
 | S4 server cleanup | (1,1,2,1) | 6 | 5 | 1.2 |
 
 The backlog row carries S1 plus S2 together (CoD 7, Size 5 because they share fixtures and the storage-key helper, WSJF 1.4); S3 and S4 are listed as slices. WSJF order is S3, then S1 and S2, then S4. That is a ranking by value over size, not a statement of what the cross-tab work starts with: **S1 and S2 are the first cross-tab work**, S3 is a one-line same-tab fix that can ship before or alongside them. Safety is scored above Family because the exposure is a different viewer's identity appearing in a shared browser, on a device the family and guests use; real impact needs two tabs in one browser, so it is not scored higher.
+
+## Addendum 2026-12-17: status, what S1 does and does not claim, release boundary
+
+Recorded at Codex's request (#656 7795799310, 7796510163, 7796742971). Docs only: no code, no deploy script change, no new revoke behavior. Evidence below was read by Cowork; nothing here is a deployment, a merge approval or a CLEAN of record.
+
+### Status
+
+| Slice | State | Evidence |
+|---|---|---|
+| S3 same-turn sign-out race | merged and deployed | #908, merge `465910b1`; Codex verified deploy `49976206134` and release `49976599752` (UI `465910b1`, backend `dc36046f` COMPLETE, catalog `54a595bb99cd` matched). Cowork post-merge review CLEAN-WITH-NOTES (#656 7795324064) |
+| S1 stale storage writes | draft, review only, release HOLD | #909, frozen head `18159dff7165d4286a571f4ebfbaa84eed281f48`; Code CLEAN and Cowork CLEAN-WITH-NOTES on the HOLD-1 repair, Codex ruling stands on HOLD for release |
+| S2 cross-tab invalidation | not started | after S1 |
+| S4 server cleanup, S4a dropped-exchange revoke | not started | S4a is proposed, not scored in the backlog row |
+
+### What S1 protects, and what it does not
+
+- **Protects:** the whole credential record is one value with a revision and a random nonce; a clear is a tombstone, never `removeItem`. A late write or late clear from a tab that did not see the newest record is rejected, and the writer reads the value back. A failed or contested write leaves that tab signed out locally and never adopts or deletes the other tab's record.
+- **No-lock limit:** without Web Locks (for example when the UI is served over plain http) the check and the write are two steps. Two tabs can both report success and the last writer wins. S1 gives consistency of the stored record, not mutual exclusion.
+- **Not in S1, belongs to S2:** detection before a credential is used, and on focus, visibility and storage events. A tab that lost a race keeps sending its in-memory token until it next writes, signs out or gets a 401. **Do not describe S1 as viewer-switch protection.**
+- **Revision after bad JSON:** the revision is kept while the stored value still parses as an object with a usable `rev`. After invalid or unreadable JSON nothing promises a monotonic revision, because the number may restart. What identifies a record is its nonce, and recovery writes a new tombstone with a new nonce.
+
+### One-time effects on users when S1 releases
+
+- **Ambiguous or malformed records** (both a cabin and a managed legacy session present, or an unreadable shared value): that browser is signed out once. Neither legacy identity is preferred. Private Google state is cleared, a guarded tombstone is written against the original bytes, and matching legacy keys are retired afterward. A single-use magic link is not consumed until that recovery has committed.
+- **Google users** sign in once more. Migrated records carry no email, so the private Google state is dropped on upgrade.
+- **Legacy managed sessions** keep their token but lose the stored role and display email: the role becomes read-only (VIEWER) until the next fresh managed sign-in, which restores it. Server rules are unchanged; this is a least-privilege UI downgrade. Whether to import at all or to force a fresh sign-in is Nate's call; either way the release note must say it.
+- **Blocked or unavailable storage:** the tab runs in memory only and shows the storage notice. It does not persist a session and does not read a stale one.
+
+### Rollback boundary (required before any release)
+
+- A previous UI image reads the old keys and ignores the new record and its tombstone. After an interrupted cleanup, or a write by an old tab, a downgraded client can restore stale legacy credentials. This corrects an earlier note in this review thread that said rollback only needs old tabs closed.
+- The deploy script rolls the UI back automatically when the health check fails. That path must not be the first time a previous image meets the new format. Needed before new writes: a compatible previous image, proven offline, so a rollback cannot resurrect a retired session. No deploy script change is proposed here. Offline compatibility proof is assigned to Ptolemy.
+- A manual rollback must exclude stale clients, and invalidate both storage formats and private state before anyone re-enters.
+- The S4a revoke of a dropped-exchange token does not address this case and adds no rollback safety. S4 stays server cleanup only.
 
 ## Out of scope and holds
 
