@@ -3373,7 +3373,7 @@ describe("WorkflowRulesCard", () => {
       expect(screen.getByText(/target device no longer exists/)).toBeTruthy();
 
       fireEvent.click(screen.getByText("Choose replacement device"));
-      expect(screen.getByText("Backup valve")).toBeTruthy();
+      expect(await screen.findByRole("option", { name: "Backup valve" })).toBeTruthy();
       expect(screen.queryByText("Some sensor")).toBeNull();
     });
 
@@ -3417,6 +3417,7 @@ describe("WorkflowRulesCard", () => {
       await screen.findByText("⚠ Broken");
 
       fireEvent.click(screen.getByText("Choose replacement device"));
+      await screen.findByRole("option", { name: "Backup valve" });
       fireEvent.change(screen.getByDisplayValue("Choose a replacement…"), { target: { value: "z2m-backup_valve" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

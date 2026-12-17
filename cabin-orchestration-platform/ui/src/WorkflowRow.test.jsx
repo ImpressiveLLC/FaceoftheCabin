@@ -3,7 +3,7 @@
 // Synthetic workflows, devices and fetch only: no live calls, no credentials.
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act as flushReact, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { AppContext, WorkflowRulesCard } from "./App.jsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -28,10 +28,10 @@ function json(body, status = 200) {
   return Promise.resolve({ ok: status < 400, status, json: async () => body });
 }
 
-function setup(workflow, { signedIn = true, answer = () => json({}) } = {}) {
+function setup(workflow, { signedIn = true, answer = () => json({}), actions = () => json(vocabularyActions) } = {}) {
   const writes = [];
   vi.stubGlobal("fetch", vi.fn((url) => {
-    if (String(url).endsWith("/vocabulary/actions")) return json(vocabularyActions);
+    if (String(url).endsWith("/vocabulary/actions")) return actions(String(url));
     if (String(url).endsWith("/vocabulary/triggers")) return json([]);
     return json([]);
   }));
@@ -40,12 +40,14 @@ function setup(workflow, { signedIn = true, answer = () => json({}) } = {}) {
     return answer();
   });
   const onChanged = vi.fn();
-  const view = render(
+  const card = (row, list) => (
     <AppContext.Provider value={{ pendingRulesFocus: null, setPendingRulesFocus: vi.fn(), workflowsLoaded: true }}>
-      <WorkflowRulesCard workflows={[workflow]} auth={{ signedIn, authedFetch }} devices={devices} onChanged={onChanged} />
-    </AppContext.Provider>,
+      <WorkflowRulesCard workflows={[row]} auth={{ signedIn, authedFetch }} devices={list} onChanged={onChanged} />
+    </AppContext.Provider>
   );
-  return { writes, authedFetch, onChanged, view };
+  const view = render(card(workflow, devices));
+  const update = (row, list = devices) => view.rerender(card(row, list));
+  return { writes, authedFetch, onChanged, view, update };
 }
 const button = name => screen.getByRole("button", { name });
 const maybeButton = name => screen.queryByRole("button", { name });
@@ -196,13 +198,116 @@ describe("workflow row: replacing a broken target", () => {
     expect(maybeButton("Choose replacement device")).toBeNull();
   });
 
-  async function openPicker() {
-    const ctx = setup(workflowWith({ health: brokenHealth([act({ deviceExists: false })]) }));
+  const broken = workflowWith({ health: brokenHealth([act({ deviceExists: false })]) });
+  const choices = () => within(screen.getByRole("combobox")).getAllByRole("option").map(o => o.textContent);
+  const switches = ["Choose a replacement…", "Dehumidifier plug", "Basement plug"];
+
+  it("offers no devices while the action vocabulary is pending, then only matching devices", async () => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const ctx = setup(broken, { actions: () => pending });
     fireEvent.click(button("Choose replacement device"));
-    // The vocabulary arrives after the first render; capable devices need it.
-    await waitFor(() => expect(screen.getByDisplayValue("Choose a replacement…").options.length).toBeGreaterThan(1));
+    expect(choices()).toEqual(["Choose a replacement…"]);
+    expect(screen.getByRole("combobox").disabled).toBe(true);
+    expect(button("Save").disabled).toBe(true);
+    expect(screen.getByText("Loading replacement options…")).toBeTruthy();
+    expect(ctx.writes).toHaveLength(0);
+    release(json(vocabularyActions));
+    await waitFor(() => expect(choices()).toEqual(switches));
+  });
+
+  it.each([
+    ["request failed", () => Promise.reject(new Error("offline"))],
+    ["HTTP error", () => json(vocabularyActions, 503)],
+    ["missing definition", () => json([vocabularyActions[1]])],
+  ])("keeps replacements unavailable on %s", async (_, actions) => {
+    const ctx = setup(broken, { actions });
+    fireEvent.click(button("Choose replacement device"));
+    expect(await screen.findByText("Replacement options unavailable.")).toBeTruthy();
+    expect(choices()).toEqual(["Choose a replacement…"]);
+    expect(screen.getByRole("combobox").disabled).toBe(true);
+    expect(button("Save").disabled).toBe(true);
+    fireEvent.click(button("Save"));
+    expect(ctx.writes).toHaveLength(0);
+  });
+
+  it("allows all devices for a loaded definition without a capability constraint", async () => {
+    const ctx = setup(broken, { actions: () => json([{ ...vocabularyActions[0], requiresCapability: null }]) });
+    fireEvent.click(button("Choose replacement device"));
+    await waitFor(() => expect(choices()).toEqual([...switches, "Main valve"]));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "valve-1" } });
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(ctx.onChanged).toHaveBeenCalledTimes(1));
+    expect(ctx.writes[0].body).toEqual({ targetDeviceId: "valve-1" });
+  });
+
+  async function openPicker(options) {
+    const ctx = setup(broken, options);
+    fireEvent.click(button("Choose replacement device"));
+    await waitFor(() => expect(choices()).toEqual(switches));
     return ctx;
   }
+
+  it.each([
+    ["disappears", devices.slice(1)],
+    ["loses its capability", [{ ...devices[0], attributes: { capabilities: [] } }, ...devices.slice(1)]],
+  ])("drops the selection when a device %s, even if it later returns", async (_, changed) => {
+    const ctx = await openPicker();
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "plug-1" } });
+    expect(button("Save").disabled).toBe(false);
+    ctx.update(broken, changed);
+    expect(choices()).toEqual(["Choose a replacement…", "Basement plug"]);
+    expect(button("Save").disabled).toBe(true);
+    fireEvent.click(button("Save"));
+    ctx.update(broken);
+    expect(screen.getByRole("combobox").value).toBe("");
+    expect(button("Save").disabled).toBe(true);
+    expect(ctx.writes).toHaveLength(0);
+  });
+
+  it("requires a fresh choice when the action definition changes even if the same plug qualifies", async () => {
+    const other = { ...vocabularyActions[0], id: "other_switch" };
+    const ctx = await openPicker({ actions: () => json([...vocabularyActions, other]) });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "plug-2" } });
+    ctx.update(workflowWith({ health: brokenHealth([act({ deviceExists: false, actionDefinitionId: other.id })]) }));
+    expect(choices()).toEqual(switches);
+    expect(screen.getByRole("combobox").value).toBe("");
+    expect(button("Save").disabled).toBe(true);
+    expect(ctx.writes).toHaveLength(0);
+  });
+
+  it("ignores the previous API base's late response after the new base resolves", async () => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const actions = vi.fn().mockReturnValueOnce(pending).mockImplementation(() => json(vocabularyActions));
+    const ctx = setup(broken, { actions });
+    fireEvent.click(button("Choose replacement device"));
+    ctx.update({ ...broken, location: "home" });
+    await waitFor(() => expect(choices()).toEqual(switches));
+    await flushReact(async () => { release(json([{ ...vocabularyActions[0], requiresCapability: "valve" }])); });
+    expect(choices()).toEqual(switches);
+  });
+
+  it("discards the old API base's options and choice until the new definition loads", async () => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const actions = vi.fn().mockImplementationOnce(() => json(vocabularyActions)).mockReturnValue(pending);
+    const ctx = await openPicker({ actions });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "plug-2" } });
+    ctx.update({ ...broken, location: "home" });
+    expect(actions.mock.calls[1][0]).not.toBe(actions.mock.calls[0][0]);
+    expect(choices()).toEqual(["Choose a replacement…"]);
+    expect(button("Save").disabled).toBe(true);
+    fireEvent.click(button("Save"));
+    expect(ctx.writes).toHaveLength(0);
+    release(json([{ ...vocabularyActions[0], requiresCapability: "valve" }]));
+    await waitFor(() => expect(choices()).toEqual(["Choose a replacement…", "Main valve"]));
+    expect(button("Save").disabled).toBe(true);
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "valve-1" } });
+    fireEvent.click(button("Save"));
+    await waitFor(() => expect(ctx.onChanged).toHaveBeenCalledTimes(1));
+    expect(ctx.writes[0].url).toBe(actions.mock.calls[1][0].replace("vocabulary/actions", "workflows/wf-row/actions/wf-row-a0/retarget"));
+  });
 
   it("the picker lists only devices with the capability the action needs; Save waits for a choice", async () => {
     await openPicker();
@@ -238,9 +343,7 @@ describe("workflow row: replacing a broken target", () => {
 
   it("a server error body or status keeps the picker open and shows the message", async () => {
     const answers = [() => json({ error: "Device is not assigned" }, 400), () => json({}, 500)];
-    const ctx = setup(workflowWith({ health: brokenHealth([act({ deviceExists: false })]) }), { answer: () => answers.shift()() });
-    fireEvent.click(button("Choose replacement device"));
-    await waitFor(() => expect(screen.getByDisplayValue("Choose a replacement…").options.length).toBeGreaterThan(1));
+    const ctx = await openPicker({ answer: () => answers.shift()() });
     fireEvent.change(screen.getByDisplayValue("Choose a replacement…"), { target: { value: "plug-1" } });
     fireEvent.click(button("Save"));
     expect(await screen.findByText("Device is not assigned")).toBeTruthy();
@@ -274,5 +377,31 @@ describe("workflow row: focus request", () => {
     );
     expect(button("History")).toBeTruthy();
     expect(document.querySelector(".rule-row-focused")).toBeNull();
+  });
+});
+
+describe("workflow card: mounting", () => {
+  it("is mounted by the Rules panel registry", async () => {
+    const { RulesPanel } = await import("./App.jsx");
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(
+      <AppContext.Provider value={{ activeLocation: "cabin", activeAlertLocations: ["cabin"], activeAlerts: [], alertAcknowledgments: [],
+        refreshAlertAcknowledgments: vi.fn(), pendingRulesFocus: null, setPendingRulesFocus: vi.fn(), workflows: [workflowWith({})], workflowsLoaded: true }}>
+        <RulesPanel auth={{ signedIn: true, authedFetch: vi.fn(() => new Promise(() => {})), signIn: vi.fn() }} />
+      </AppContext.Provider>,
+    );
+    expect(await screen.findByText("Workflows")).toBeTruthy();
+    expect(button("+ New Workflow")).toBeTruthy();
+  });
+
+  it("keeps its state, not remounting, when the parent re-renders with new props", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => json([])));
+    const auth = { signedIn: true, authedFetch: vi.fn(() => json({})) };
+    const view = render(<WorkflowRulesCard workflows={[]} auth={auth} devices={devices} />);
+    fireEvent.click(button("+ New Workflow"));
+    await screen.findByRole("button", { name: "Save draft" });
+    view.rerender(<WorkflowRulesCard workflows={[workflowWith({})]} auth={{ ...auth }} devices={devices} />);
+    expect(maybeButton("Save draft")).toBeTruthy();
+    expect(screen.getByText("Row subject")).toBeTruthy();
   });
 });
