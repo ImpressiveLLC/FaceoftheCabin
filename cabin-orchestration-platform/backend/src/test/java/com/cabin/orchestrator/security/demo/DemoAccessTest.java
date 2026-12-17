@@ -4,6 +4,9 @@ import com.cabin.orchestrator.devices.model.ConfirmationSource;
 import com.cabin.orchestrator.devices.model.DeviceReportingRelationship;
 import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.devices.model.DeviceType;
+import com.cabin.orchestrator.locations.HubLocation;
+import com.cabin.orchestrator.locations.HubLocationService;
+import com.cabin.orchestrator.locations.LocationsController;
 import com.cabin.orchestrator.security.CabinAccessToken;
 import com.cabin.orchestrator.security.CabinAccessTokenService;
 import com.cabin.orchestrator.security.CabinAccessTokenStore;
@@ -251,63 +254,75 @@ class DemoAccessTest {
         assertEquals(before.get(3), out.get(3), "climate sensor row is unmodified");
     }
 
-    // ── W-115 / D22 R-DM-12: demo location JSON carries no internal service addresses ──
+    // ── W-115 / D22 R-DM-12: demo /api/locations is a dedicated projection, not a text scan ──
 
-    private static List<Map<String, Object>> syntheticLocations() {
-        Map<String, Object> cabin = new LinkedHashMap<>();
-        cabin.put("id", "cabin"); cabin.put("label", "Cabin");
-        cabin.put("apiBase", "https://api.example.test"); cabin.put("wsBase", "wss://api.example.test");
-        cabin.put("grafanaUrl", "http://grafana.internal.test:3002"); cabin.put("noderedUrl", "http://nodered.internal.test:1880");
-        cabin.put("haUrl", "http://ha.internal.test:8123"); cabin.put("frigateUrl", "http://frigate.internal.test:5000");
-        cabin.put("z2mUrl", "http://z2m.internal.test:8080"); cabin.put("familyHubUrl", "https://hub.example.test");
-        cabin.put("sortOrder", 0); cabin.put("active", true);
-        Map<String, Object> home = new LinkedHashMap<>(cabin);
-        home.put("id", "home"); home.put("label", "Home"); home.put("frigateUrl", null);
-        return List.of(cabin, home);
+    private static HubLocation location(String id, String label) {
+        return new HubLocation(id, label, "https://api.example.test", "wss://api.example.test",
+            "http://grafana.internal.test:3002", "http://nodered.internal.test:1880", "http://ha.internal.test:8123",
+            id.equals("home") ? null : "http://frigate.internal.test:5000", "http://z2m.internal.test:8080",
+            "https://hub.example.test", id.equals("home") ? 1 : 0, true, 11L, 22L);
+    }
+
+    private JsonNode locationsAs(boolean demo, Map<String, String> presence) throws Exception {
+        HubLocationService service = org.mockito.Mockito.mock(HubLocationService.class);
+        org.mockito.Mockito.when(service.list()).thenReturn(List.of(location("cabin", "Cabin"), location("home", "Home")));
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/locations");
+        if (demo) {
+            request.setAttribute(DemoAccessFilter.REQUEST_ATTR_DEMO_TOKEN_ID, "tok-1");
+            request.setAttribute(DemoAccessFilter.REQUEST_ATTR_DEMO_ROUTE_CLASS, DemoAccessPolicy.classify("/api/locations"));
+        }
+        Object body = new LocationsController(service).list(request);
+        // The response then passes through the redactor exactly as on the wire.
+        DemoRedactor redactor = new DemoRedactor(new DemoPresenceClassifier(null, null) {
+            @Override public Map<String, String> presenceDevices() { return presence; }
+        }, JSON);
+        Object out = redactor.beforeBodyWrite(body, null, null, null,
+            new org.springframework.http.server.ServletServerHttpRequest(request), null);
+        return JSON.valueToTree(out);
     }
 
     private static final List<String> SERVICE_URL_FIELDS =
         List.of("grafanaUrl", "noderedUrl", "haUrl", "frigateUrl", "z2mUrl", "familyHubUrl");
 
     @Test
-    void locationsIsClassifiedForRedactionNotPlainAllow() {
-        assertEquals(DemoAccessPolicy.RouteClass.ALLOW_REDACT, DemoAccessPolicy.classify("/api/locations"));
-    }
-
-    @Test
-    void demoLocationsDropEveryServiceAddressAndKeepThePublicFields() {
-        for (Map<String, String> hidden : List.of(presenceSet, Map.<String, String>of())) {
-            JsonNode out = DemoRedactor.redact(JSON.valueToTree(syntheticLocations()), hidden, new int[1]);
-            assertEquals(2, out.size());
-            for (JsonNode row : out) {
-                for (String field : SERVICE_URL_FIELDS) assertTrue(row.get(field).isNull(), field + " must be null for a demo viewer");
-                assertEquals("https://api.example.test", row.get("apiBase").asText());
-                assertEquals("wss://api.example.test", row.get("wsBase").asText());
-                assertTrue(row.get("active").asBoolean());
-            }
-            assertEquals("Cabin", out.get(0).get("label").asText());
-            assertFalse(out.toString().contains("internal.test"), "no internal address anywhere in the serialized body");
+    void demoLocationsCarryNoServiceAddressAndNoWebSocketBase() throws Exception {
+        JsonNode out = locationsAs(true, Map.of());
+        assertEquals(2, out.size());
+        for (JsonNode row : out) {
+            for (String field : SERVICE_URL_FIELDS) assertTrue(row.get(field).isNull(), field);
+            assertTrue(row.get("wsBase").isNull(), "wsBase is omitted for a demo caller");
+            assertEquals("https://api.example.test", row.get("apiBase").asText(), "apiBase stays: the demo UI routes through it");
+            assertTrue(row.get("active").asBoolean());
         }
+        assertEquals("Cabin", out.get(0).get("label").asText());
+        assertEquals(0, out.get(0).get("sortOrder").asInt());
+        assertEquals(1, out.get(1).get("sortOrder").asInt());
+        assertFalse(out.toString().contains("internal.test"));
+        assertFalse(out.toString().contains("wss://"));
     }
 
     @Test
-    void theDemoRedactorStripsLocationsOnTheDemoRouteAndLeavesEveryOtherCallerUntouched() {
-        DemoRedactor redactor = new DemoRedactor(new DemoPresenceClassifier(null, null) {
-            @Override public Map<String, String> presenceDevices() { return Map.of(); }
-        }, JSON);
-        List<Map<String, Object>> body = syntheticLocations();
+    void aPresenceDeviceNamedLikeAHostOrALabelDoesNotRewriteTheLocationRows() throws Exception {
+        // A hidden device called "api" must not touch the host inside apiBase, and one called "Cabin" must not touch the label.
+        JsonNode out = locationsAs(true, Map.of("camera.a", "api", "camera.b", "Cabin"));
+        assertEquals("https://api.example.test", out.get(0).get("apiBase").asText());
+        assertEquals("Cabin", out.get(0).get("label").asText());
+        assertFalse(out.toString().contains(DemoRedactor.HIDDEN_FOR_DEMO));
+    }
 
-        MockHttpServletRequest demo = new MockHttpServletRequest("GET", "/api/locations");
-        demo.setAttribute(DemoAccessFilter.REQUEST_ATTR_DEMO_ROUTE_CLASS, DemoAccessPolicy.RouteClass.ALLOW_REDACT);
-        Object redacted = redactor.beforeBodyWrite(body, null, null, null,
-            new org.springframework.http.server.ServletServerHttpRequest(demo), null);
-        assertFalse(JSON.valueToTree(redacted).toString().contains("internal.test"));
+    @Test
+    void authorizedLocationReadsAreUnchanged() throws Exception {
+        JsonNode out = locationsAs(false, Map.of("camera.a", "api"));
+        assertEquals("http://grafana.internal.test:3002", out.get(0).get("grafanaUrl").asText());
+        assertEquals("wss://api.example.test", out.get(0).get("wsBase").asText());
+        assertEquals("https://api.example.test", out.get(0).get("apiBase").asText());
+        assertEquals("http://frigate.internal.test:5000", out.get(0).get("frigateUrl").asText());
+        assertTrue(out.get(1).get("frigateUrl").isNull());
+    }
 
-        MockHttpServletRequest authorized = new MockHttpServletRequest("GET", "/api/locations");
-        Object same = redactor.beforeBodyWrite(body, null, null, null,
-            new org.springframework.http.server.ServletServerHttpRequest(authorized), null);
-        assertSame(body, same, "an authorized caller's response is returned as is");
-        assertTrue(JSON.valueToTree(same).toString().contains("grafana.internal.test"));
+    @Test
+    void locationsStaysAPlainAllowRouteSoTheTextScanNeverRunsOnIt() {
+        assertEquals(DemoAccessPolicy.RouteClass.ALLOW, DemoAccessPolicy.classify("/api/locations"));
     }
 
     @Test
