@@ -3,6 +3,27 @@
   "description": "Synthetic categories for AskContextBuilderMatcherTest. Invented words only: no question text, no alias and no keyword from any evaluation set.",
   "categories": [
     {
+      "id": "cat_guard",
+      "safetyTriggers": ["vexel glint"],
+      "contextDocuments": [
+        {"path": "ai-assistant/user-guide/syn.md", "section": "alpha-part", "audience": "household"},
+        {"path": "ai-assistant/user-guide/syn.md", "section": "beta-part", "audience": "administrator"}
+      ]
+    },
+    {
+      "id": "cat_signal",
+      "statusSection": true,
+      "keywordPatterns": ["drim plink"],
+      "requiresAny": ["flim torp"],
+      "contextDocuments": [
+        {"path": "ai-assistant/user-guide/syn.md", "section": "small-part", "audience": "household"}
+      ]
+    },
+    {
+      "id": "cat_spare",
+      "fallbackPatterns": ["zelp mork"]
+    },
+    {
       "id": "cat_alpha",
       "keywordPatterns": [
         "zorbit",
