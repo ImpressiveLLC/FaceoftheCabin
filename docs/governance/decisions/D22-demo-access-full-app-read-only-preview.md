@@ -63,3 +63,31 @@ The automation view (`/api/rules/**`) is `ALLOW_REDACT` on purpose: leak detecti
 
 ---
 
+
+## Addendum 2026-12-17 (W-115): deviations from this text and demo-exposure gaps
+
+Status: **proposed**, docs only. This addendum records what the shipped code does that differs from the text above, and the gaps found in the 2026-12-17 audit ([#656 comment 7802370190](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7802370190), corrected by [7802993023](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/656#issuecomment-7802993023)), as asked in Codex's note 7803573422. It ratifies nothing, sets no policy and says nothing about anonymous access (that stays Q-DM-3 and D14). State is as read on `main` c85d0823 and the PR heads named; it will go stale as those PRs move.
+
+### Deviations from the text above (shipped, not previously recorded)
+
+| Item | Text above | Shipped |
+|---|---|---|
+| R-DM-6 `reports_to` rule | `reports_to` includes `security_presence` or `occupancy` | Applied by measurement type (occupancy, contact, presence, motion) in `DemoPresenceClassifier`; its comment explains that the literal rule would hide leak sensors |
+| `/api/system/platform-info` | `ALLOW` in the route table | `DENY` (W-218: the controller is administrator-only) |
+| Added `ALLOW` entries | not listed | `/api/weather/outdoor-history` (public airport weather), `/api/devices/monitoring-preferences` (reads only; writes denied, tested) |
+| Added `DENY` entries | not listed | `/api/system/storage`, `/api/system/storage/trim`, `/api/system/recovery`, `/api/system/state-manifest`, `/api/events/export`, `/api/events/status-checks`, `/api/alerts/history`, `/api/assistant/**`, `/api/roof-spec/**`, `/api/devices/catalog-shadow` |
+
+### Gaps, each distinct
+
+| Gap | Where | State |
+|---|---|---|
+| R-DM-12: a demo viewer saw the Node-RED link, tailnet hint and click-to-load iframe control on Rules & Alerts | UI | Repaired: [#924](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/924) merged `c467b81b`, verified by Codex with synthetic sessions, no live token |
+| R-DM-12: Grafana link in Monitoring | UI | Not a gap. The link sits in `CameraHealthPanel`, which a demo viewer does not get (`DemoCameraCards` renders instead). Earlier audit claim withdrawn |
+| `GET /api/locations` was plain `ALLOW`, so demo JSON carried `grafanaUrl`, `noderedUrl`, `haUrl`, `frigateUrl`, `z2mUrl`, `familyHubUrl` | Backend | Open. Fix in draft [#925](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/925), held by Codex at `c9969bfd`: a presence device named `api` rewrote the host inside `apiBase`, and `Cabin` rewrote the location label. Repair assigned: a dedicated location projection for demo requests, serialized regression controls for both collisions, the empty-presence fast path and authorized reads |
+| `wsBase` in demo location JSON | Backend | Assigned to the #925 repair: omit it for demo if unused; `apiBase` stays for now |
+| `GET /api/dashboard/config` is plain `ALLOW` and returns `familyDashboardUrl`, `platform`, `remoteAccess` | Backend | Open. Read-only trace of what the demo UI needs assigned to Code (due 05:04); no change proposed here |
+| Demo Devices panel Z2M fallback | UI | Assigned to Ptolemy, due 05:25 |
+| ITER 2026-09-23 row 13 live demo-token check (W-13's own exit) | Live | Still not recorded. No live token was used by anyone in this review |
+| Q-DM-1 (home entities fully redacted) | Decision | Not re-answered; the classifier applies the conservative default |
+
+Not done by this addendum: no code, no backlog row, no test run, no live check.
