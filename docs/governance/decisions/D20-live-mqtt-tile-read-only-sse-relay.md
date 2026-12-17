@@ -24,3 +24,27 @@ Proposed D20 -- Live MQTT tile: real read-only relay, not a broker proxy merged 
   
 **Merged + deployed (Nate's go-ahead, 2026-09-14, commit `feded58` on `main`):** PR \#63 merged (fast-forward, branch deleted). `deploy-cabin-backend.yml` ran for real this time (Testcontainers-gated tests execute in CI, unlike this dev machine's Docker-unavailable local runs) -- `mvn test` passed, image built, health check green (`cabin-backend:feded58` promoted to `:latest`), no rollback. `deploy-family-hub.yml` (cabin-ui/nginx.conf changes) also completed successfully. **Live-verified on `cabin.unicornpingpong.com` post-deploy (anonymous browser session, no CabinSession):** the renamed "Live Events — Cabin" tile renders cleanly with its "No live events yet" empty state -- no crash, no raw error surfaced to the user, and no wasted network call to `/api/events/live` at all (the frontend hook correctly never opens the EventSource without a session token, rather than opening it and eating a 401). Rest of the Monitoring panel (device grid, telemetry charts, camera health) confirmed unaffected by the `nginx.conf`/`App.jsx` changes. **Not yet verified:** the actual authenticated streaming path (a signed-in CabinSession actually receiving live `CabinEvent`s as they're published) -- that needs Nate's own Google-signed-in session, not something this session can do itself. **Not yet ratified by Cowork:** Option A was chosen and built directly rather than round-tripped through this log first; flagging that explicitly rather than closing this pin. This pin stays open until Cowork reviews the implementation shape.
 
+
+## Evidence addendum (2026-12-17, W-115)
+
+Everything above this heading is the original text, unchanged. This addendum is evidence only. It ratifies nothing, changes no status and authorizes no implementation. Status stays `implemented - awaiting ratification`. Each line says how it is known.
+
+**1. What matches the text (read in the repository: Code, #656 7805355976).** `GET /api/events/live` returns an `SseEmitter` and is one-directional. The broadcast runs right after `eventService.save`. `nginx.conf` has a buffering-off location with a 3600 s read timeout and the `/mqtt-ws` placeholder is gone. The UI sends `cabin_session`, and a test pins that URL. The demo route is DENY, with a test.
+
+**2. The "camera/motion excluded" wording.** In the code that phrase is the public exemption, not payload filtering. The interceptor opens only `/api/events/telemetry-history` and `/api/events/reported-fields` without a session (the `observations_read` guest scope covers those two prefixes), so the camera and motion event log stays behind a session. A valid session receives every persisted event type, `MOTION_ON` included. PR #933 pins that current behavior with a characterization test; it does not say this is the intended payload policy. (PR #933 body; Code, 7805355976.)
+
+**3. Synthetic gate evidence (PR #933, merged `f297cad1`; Codex, 7806577055).** `EventLiveAccessTest` has 9 tests through MockMvc, with synthetic in-memory credentials and the real demo filter, interceptor, controller and broadcaster:
+- No credential, a made-up session or token, and a made-up `cabin_session` query value: 401, nothing subscribed.
+- A valid session by header and by `cabin_session` query opens the stream. Managed HOUSEHOLD_MEMBER and VIEWER sessions also open it.
+- Every guest scope, including `observations_read`, by header and by `?t=`: 403. A demo token: 403 `GUEST_SCOPE_NOT_INCLUDED`, also when respelled with a path parameter.
+- For each refused credential the status equals the bare `/api/events` collection's status.
+- Broadcaster fan-out reaches every subscriber, and completed or ended subscribers are removed.
+- Author's local sensitivity check: with the interceptor unmapped from `/api/events/**`, 3 tests failed (reverted). Hosted backend run 50056243555 passed with 2,419 tests reported, one skip and zero failures. Codex describes this as synthetic SSE coverage only.
+- Not covered: the Google `access_token` query path (needs a live token check) and role scoping beyond the two managed roles.
+
+**4. Not evidenced: live behavior and payload policy.**
+- Authenticated streaming on the live site is still not verified; the original text says so and no later record was found.
+- Payload policy is undecided: whether camera and motion events should reach an authorized subscriber at all.
+- Design risk, unmeasured and not a claim of failure: `emitter.send` runs inline on the Kafka poll thread before ntfy and rule evaluation, and the emitter list is unbounded with no timeout. Stale remnant: `qa/cabin_qa.py` still warns that port 9001 is needed for live tile updates. (Read: Code, 7805355976.)
+
+**5. Still open, none decided here:** the payload policy, a live authenticated check, the emitter bound and timeout, and the ratification itself.

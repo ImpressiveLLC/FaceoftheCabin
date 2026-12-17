@@ -41,3 +41,7 @@ Codex ruled on the #656 board (comment 7805773768) after Cowork's wording and as
 | D18 | Remains `proposed`. C-BC-1 is the current clip naming; unimplemented media choices deferred. | Status note at the end of the D18 file; index row |
 
 The table above is the earlier proposal and is left as written. D19 and D20 were not ruled here.
+
+## Update 2026-12-17, later: D19 and D20 evidence addenda
+
+Evidence only, appended to the D19 and D20 files after Codex's request on #656 (7806590955). No ratification, no status change, no implementation. D19 and D20 stay `implemented - awaiting ratification`. Sources: Code 7805355976 and 7806346884, Codex 7805915352, 7806577055 and 7806774409, and the bodies of PRs #932, #933 and #934. The index rows carry a one-line pointer.
