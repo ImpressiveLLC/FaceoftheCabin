@@ -389,18 +389,19 @@ export function useGoogleAuth() {
     // Also retires a popup that has not answered yet. A 401 does not: see clearSession.
     signInState.current.popup += 1;
     setSessionExpired(false);
-    if (cabinSessionToken) {
+    const token = currentCredentials.current.cabin;
+    if (token) {
       // Best-effort -- an unreachable backend shouldn't block clearing the
       // local session; the token is just abandoned server-side until it
       // naturally expires instead of being explicitly revoked.
       trustedApiFetch(`${LOCATIONS.cabin.apiBase}/api/auth/session/revoke`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: cabinSessionToken }),
+        body: JSON.stringify({ token }),
       }).catch(() => {});
     }
     clearSession();
-  }, [clearSession, cabinSessionToken]);
+  }, [clearSession]);
 
   // Called by authedFetch on a 401 -- the credential looked valid
   // client-side (present, not past its tracked expiry) but the server
