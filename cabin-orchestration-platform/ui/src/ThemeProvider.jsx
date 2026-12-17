@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "./optionalPreferences";
 /**
  * ThemeProvider — independently-selectable palette + font presets.
  *
@@ -569,7 +570,7 @@ export function useTheme() { return useContext(ThemeContext); }
 // ─── Provider ───────────────────────────────────────────────────────────────
 export function ThemeProvider({ children }) {
   const [themeId, setThemeId] = useState(() =>
-    resolveInitialThemeId(new URLSearchParams(window.location.search), localStorage.getItem(STORAGE_KEY))
+    resolveInitialThemeId(new URLSearchParams(window.location.search), readPreference(STORAGE_KEY))
   );
 
   const theme = Object.hasOwn(THEMES, themeId) ? THEMES[themeId] : THEMES.modern;
@@ -590,7 +591,7 @@ export function ThemeProvider({ children }) {
     document.body.style.fontFamily = uiFont;
     // Stamp data-theme so CSS selectors can apply theme-specific effects
     root.setAttribute("data-theme", themeId);
-    localStorage.setItem(STORAGE_KEY, themeId);
+    savePreference(STORAGE_KEY, themeId);
 
     // Load web fonts only for themes that need them
     const THEME_FONTS = {
