@@ -161,6 +161,17 @@ class Dispatch(unittest.TestCase):
         vr.build_plan(FakeRepo(), github, lambda script, ref: True, LATE)
         self.assertEqual((github.dispatched, github.receipts), ([], {}))
 
+    def test_only_the_missing_consumer_heals_after_an_unrelated_push(self):
+        for name, consumer in vr.CONSUMERS.items():
+            with self.subTest(missing=name):
+                github = FakeGitHub()
+                github.runs = lambda workflow, *_: [] if workflow == consumer["workflow"] else [run("newer-tip")]
+                make(github, now=LATE - 1)
+                self.assertEqual(github.dispatched, [])
+                make(github)
+                make(github)
+                self.assertEqual(github.dispatched, [consumer["workflow"]])
+
     def test_no_dispatch_before_the_run_list_can_have_caught_up(self):
         github = FakeGitHub()
         make(github, now=LATE - 1)
@@ -168,6 +179,8 @@ class Dispatch(unittest.TestCase):
 
     def test_no_dispatch_for_an_invalid_publication_or_a_run_that_exists(self):
         for github, parity in ((FakeGitHub(), False), (FakeGitHub([run("newer-a", conclusion="failure", step="failure")]), True),
+                               (FakeGitHub([run("newer-a", step="skipped")]), True),
+                               (FakeGitHub([run("newer-a", conclusion="cancelled", step=None)]), True),
                                (FakeGitHub([run("newer-a", "in_progress", None, None)]), True), (FakeGitHub([run("newer-a")]), True)):
             make(github, parity=parity)
             self.assertEqual(github.dispatched, [])
@@ -487,6 +500,78 @@ class Versioned(unittest.TestCase):
         check = (ROOT / "scripts/ontology/check-parity.sh").read_text(encoding="utf-8")
         for consumer in vr.CONSUMERS.values():
             self.assertIn(pathlib.Path(consumer["parity"]).name, check)
+
+    def test_deploy_push_paths(self):
+        # These two workflows use only positive literals and directory/** patterns.
+        # A deletion contributes the old path; a rename contributes both sides.
+        paths = {}
+        for name, consumer in vr.CONSUMERS.items():
+            events = self.workflow(consumer["workflow"])[True]
+            self.assertIn("workflow_dispatch", events)
+            self.assertEqual(events["push"]["branches"], ["main"])
+            paths[name] = events["push"]["paths"]
+            for pattern in paths[name]:
+                self.assertRegex(pattern, r"^[a-zA-Z0-9_./-]+(?:/\*\*)?$")
+
+        platform = "cabin-orchestration-platform/"
+        backend = platform + "backend/"
+        ui = platform + "ui/"
+        java = backend + "src/main/java/com/cabin/orchestrator/"
+        controller = java + "locations/LocationsController.java"
+        image = backend + "src/main/resources/ontology/device-catalog.json"
+        profile = ui + "src/attentionProfiles.json"
+        catalog = "docs/ontology/device-catalog.json"
+        oracle = "docs/governance/verification/measurement-attention/oracle-cases.json"
+        both = {"backend", "ui"}
+        cases = [
+            ("backend only", [controller, backend + "src/test/java/DemoAccessTest.java"], {"backend"}),
+            ("backend build", [backend + "pom.xml"], {"backend"}),
+            ("mixed", [controller, ui + "src/App.jsx"], both),
+            ("shared fixture", [controller, platform + "contracts/pm25-history.json"], both),
+            ("generated catalog", [catalog, image], both),
+            ("image copy only", [image], both),
+            ("catalog input", [java + "devices/model/DeviceType.java"], both),
+            ("profile only", [profile], {"ui"}),
+            ("both artifacts", [catalog, image, profile], both),
+            ("removed UI input", [ui + "nginx.conf"], {"ui"}),
+            ("rename into UI", ["notes.txt", ui + "public/icon.svg"], {"ui"}),
+            ("rename out of Hub", ["family-hub/old.js", "old.js"], {"ui"}),
+            ("rename across consumers", [ui + "old.json", backend + "new.json"], both),
+            ("deleted backend test", [backend + "src/test/java/OldTest.java"], {"backend"}),
+            ("unrelated rename", ["docs/a.md", "docs/b.md"], set()),
+        ]
+        for path in ("family-hub/test/Dockerfile", ui + "test/Dockerfile", platform + "contracts/data.json",
+                     "scripts/deploy-ui.sh", ".github/workflows/deploy-family-hub.yml", oracle, "docs/ontology.yaml",
+                     catalog, "docs/ontology/catalog-seed.yaml", "docs/ontology/attention-profiles.yaml",
+                     "docs/ontology/schema/device-catalog.schema.json",
+                     "docs/ontology/schema/device-reporting-relationship.schema.json",
+                     "scripts/ontology/generate_catalog.py", "scripts/ontology/generate_attention_profiles.py",
+                     "scripts/ontology/Dockerfile.parity", "scripts/ontology/check-parity.sh"):
+            cases.append((path, [path], {"ui"}))
+        for path in ("scripts/pin-build-source.sh", platform + "infra/docker-compose.yml",
+                     platform + "infra/docker-compose.m920q.yml"):
+            cases.append((path, [path], both))
+        for path in ("docs/MAINTENANCE.md", "scripts/ontology/test_verify_release.py",
+                     platform + "infra/init-db/schema.sql", platform + "discovery-service/Dockerfile",
+                     platform + "ui-notes/example.md", "family-hub-old/file.js"):
+            cases.append((path, [path], set()))
+        for label, changed, expected in cases:
+            with self.subTest(change=label):
+                matched = {name for name, patterns in paths.items()
+                           if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns for path in changed)}
+                self.assertEqual(matched, expected)
+
+    def test_release_watches_both_deployments_and_publications(self):
+        events = self.workflow("verify-release.yml")[True]
+        self.assertIn("workflow_dispatch", events)
+        self.assertTrue(events["schedule"])
+        self.assertEqual(events["push"]["branches"], ["main"])
+        self.assertEqual(events["workflow_run"]["types"], ["completed"])
+        self.assertEqual(events["workflow_run"]["branches"], ["main"])
+        for consumer in vr.CONSUMERS.values():
+            workflow = self.workflow(consumer["workflow"])
+            self.assertIn(workflow["name"], events["workflow_run"]["workflows"])
+            self.assertTrue(any(fnmatch.fnmatchcase(consumer["artifact"], p) for p in events["push"]["paths"]))
 
     def test_parity_rejects_changed_content_with_unchanged_source_stamps(self):
         import generate_attention_profiles as profiles

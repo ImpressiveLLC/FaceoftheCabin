@@ -157,7 +157,7 @@ assert "$BUILD_SOURCE" in rest
 EOF
 I=cabin-orchestration-platform/infra
 BACKEND_INPUTS="cabin-orchestration-platform/backend $I/docker-compose.yml $I/docker-compose.m920q.yml $I/init-db docs scripts/host/cabin-env-check"
-UI_INPUTS="family-hub cabin-orchestration-platform/ui cabin-orchestration-platform/contracts docs/governance/verification/measurement-attention/oracle-cases.json $I/docker-compose.yml $I/docker-compose.m920q.yml scripts/deploy-ui.sh"
+UI_INPUTS="family-hub cabin-orchestration-platform/ui cabin-orchestration-platform/contracts docs/ontology.yaml docs/governance/verification/measurement-attention/oracle-cases.json $I/docker-compose.yml $I/docker-compose.m920q.yml scripts/deploy-ui.sh"
 stepfile() { local i; i=$(grep -P "\t$1\$" "$W/steps/list" | cut -f1) && [ -n "$i" ] && echo "$W/steps/$i.sh"; }
 for wf in deploy-cabin-backend deploy-family-hub; do
   rm -rf "$W/steps"; mkdir -p "$W/steps"
@@ -177,6 +177,10 @@ for wf in deploy-cabin-backend deploy-family-hub; do
   step() { : >"$W/env"; DEPLOY_PATH="$W/deploy" GITHUB_SHA="$1" RUNNER_TEMP="$W/temp" GITHUB_ENV="$W/env" bash -e "$W/step.sh" >"$W/out" 2>&1; }
   fresh; C1=$(commit cabin-orchestration-platform/backend/a v1); C2=$(commit cabin-orchestration-platform/backend/a v2)
   check "$wf: pins the commit it was started for" "step $C1 && [ \$(head_of) = $C1 ] && [ \$(cat $W/temp/pinned-source/cabin-orchestration-platform/backend/a) = v1 ]"
+  if [ "$wf" = deploy-family-hub ]; then
+    fresh; C1=$(commit docs/ontology.yaml v1); C2=$(commit docs/ontology.yaml v2); ahead
+    check "$wf: a newer QA ontology supersedes the request" "! step $C1 && grep -q superseded $W/out && [ \$(head_of) = $C2 ]"
+  fi
   fresh; C1=$(commit svc/app.txt v1); echo edit >"$W/deploy/svc/app.txt"
   check "$wf: a modified checkout is still refused, and kept" "! step $C1 && [ \$(head_of) = $C0 ] && [ \$(cat $W/deploy/svc/app.txt) = edit ]"
   fresh; C1=$(commit svc/app.txt v1); echo new >"$W/deploy/untracked"
