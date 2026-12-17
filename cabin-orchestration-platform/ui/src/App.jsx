@@ -3390,11 +3390,13 @@ export function DeviceManagerPanel({ auth }) {
             </button>
           );
         })}
-        <a href={LOCATIONS.cabin.z2mUrl}
-           className="dm-advanced-link" target="_blank" rel="noreferrer"
-           title="Requires Tailscale — Zigbee2MQTT admin is cabin-network-only">
-          Advanced (Z2M) <ExternalLink size={11}/>
-        </a>
+        {!auth?.demo && (
+          <a href={LOCATIONS.cabin.z2mUrl}
+             className="dm-advanced-link" target="_blank" rel="noreferrer"
+             title="Requires Tailscale — Zigbee2MQTT admin is cabin-network-only">
+            Advanced (Z2M) <ExternalLink size={11}/>
+          </a>
+        )}
       </div>
 
       {focusNotice && (

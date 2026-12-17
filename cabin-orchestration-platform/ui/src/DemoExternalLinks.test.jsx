@@ -13,10 +13,10 @@ const devices = [
   { deviceId: "leak.kitchen", type: "WATER_LEAK_SENSOR", name: "Kitchen Leak", state: "ONLINE", lastSeen: "2026-09-23T12:00:00Z", attributes: { water_leak: false }, location: "cabin" },
 ];
 
-function stubFetch() {
+function stubFetch(locations = []) {
   const fetchMock = vi.fn((url) => {
     const u = String(url);
-    const body = u.endsWith("/api/devices") ? devices : u.includes("/api/dashboard/config") || u.includes("/api/alerts/active") ? {} : [];
+    const body = u.endsWith("/api/locations") ? locations : u.endsWith("/api/devices") ? devices : u.includes("/api/dashboard/config") || u.includes("/api/alerts/active") ? {} : [];
     return Promise.resolve({ ok: true, status: 200, json: async () => body });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -81,5 +81,39 @@ describe("authenticated and local views keep both services (controls)", () => {
     const cabin = { id: "cabin", label: "Cabin", apiBase: "", grafanaUrl: "http://cabin-hub:3002" };
     const { container } = render(<CameraHealthPanel locCfg={cabin} />);
     expect(container.querySelector('a[href^="http://cabin-hub:3002/grafana/d/"]')).not.toBeNull();
+  });
+});
+
+describe("Devices keeps the Zigbee admin console out of demos (R-DM-12)", () => {
+  it.each([
+    ["redacted", null],
+    ["configured", "https://zigbee.example.test/admin"],
+  ])("%s locations expose no admin destination, while signed-in Devices retains it", async (label, z2mUrl) => {
+    // Each fixture needs its own mutable LOCATIONS, including the original fallback.
+    vi.resetModules();
+    const { App: Dashboard, AppContext: Context, DeviceManagerPanel } = await import("./App.jsx");
+    const { ThemeProvider: Theme } = await import("./ThemeProvider.jsx");
+    const fallback = import.meta.env.VITE_CABIN_Z2M_URL || "http://cabin-hub:8080";
+    const targets = [fallback, z2mUrl].filter(Boolean).map(url => new URL(url, location.href).origin);
+    const isAdmin = url => targets.includes(new URL(url, location.href).origin);
+    const fetchMock = stubFetch([{ id: "cabin", label, z2mUrl, grafanaUrl: null, noderedUrl: null,
+      haUrl: null, frigateUrl: null, familyHubUrl: null }]);
+    const demo = render(<Theme><Dashboard demoToken={true} /></Theme>);
+    await screen.findByRole("button", { name: label }); // the location response was merged
+    fireEvent.click(screen.getAllByTitle("Devices")[0]);
+    await screen.findByRole("searchbox", { name: "Search devices and services" });
+    expect(screen.queryByText(/Advanced \(Z2M\)/)).toBeNull();
+    expect([...demo.container.querySelectorAll("[href], [src], object[data], form[action]")].filter(el =>
+      isAdmin(el.getAttribute("href") ?? el.getAttribute("src") ?? el.getAttribute("data") ?? el.getAttribute("action"))
+    )).toEqual([]);
+    expect(fetchMock.mock.calls.filter(([url]) => isAdmin(url.url ?? url))).toEqual([]);
+    demo.unmount();
+
+    const auth = { signedIn: true, demo: false, authedFetch: fetchMock };
+    render(<Theme><Context.Provider value={{ devices, workflows: [], activeLocation: "cabin", refreshDevices: vi.fn() }}>
+      <DeviceManagerPanel auth={auth} />
+    </Context.Provider></Theme>);
+    const link = await screen.findByRole("link", { name: /Advanced \(Z2M\)/ });
+    expect(link.getAttribute("href")).toBe(z2mUrl || fallback);
   });
 });
