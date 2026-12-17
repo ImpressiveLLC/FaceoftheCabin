@@ -130,6 +130,93 @@ describe.each([false, true])("rollback bridge locks=%s", locks => {
     expect(localStorage.getItem("unrelated")).toBe("keep");
   });
 
+  it.each(["cabinSessionToken", "cabinSessionExpiresAt", "cabinSessionEmail", "managedSessionToken",
+    "managedSessionExpiresAt", "managedSessionEmail", "managedSessionRole"])(
+    "a change to %s retires a stale legacy writer", async field => {
+      seedManagedA();
+      const stale = mount();
+      localStorage.setItem(field, "different");
+      const winner = { ...localStorage };
+      await stale.out();
+      expect({ ...localStorage }).toEqual(winner);
+      expect(stale.auth().storageProblem).toBe("changed");
+    });
+
+  it("a second tab's completed managed sign-in survives the first tab's logout", async () => {
+    seedManagedA();
+    const first = mount();
+    await replaceManaged();
+    const winner = { ...localStorage };
+    await first.out();
+    expect({ ...localStorage }).toEqual(winner);
+    expect(await mount().send()).toBe("ManagedSession M");
+  });
+
+  it("a delayed magic response cannot overwrite another legacy viewer", async () => {
+    seedManagedA();
+    let respond;
+    fetch.mockImplementationOnce(() => new Promise(done => { respond = done; }));
+    render(<MagicLinkLanding token="synthetic" />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    localStorage.setItem("managedSessionToken", "newer");
+    const before = { ...localStorage };
+    await act(async () => respond(json({ ...managed, sessionToken: "late" })));
+    expect({ ...localStorage }).toEqual(before);
+  });
+
+  it("a removal failure prevents activating the new Google viewer", async () => {
+    seedManagedA();
+    const tab = mount();
+    const remove = Storage.prototype.removeItem;
+    const spy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(k) {
+      if (k === "managedSessionToken") throw new Error("blocked");
+      remove.call(this, k);
+    });
+    try { await tab.login(); } finally { spy.mockRestore(); }
+    expect(tab.auth()).toMatchObject({ signedIn: false, accessToken: null, storageProblem: "unavailable" });
+    expect(sessionStorage.getItem("cabinAccessToken")).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem("managedSessionToken")).toBe("A");
+  });
+
+  it("a failed retirement after a fresh exchange cannot be bypassed by retrying", async () => {
+    const tab = mount();
+    await tab.login();
+    expect(localStorage.getItem("cabinSessionToken")).toBe("C");
+    const remove = Storage.prototype.removeItem;
+    const spy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(k) {
+      if (k === "cabinSessionToken") throw new Error("blocked");
+      remove.call(this, k);
+    });
+    fetch.mockClear();
+    try { await tab.login(); await tab.login(); } finally { spy.mockRestore(); }
+    expect(tab.auth().signedIn).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem("cabinSessionToken")).toBe("C");
+  });
+
+  it("expiry cleanup drops only the expired record and refreshes ownership", async () => {
+    seedManagedA();
+    localStorage.setItem("cabinSessionToken", "expired");
+    localStorage.setItem("cabinSessionExpiresAt", "1");
+    const tab = mount();
+    await act(async () => {});
+    expect(localStorage.getItem("cabinSessionToken")).toBeNull();
+    expect(await tab.send()).toBe("ManagedSession A");
+    await tab.out();
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+  });
+
+  it("a failed logout cannot report durable success", async () => {
+    seedManagedA();
+    const tab = mount();
+    const spy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
+    try { await tab.out(); } finally { spy.mockRestore(); }
+    expect(tab.auth().signOutPending).toBe(false);
+    expect(localStorage.getItem("managedSessionToken")).toBe("A");
+    expect(tab.auth().storageProblem).toBe("unavailable");
+  });
+
   it("a complete legacy switch restores only the new managed viewer", async () => {
     seedManagedA();
     await replaceManaged();
@@ -321,5 +408,80 @@ describe.each([false, true])("rollback bridge locks=%s", locks => {
     expect(await tab.send()).toBeUndefined();
     expect(tab.auth().signedIn).toBe(false);
     expect(tab.auth().storageProblem).toBeTruthy();
+  });
+});
+
+describe("sign-out and switch with a delayed Web Lock", () => {
+  let pending;
+  beforeEach(() => {
+    pending = [];
+    vi.stubGlobal("navigator", { locks: { request: (_, fn) => new Promise((resolve, reject) =>
+      pending.push(() => Promise.resolve().then(fn).then(resolve, reject))) } });
+    localStorage.setItem("managedSessionToken", "A");
+    localStorage.setItem("managedSessionExpiresAt", String(expiry));
+  });
+
+  it.each(["legacy", "record"])("%s sign-out warns on navigation until readback, then reload is signed out", async format => {
+    if (format === "record") localStorage.setItem(key, record({ managed }));
+    const tab = mount();
+    await tab.out();
+    expect(tab.auth().signOutPending).toBe(true);
+    const before = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(before);
+    expect(before.defaultPrevented).toBe(true);
+    await act(async () => { await pending.shift()(); });
+    expect(tab.auth().storageProblem).toBeNull();
+    expect(tab.auth().signOutPending).toBe(false);
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(true);
+    tab.unmount();
+    expect(await mount().send()).toBeUndefined();
+  });
+
+  it("a queued logout leaves a newer legacy viewer untouched", async () => {
+    const tab = mount();
+    await tab.out();
+    localStorage.setItem("managedSessionToken", "B");
+    await act(async () => { await pending.shift()(); });
+    expect(localStorage.getItem("managedSessionToken")).toBe("B");
+    expect(tab.auth().storageProblem).toBe("changed");
+  });
+
+  it("delayed legacy retirement gates Google activation and aborts on replacement", async () => {
+    const tab = mount();
+    let done;
+    await act(async () => { tab.auth().signIn(); done = callback({ access_token: "B", expires_in: 3600 }); });
+    expect(tab.auth().accessToken).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("cabinAccessToken")).toBeNull();
+    localStorage.setItem("managedSessionToken", "winner");
+    await act(async () => { await pending.shift()(); await done; });
+    expect(tab.auth().signedIn).toBe(false);
+    expect(localStorage.getItem("managedSessionToken")).toBe("winner");
+  });
+
+  it("Google activates only after the delayed retirement succeeds", async () => {
+    const tab = mount();
+    let done;
+    fetch.mockImplementation(async u => String(u).includes("userinfo")
+      ? json({ email: cabin.email }) : new Response(null, { status: 503 }));
+    await act(async () => { tab.auth().signIn(); done = callback({ access_token: "B", expires_in: 3600 }); });
+    expect(tab.auth().signedIn).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(localStorage.getItem("managedSessionToken")).toBe("A");
+    await act(async () => { await pending.shift()(); await done; });
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(tab.auth().accessToken).toBe("B");
+  });
+
+  it("expiry reads are pure and delayed cleanup cannot delete a replacement", async () => {
+    localStorage.setItem("managedSessionExpiresAt", "1");
+    const tab = mount();
+    expect(tab.auth().signedIn).toBe(false);
+    expect(localStorage.getItem("managedSessionToken")).toBe("A");
+    localStorage.setItem("managedSessionToken", "B");
+    localStorage.setItem("managedSessionExpiresAt", String(expiry));
+    await act(async () => { await pending.shift()(); });
+    expect(localStorage.getItem("managedSessionToken")).toBe("B");
+    expect(tab.auth().signedIn).toBe(false);
   });
 });

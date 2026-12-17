@@ -18,48 +18,37 @@ function valid(record) {
 const cabinKeys = ["cabinSessionToken", "cabinSessionExpiresAt", "cabinSessionEmail"];
 const managedKeys = ["managedSessionToken", "managedSessionExpiresAt", "managedSessionEmail", "managedSessionRole"];
 
-function readLegacy(keys) {
-  const [token, expiry, email, role] = keys.map(k => localStorage.getItem(k));
-  if (!token) return null;
-  if (!(Number(expiry) > Date.now())) {
-    for (const k of keys) {
-      if (localStorage.getItem(key) !== null) return null;
-      localStorage.removeItem(k);
-    }
-    return null;
-  }
-  return { token, expiresAt: Number(expiry), email, role };
+const legacyKeys = [...cabinKeys, ...managedKeys];
+
+function readLegacy(keys, snapshot) {
+  const [token, expiry, email, role] = keys.map(k => snapshot.get(k));
+  return token && Number(expiry) > Date.now() ? { token, expiresAt: Number(expiry), email, role } : null;
 }
 
-function writeLegacy(value, owns) {
+function writeLegacy(value, mutate) {
   const target = value?.role ? managedKeys : cabinKeys;
   // A token makes its metadata usable on reload. Invalidate both before
   // staging fields so a quota failure cannot pair two different viewers.
   for (const [tokenKey] of [cabinKeys, managedKeys]) {
-    if (!owns()) return false;
-    localStorage.removeItem(tokenKey);
+    if (!mutate(tokenKey, null)) return false;
   }
   const fields = [value?.expiresAt, value?.email, value?.role];
   for (const group of [cabinKeys, managedKeys]) {
     for (const [i, k] of group.slice(1).entries()) {
-      if (!owns()) return false;
-      if (group === target && fields[i] != null) localStorage.setItem(k, String(fields[i]));
-      else localStorage.removeItem(k);
+      if (!mutate(k, group === target ? fields[i] : null)) return false;
     }
   }
-  if (value) {
-    if (!owns()) return false;
-    localStorage.setItem(target[0], value.token);
-  }
-  return owns();
+  return !value || mutate(target[0], value.token);
 }
 
 export function openSharedSession() {
-  let raw, record, problem = null, cabin = null, managed = null;
+  let raw, record, legacy, problem = null, cabin = null, managed = null;
+  const expired = [];
   function owns() {
     if (problem) return false;
     try {
-      if (localStorage.getItem(key) === raw) return true;
+      if (localStorage.getItem(key) === raw && (!legacy ||
+          (legacyKeys.every(k => localStorage.getItem(k) === legacy.get(k)) && localStorage.getItem(key) === null))) return true;
       problem = "changed";
     } catch { problem = "unavailable"; }
     return false;
@@ -68,9 +57,13 @@ export function openSharedSession() {
   try {
     raw = localStorage.getItem(key);
     if (raw === null) {
-      cabin = readLegacy(cabinKeys);
-      if (owns()) managed = readLegacy(managedKeys);
-      if (!owns()) cabin = managed = null;
+      legacy = new Map(legacyKeys.map(k => [k, localStorage.getItem(k)]));
+      if (owns()) {
+        cabin = readLegacy(cabinKeys, legacy);
+        managed = readLegacy(managedKeys, legacy);
+        if (!cabin && legacy.get(cabinKeys[0])) expired.push(...cabinKeys);
+        if (!managed && legacy.get(managedKeys[0])) expired.push(...managedKeys);
+      }
     } else {
       try { record = JSON.parse(raw); } catch { /* malformed: stay signed out */ }
       if (valid(record)) {
@@ -83,11 +76,39 @@ export function openSharedSession() {
     cabin = managed = null;
   }
 
-  async function replace(value, { current = () => true, accepted } = {}) {
-    function write() {
+  // Advance only the field we just wrote. Re-reading a whole new snapshot here
+  // could silently adopt another tab's replacement during an unlocked write.
+  function mutate(k, value) {
+    if (!owns()) return false;
+    if (value == null) localStorage.removeItem(k);
+    else localStorage.setItem(k, String(value));
+    legacy.set(k, value == null ? null : String(value));
+    return owns();
+  }
+
+  async function guarded(write) {
+    if (problem) return false;
+    try {
+      return navigator.locks?.request ? await navigator.locks.request(key, write) : write();
+    } catch { problem = "unavailable"; return false; }
+  }
+
+  // Expiry is observed during hydration, but cleanup is a guarded mutation.
+  // A same-tab write before this runs also invalidates the cleanup request.
+  const initialLegacy = new Map(legacy);
+  function cleanupExpired() {
+    if (!expired.length) return null;
+    return guarded(() => {
+      if (!legacyKeys.every(k => initialLegacy.get(k) === legacy.get(k))) return false;
+      return expired.every(k => mutate(k, null));
+    });
+  }
+
+  function replace(value, { current = () => true, accepted } = {}) {
+    return guarded(() => {
       if (!current() || !owns()) return false;
       if (raw === null) {
-        if (!writeLegacy(value, owns)) return false;
+        if (!writeLegacy(value, mutate)) return false;
       } else {
         // Corrupt input is only replaced by a guarded tombstone.
         if (value && !valid(record)) return false;
@@ -109,15 +130,14 @@ export function openSharedSession() {
       }
       accepted?.();
       return true;
-    }
-    if (problem) return false;
-    try {
-      return navigator.locks?.request ? await navigator.locks.request(key, write) : write();
-    } catch { problem = "unavailable"; return false; }
+    });
   }
 
   return {
-    cabin, managed, owns, replace,
+    cabin, managed, owns, replace, cleanupExpired,
+    // Only a tab that started without storage can use the memory-only path.
+    // A later failure may have left a prior viewer on disk.
+    startedUnavailable: problem === "unavailable",
     get problem() { return problem; },
     get legacy() { return raw === null && owns(); },
     get needsRecovery() { return !problem && raw !== null && !valid(record); },
