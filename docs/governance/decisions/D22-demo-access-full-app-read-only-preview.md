@@ -3,7 +3,7 @@
 > Part of [ontology-decisions.md](ontology-decisions.md). See that file's header for edit rules, axioms and WSJF formula.
 
 
-**Status:** proposed 2026-09-23 (Cowork, from Nate's stated design). **Use case:** [UC-9](../use-cases.md). **Work:** [W-13](../backlog.md). **Builds on:** D12 (token tiers), D14 (public read tier), R-GD (denial contract, [SO-2026-09-23-r1](../signoffs/SO-2026-09-23-r1.md) §3.2).
+**Status:** proposed 2026-09-23 (Cowork, from Nate's stated design); implemented by [W-13](../backlog.md) (merged and deployed 2026-09-23, [PR #102](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/102)), so by the status vocabulary it is `implemented - awaiting ratification` until Cowork rules (W-115, 2026-12-17; no ratification is made here). **Use case:** [UC-9](../use-cases.md). **Work:** [W-13](../backlog.md). **Builds on:** D12 (token tiers), D14 (public read tier), R-GD (denial contract, [SO-2026-09-23-r1](../signoffs/SO-2026-09-23-r1.md) §3.2).
 
 **Problem.** The Tier 1 link (`/view/{token}`) renders `GuestDashboard`, a flat list of devices and alerts. It shows none of what the product does (automations, reporting, configuration), so it cannot serve UC-9. Nate's design, stated 2026-09-23:
 
