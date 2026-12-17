@@ -1,0 +1,48 @@
+{
+  "now": "2026-11-30T18:00:00Z",
+  "responses": {
+    "old-only": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "old-high-only": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":65,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "genuine-repeat": [{
+      "eventId":"publish-2", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-30T17:55:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45,"linkquality":101},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "omitted": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "explicit-null": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "retained-only": [],
+    "retained-then-metadata": [],
+    "stale-high": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":65,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "fraction-control": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-30T17:55:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45.9,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }],
+    "missing-keys": [],
+    "missing-latest-keys": [{
+      "eventId":"publish-1", "sourceDeviceId":"z2m-temp_kitchen", "eventType":"TELEMETRY", "severity":"INFO", "timestamp":"2026-11-29T08:40:00Z",
+      "payload": {"discoveredFrom":"Zigbee2MQTT bridge/devices","model":"SNZB-02P","vendor":"SONOFF","smartSwitch":false,"sourceReportedFields":[],"powerSource":"unknown","discoverySuggested":true,"deviceLifecycle":"CANDIDATE","candidate":true,"enabled":false,"source":"mqtt","capabilities":["TELEMETRY"],"category":"CLIMATE","reportsFields":[],"humidity":45,"linkquality":100},
+      "provenance": {"version":1,"receivedKeys":["humidity","linkquality"],"retained":false}
+    }]
+  }
+}

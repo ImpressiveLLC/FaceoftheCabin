@@ -1,0 +1,57 @@
+name: W-235 humidity provenance
+on:
+  pull_request:
+    paths:
+      - 'cabin-orchestration-platform/contracts/w235-humidity-provenance.json'
+      - 'cabin-orchestration-platform/contracts/w235-humidity-responses.json'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/integrations/zigbee/Zigbee2MqttAdapter.java'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/events/CabinEvent.java'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/kafka/EventPublisher.java'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/kafka/EventConsumer.java'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/events/CabinEventService.java'
+      - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/api/EventController.java'
+      - 'cabin-orchestration-platform/backend/src/test/java/com/cabin/orchestrator/api/ObservedKeysRoundTripTest.java'
+      - 'cabin-orchestration-platform/ui/src/bandCues.js'
+      - 'cabin-orchestration-platform/ui/src/bandFor.js'
+      - 'cabin-orchestration-platform/ui/src/bandCuesProvenance.test.js'
+      - 'cabin-orchestration-platform/ui/src/bandCuesReportedField.test.js'
+      - '.github/workflows/w235-humidity.yml'
+permissions:
+  contents: read
+jobs:
+  humidity-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: cabin-orchestration-platform/backend/pom.xml
+      - name: Exercise reported humidity against PostgreSQL
+        working-directory: cabin-orchestration-platform/backend
+        run: mvn -B -Dtest=ObservedKeysRoundTripTest -Dsurefire.failIfNoSpecifiedTests=true -DfailIfNoTests=true test
+      - name: Require every round-trip case to pass without skips
+        working-directory: cabin-orchestration-platform/backend
+        run: |
+          python3 - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          suite = "com.cabin.orchestrator.api.ObservedKeysRoundTripTest"
+          report = ET.parse(f"target/surefire-reports/TEST-{suite}.xml").getroot()
+          # Nine adapter sequences and two missing-key controls. Include future fixture additions.
+          count = len(json.loads(Path("../contracts/w235-humidity-responses.json").read_text())["responses"])
+          cases = report.findall("testcase")
+          if count < 11 or report.get("name") != suite or int(report.attrib["tests"]) != count or len(cases) != count:
+              raise SystemExit(f"Incomplete humidity suite: expected {count}, found {len(cases)}")
+          if any(int(report.attrib[key]) for key in ("failures", "errors", "skipped")):
+              raise SystemExit(f"Unsuccessful humidity suite: {report.attrib}")
+          if any(c.get("classname") != suite or c.find("skipped") is not None or
+                 c.find("failure") is not None or c.find("error") is not None for c in cases):
+              raise SystemExit("Wrong test class, skipped case, failure or error")
+          print(f"{suite}: {count} passed, 0 skipped")
+          PY
