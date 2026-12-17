@@ -24,20 +24,36 @@ class PlaceLineageTest(unittest.TestCase):
         self.assertEqual(len(matches), 1, name)
         return matches[0]
 
+    @staticmethod
+    def matching_edges(graph, source, target, kind):
+        return [r for r in graph[source] if r.get("target") == target and r.get("type") == kind]
+
     def check_edges(self, graph):
         for source, target, kind, cardinality in EDGES:
-            edges = [(r.get("type"), r.get("cardinality")) for r in graph[source] if r.get("target") == target]
-            self.assertEqual(edges, [(kind, cardinality)], f"{source} -> {target}")
+            edges = self.matching_edges(graph, source, target, kind)
+            self.assertEqual([r.get("cardinality") for r in edges], [cardinality], f"{source} -> {target} ({kind})")
 
     def test_room_and_site(self):
         self.check_edges({source: self.element(source)["relationships"] for source, *_ in EDGES})
 
+    def extended_graph(self, source, target, first):
+        graph = {s: copy.deepcopy(self.element(s)["relationships"]) for s, *_ in EDGES}
+        extra = {"target": target, "type": "related_to", "cardinality": "N:N"}
+        graph[source].insert(0 if first else len(graph[source]), extra)
+        return graph
+
+    def test_other_relationships_between_the_same_endpoints_are_allowed(self):
+        for source, target, *_ in EDGES:
+            for first in (True, False):
+                with self.subTest(source=source, first=first):
+                    self.check_edges(self.extended_graph(source, target, first))
+
     def test_broken_edges_are_rejected_in_either_direction(self):
-        for source, target, _, cardinality in EDGES:
+        for source, target, kind, cardinality in EDGES:
             for change in ("missing", "duplicate", "target", "type", "cardinality"):
                 with self.subTest(source=source, change=change):
-                    graph = {s: copy.deepcopy(self.element(s)["relationships"]) for s, *_ in EDGES}
-                    edge = next(r for r in graph[source] if r["target"] == target)
+                    graph = self.extended_graph(source, target, first=True)
+                    edge = self.matching_edges(graph, source, target, kind)[0]
                     if change == "missing":
                         graph[source].remove(edge)
                     elif change == "duplicate":
