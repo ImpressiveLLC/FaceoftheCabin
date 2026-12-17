@@ -18,18 +18,21 @@ import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.format.DateTimeParseException;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -69,6 +72,18 @@ public class TelemetryExportService {
      * files written this many days after it ended.
      */
     static final int INCREMENTAL_LOOKAHEAD_DAYS = 7;
+
+    /**
+     * Reader side of the D19 segment layout: immutable finalized segments at
+     * {@code incremental/v2/YYYY-MM-DD/<batch-id>.jsonl}, where the directory is the UTC day of the EVENTS inside, not the
+     * day a job ran. A month therefore reads exactly its own day directories, with no lookahead, so an event stays
+     * discoverable however late it was exported. A segment file name is 1 to 64 letters, digits, underscores or hyphens,
+     * starting with a letter or digit, then {@code .jsonl}. Anything else (staging, temporary, hidden, compressed,
+     * wrongly cased or oddly named files), any symbolic link, and any day directory that is not a real calendar day is
+     * ignored. No writer produces these files yet.
+     */
+    static final Pattern SEGMENT_FILE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.jsonl");
+    private static final Pattern SEGMENT_DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     public enum Format {
         JSONL("jsonl", "application/x-ndjson", false, false),
@@ -188,6 +203,38 @@ public class TelemetryExportService {
             try (BufferedReader reader = Files.newBufferedReader(incremental, StandardCharsets.UTF_8)) {
                 emitLines(reader, start, end, query, seen, writer, counters);
             }
+        }
+
+        for (LocalDate eventDay = month.atDay(1); !eventDay.isAfter(month.atEndOfMonth()); eventDay = eventDay.plusDays(1)) {
+            for (Path segment : segmentFiles(eventDay)) {
+                try (BufferedReader reader = Files.newBufferedReader(segment, StandardCharsets.UTF_8)) {
+                    emitLines(reader, start, end, query, seen, writer, counters);
+                }
+            }
+        }
+    }
+
+    /** Finalized segment files of one UTC event day, sorted by name, never through a symbolic link. */
+    private List<Path> segmentFiles(LocalDate day) throws IOException {
+        Path v2 = Path.of(archiveDir, "incremental", "v2");
+        Path dayDir = v2.resolve(day.toString());
+        if (isRealDirectory(v2) && isRealDirectory(dayDir)) {
+            return finalizedSegments(dayDir);
+        }
+        return List.of();
+    }
+
+    private static boolean isRealDirectory(Path p) {
+        return Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    private static List<Path> finalizedSegments(Path dayDir) throws IOException {
+        try (Stream<Path> files = Files.list(dayDir)) {
+            return files
+                .filter(f -> SEGMENT_FILE.matcher(f.getFileName().toString()).matches())
+                .filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
+                .sorted()
+                .toList();
         }
     }
 
@@ -364,6 +411,24 @@ public class TelemetryExportService {
                     for (String name : files.map(p -> p.getFileName().toString()).toList()) {
                         if (name.matches("incremental-\\d{4}-\\d{2}-\\d{2}\\.jsonl")) {
                             best = min(best, LocalDate.parse(name.substring(12, 22)).atStartOfDay(ZoneOffset.UTC).toInstant());
+                        }
+                    }
+                }
+            }
+            Path v2 = dir.resolve("incremental").resolve("v2");
+            if (isRealDirectory(dir.resolve("incremental")) && isRealDirectory(v2)) {
+                try (Stream<Path> days = Files.list(v2)) {
+                    for (Path dayDir : days.toList()) {
+                        String name = dayDir.getFileName().toString();
+                        if (!SEGMENT_DAY.matcher(name).matches() || !isRealDirectory(dayDir)) continue;
+                        LocalDate day;
+                        try {
+                            day = LocalDate.parse(name);
+                        } catch (DateTimeParseException e) {
+                            continue;
+                        }
+                        if (!finalizedSegments(dayDir).isEmpty()) {
+                            best = min(best, day.atStartOfDay(ZoneOffset.UTC).toInstant());
                         }
                     }
                 }
