@@ -1,6 +1,6 @@
 # D18 - Camera-derived media entity naming and download/access-log provenance
 
-> Part of [ontology-decisions.md](ontology-decisions.md). Restored verbatim (W-115) from the pre-split `ontology-decisions.md` at `e2e7ece7^` (lines 1268 to 1288), because the DOC-2 split (`e2e7ece7`, 2026-11-30) wrote no per-decision file for D17 to D21 and dropped the Open Pins section they lived in. Nothing below was edited except this header; the original first line is kept as the next line. Status is as the original text recorded it, not a new ruling.
+> Part of [ontology-decisions.md](ontology-decisions.md). This file is the canonical home of D18 (W-115, 2026-12-17). The text was moved unchanged from the Open Pins section of [D28](D28-physical-unit-type-naming-convention-mid.md#open-pins), where the DOC-2 split (`e2e7ece7`) had placed it; D28 now links here. Status is as that text recorded it, not a new ruling. The first line below is the original heading line.
 
 Proposed D18 -- Camera-derived media entity naming (audio/motion clips) + download/access-log provenance concatenation proposed 2026-09-12
 
