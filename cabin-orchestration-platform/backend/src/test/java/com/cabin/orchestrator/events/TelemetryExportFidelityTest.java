@@ -216,7 +216,7 @@ class TelemetryExportFidelityTest {
 
         assertEquals(List.of("np"), out.ids());
         assertTrue(out.rows().get(0).get("payload").isObject() && out.rows().get(0).get("payload").isEmpty(),
-            "limitation: a file row with a missing payload becomes {}. The archive writer (storedJson) also writes {} for a null or blank payload, and fails only on malformed non-blank JSON");
+            "limitation: a file row with a missing payload becomes {}");
     }
 
     // ---- row g: month edges ----
