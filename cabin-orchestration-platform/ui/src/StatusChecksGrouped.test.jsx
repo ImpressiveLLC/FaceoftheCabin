@@ -323,8 +323,10 @@ describe("feedback belongs to the session that took the action".trim(), () => {
   });
 
   const signedInHook = () => {
-    sessionStorage.setItem("cabinAccessToken", "synthetic");
-    sessionStorage.setItem("cabinTokenExpiresAt", String(Date.now() + 3600000));
+    const expiresAt = Date.now() + 3600000;
+    localStorage.setItem("cabinSharedSession", JSON.stringify({
+      rev: 1, nonce: "fixture", cabin: { token: "synthetic", email: null, expiresAt },
+    }));
     return renderHook(() => App.useGoogleAuth());
   };
 

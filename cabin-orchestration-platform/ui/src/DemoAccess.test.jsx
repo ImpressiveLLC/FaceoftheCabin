@@ -27,6 +27,44 @@ function stubFetch() {
 describe("Demo Access (/demo/{token})", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
+  it.each(["legacy cabin", "legacy managed", "retry logout", "obsolete logout", "malformed", "expired"])(
+    "demo startup never reads or mutates normal auth state (%s)", async mode => {
+      const fetchMock = stubFetch();
+      const expiry = 4102444800000;
+      const cabin = { token: "normal", email: null, expiresAt: mode === "expired" ? 1 : expiry };
+      if (mode.startsWith("legacy")) {
+        const prefix = mode === "legacy cabin" ? "cabinSession" : "managedSession";
+        localStorage.setItem(prefix + "Token", "normal");
+        localStorage.setItem(prefix + "ExpiresAt", String(expiry));
+      } else {
+        localStorage.setItem("cabinSharedSession", mode === "malformed" ? "{" :
+          JSON.stringify({ rev: 2, nonce: "own", cabin }));
+        if (mode.endsWith("logout")) sessionStorage.setItem("cabinSignedOut",
+          JSON.stringify([2, mode === "retry logout" ? "own" : "other"]));
+      }
+      sessionStorage.setItem("cabinAccessToken", "private");
+      sessionStorage.setItem("cabinTokenExpiresAt", String(expiry));
+      sessionStorage.setItem("cabinSharedId", JSON.stringify([2, "own"]));
+      const authKey = key => /^(cabin(Session|SignedOut|Shared|AccessToken|TokenExpiresAt|UserEmail)|managedSession)/.test(key);
+      const snapshot = () => [localStorage, sessionStorage].map(store =>
+        Object.fromEntries(Object.entries(store).filter(([key]) => authKey(key))));
+      const before = snapshot();
+      const spies = ["getItem", "setItem", "removeItem"].map(name => vi.spyOn(Storage.prototype, name));
+      try {
+        render(<React.StrictMode><ThemeProvider><App demoToken="demo-tok" /></ThemeProvider></React.StrictMode>);
+        await screen.findByText(DEMO_BANNER_TEXT);
+        expect(snapshot()).toEqual(before);
+        for (const spy of spies) expect(spy.mock.calls.filter(([key]) => authKey(key))).toEqual([]);
+        expect(fetchMock.mock.calls.some(([, options]) =>
+          /^(Bearer|ManagedSession|CabinSession) /.test(options?.headers?.Authorization))).toBe(false);
+      } finally {
+        spies.forEach(spy => spy.mockRestore());
+        for (const store of [sessionStorage, localStorage]) {
+          Object.keys(store).filter(authKey).forEach(key => store.removeItem(key));
+        }
+      }
+    });
+
   it("shows the banner and no sign-in control", async () => {
     stubFetch();
     render(<ThemeProvider><App demoToken="demo-tok" /></ThemeProvider>);

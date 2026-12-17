@@ -1,6 +1,12 @@
-// Rollback bridge. Never create the first cabinSharedSession. Once present,
-// even an empty string is a format boundary. Never inspect retired keys then.
-const key = "cabinSharedSession";
+// The JSON value is the only authoritative shared state, even when empty.
+// Google credentials and the binding to a particular revision stay tab-private.
+export const sessionKey = "cabinSharedSession";
+const legacyKeys = ["cabinSessionToken", "cabinSessionExpiresAt", "cabinSessionEmail",
+  "managedSessionToken", "managedSessionExpiresAt", "managedSessionEmail", "managedSessionRole"];
+const readLegacy = () => legacyKeys.map(key => localStorage.getItem(key));
+const binding = record => record?.nonce ? JSON.stringify([record.rev, record.nonce]) : null;
+const text = value => typeof value === "string" && value.trim().length > 0;
+
 // Tab-private only. Never serialize any part of the viewer into this marker.
 const intentKey = "cabinSignedOut";
 function isBinding(value) {
@@ -10,9 +16,7 @@ function isBinding(value) {
       pair[0] > 0 && text(pair[1]) && JSON.stringify(pair) === value;
   } catch { return false; }
 }
-const text = v => typeof v === "string" && v.trim().length > 0;
 
-// Wire format and lock name must match W-247 S1.
 function valid(record) {
   if (!Number.isSafeInteger(record?.rev) || record.rev < 1 || !text(record.nonce) ||
       Object.keys(record).length !== 3) return false;
@@ -24,79 +28,69 @@ function valid(record) {
       Object.keys(s).length === 4 && ["VIEWER", "HOUSEHOLD_MEMBER"].includes(s.role));
 }
 
-const cabinKeys = ["cabinSessionToken", "cabinSessionExpiresAt", "cabinSessionEmail"];
-const managedKeys = ["managedSessionToken", "managedSessionExpiresAt", "managedSessionEmail", "managedSessionRole"];
-
-const legacyKeys = [...cabinKeys, ...managedKeys];
-
-function readLegacy(keys, snapshot) {
-  const [token, expiry, email, role] = keys.map(k => snapshot.get(k));
-  return token && Number(expiry) > Date.now() ? { token, expiresAt: Number(expiry), email, role } : null;
+function initial(suppressed) {
+  const raw = localStorage.getItem(sessionKey);
+  if (raw !== null) {
+    let record;
+    try { record = JSON.parse(raw); } catch { /* recover from truncated JSON below */ }
+    // Fresh link responses require email. The earlier S1 candidate projected
+    // unbound managed tokens as email-less VIEWERs without limiting the bearer.
+    if (valid(record)) return { raw, record, managedLoginRequired: record.managed?.email === null };
+    // The authoritative key exists. Legacy fields are cleanup candidates only.
+    // Compare the original bytes again under the write guard before repairing.
+    const rev = Number.isSafeInteger(record?.rev) && record.rev > 0 &&
+      record.rev < Number.MAX_SAFE_INTEGER ? record.rev : 0;
+    return { raw, record: { rev }, legacy: readLegacy(), recover: true };
+  }
+  const legacy = readLegacy();
+  const [cabin, ce, , managed] = legacy;
+  // Neither legacy identity is authoritative when both credentials are present.
+  const recover = Boolean(cabin && managed);
+  // The server authorizes a managed token by its stored account role. No
+  // legacy field proves that binding. Never offer the token, even while a
+  // lock is pending or when the guarded tombstone cannot be persisted.
+  const record = { rev: 0 };
+  // With pending intent keep the comparison snapshot only, never a candidate session.
+  if (!suppressed && !recover && text(cabin)) {
+    record.cabin = { token: cabin, email: null, expiresAt: Number(ce) };
+  }
+  const seen = { raw, record, legacy, recover, managedLoginRequired: !!managed && !recover };
+  return unchanged(seen) ? seen : null;
 }
 
-function writeLegacy(value, mutate) {
-  const target = value?.role ? managedKeys : cabinKeys;
-  // A token makes its metadata usable on reload. Invalidate both before
-  // staging fields so a quota failure cannot pair two different viewers.
-  for (const [tokenKey] of [cabinKeys, managedKeys]) {
-    if (!mutate(tokenKey, null)) return false;
-  }
-  const fields = [value?.expiresAt, value?.email, value?.role];
-  for (const group of [cabinKeys, managedKeys]) {
-    for (const [i, k] of group.slice(1).entries()) {
-      if (!mutate(k, group === target ? fields[i] : null)) return false;
-    }
-  }
-  return !value || mutate(target[0], value.token);
+function unchanged(seen) {
+  if (seen.legacy && !readLegacy().every((v, i) => v === seen.legacy[i])) return false;
+  return localStorage.getItem(sessionKey) === seen.raw;
 }
 
 export function openSharedSession() {
-  let raw, record, legacy, intent = null, problem = null, cabin = null, managed = null;
-  const expired = [];
-  function owns() {
-    if (problem) return false;
-    try {
-      if (localStorage.getItem(key) === raw && (!legacy ||
-          (legacyKeys.every(k => localStorage.getItem(k) === legacy.get(k)) && localStorage.getItem(key) === null))) return true;
-      problem = "changed";
-    } catch { problem = "unavailable"; }
-    return false;
-  }
-
+  let seen, intent = null, problem = null, cancelInit = false;
   try {
+    // Read the tab's intent before interpreting any old credentials. A legacy
+    // sentinel grants no permission to migrate, expire, revoke or clear.
     intent = sessionStorage.getItem(intentKey);
-    raw = localStorage.getItem(key);
-    if (raw === null) {
-      legacy = new Map(legacyKeys.map(k => [k, localStorage.getItem(k)]));
-      if (intent === null && owns()) {
-        cabin = readLegacy(cabinKeys, legacy);
-        managed = readLegacy(managedKeys, legacy);
-        if (!cabin && legacy.get(cabinKeys[0])) expired.push(...cabinKeys);
-        if (!managed && legacy.get(managedKeys[0])) expired.push(...managedKeys);
-      }
-    } else {
-      try { record = JSON.parse(raw); } catch { /* malformed: stay signed out */ }
-      if (intent === null && valid(record)) {
-        if (record.cabin?.expiresAt > Date.now()) cabin = record.cabin;
-        if (record.managed?.expiresAt > Date.now()) managed = record.managed;
-      }
-    }
-  } catch {
-    problem = "unavailable";
-    cabin = managed = null;
-  }
+    seen = initial(intent !== null);
+    if (!seen) problem = "changed";
+  } catch { problem = "unavailable"; }
 
-  // Use the tab's expected record, never a fresh lookup of another viewer.
-  const binding = () => valid(record) ? JSON.stringify([record.rev, record.nonce]) : null;
   const interrupted = intent !== null;
-  const retryLogout = interrupted && intent === binding() && !record.empty;
-  const obsoleteIntent = interrupted && isBinding(intent) && valid(record) && !retryLogout;
+  const stored = seen?.record;
+  const retryLogout = interrupted && intent === binding(stored) && !stored?.empty;
+  const obsoleteIntent = interrupted && isBinding(intent) && valid(stored) && !retryLogout;
+  const payload = stored?.cabin ?? stored?.managed;
+  const expired = payload && !(Number.isSafeInteger(payload.expiresAt) && payload.expiresAt > Date.now());
+  const managedLoginRequired = !!seen?.managedLoginRequired;
+  const session = interrupted || expired || managedLoginRequired ? null : (payload ?? null);
+  const needsInit = !interrupted && (managedLoginRequired || seen?.recover || expired ||
+    seen?.legacy?.some(v => v !== null));
+  const fail = reason => { problem = reason; return false; };
 
   function beginLogout() {
+    cancelInit = true;
     if (intent !== null || !owns()) return false;
     try {
       if (sessionStorage.getItem(intentKey) !== null) return false;
-      const expected = binding() ?? "legacy";
+      const expected = binding(seen.record) ?? "legacy";
       sessionStorage.setItem(intentKey, expected);
       if (sessionStorage.getItem(intentKey) !== expected) return false;
       intent = expected;
@@ -127,7 +121,7 @@ export function openSharedSession() {
         // Storage denied on the original click: still try the guarded clear.
         if (expected === null) return true;
         if (intent === expected && sessionStorage.getItem(intentKey) === expected &&
-            (!resume || binding() === expected)) return true;
+            (!resume || binding(seen.record) === expected)) return true;
         problem = "changed";
         return false;
       },
@@ -135,71 +129,76 @@ export function openSharedSession() {
     });
   }
 
-  // Advance only the field we just wrote. Re-reading a whole new snapshot here
-  // could silently adopt another tab's replacement during an unlocked write.
-  function mutate(k, value) {
-    if (!owns()) return false;
-    if (value == null) localStorage.removeItem(k);
-    else localStorage.setItem(k, String(value));
-    legacy.set(k, value == null ? null : String(value));
-    return owns();
-  }
-
-  async function guarded(write) {
+  // Never adopt a different record into this running tab, even for the same email.
+  function owns() {
     if (problem) return false;
-    try {
-      return navigator.locks?.request ? await navigator.locks.request(key, write) : write();
-    } catch { problem = "unavailable"; return false; }
+    try { return unchanged(seen) || fail("changed"); }
+    catch { return fail("unavailable"); }
   }
 
-  // Expiry is observed during hydration, but cleanup is a guarded mutation.
-  // A same-tab write before this runs also invalidates the cleanup request.
-  const initialLegacy = new Map(legacy);
-  function cleanupExpired() {
-    if (!expired.length) return null;
-    return guarded(() => {
-      if (!legacyKeys.every(k => initialLegacy.get(k) === legacy.get(k))) return false;
-      return expired.every(k => mutate(k, null));
-    });
-  }
-
-  function replace(value, { current = () => true, accepted } = {}) {
-    return guarded(() => {
-      if (!current() || !owns()) return false;
-      if (raw === null) {
-        if (!writeLegacy(value, mutate)) return false;
-      } else {
-        // Corrupt input is only replaced by a guarded tombstone.
-        if (value && !valid(record)) return false;
-        const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-        const rev = Number.isSafeInteger(record?.rev) && record.rev > 0 && record.rev < Number.MAX_SAFE_INTEGER
-          ? record.rev + 1 : 1;
-        const next = { rev, nonce };
-        if (!value) next.empty = true;
-        else if ("role" in value) next.managed = value;
-        else next.cabin = value;
-        if (!valid(next)) return false;
-        const bytes = JSON.stringify(next);
-        // Without Web Locks, another writer can still win after readback.
-        if (!owns()) return false;
-        localStorage.setItem(key, bytes);
-        raw = bytes;
-        if (!owns()) return false;
-        record = next;
+  // Retire only the exact seven-field snapshot after verified publication.
+  // Tokens go first. A new legacy writer stops cleanup, never gets adopted.
+  function cleanupLegacy(legacy) {
+    for (const i of [0, 3, 1, 2, 4, 5, 6]) {
+      if (legacy[i] === null) continue;
+      if (!owns() || !readLegacy().every((v, j) => v === legacy[j])) return;
+      localStorage.removeItem(legacyKeys[i]);
+      if (localStorage.getItem(legacyKeys[i]) !== null) {
+        fail("unavailable");
+        return;
       }
-      accepted?.();
+      legacy[i] = null;
+    }
+  }
+
+  async function replace(value, { current = () => true, accepted } = {}) {
+    if (problem) return false;
+    function write() {
+      if (problem || (seen.recover && value) || !current()) return false;
+      const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+      const next = { rev: seen.record.rev < Number.MAX_SAFE_INTEGER ? seen.record.rev + 1 : 1, nonce };
+      if (!value) next.empty = true;
+      else if ("role" in value) next.managed = value;
+      else next.cabin = value;
+      if (!valid(next)) return fail("unavailable");
+      const raw = JSON.stringify(next);
+      if (!owns()) return false;
+      localStorage.setItem(sessionKey, raw);
+      // Exact readback includes rev and nonce. Without Web Locks a concurrent
+      // writer can still replace the whole value after this check.
+      if (localStorage.getItem(sessionKey) !== raw) return fail("changed");
+      const previous = seen;
+      seen = { raw, record: next };
+      if (previous.legacy?.some(v => v !== null)) {
+        cleanupLegacy(previous.legacy);
+        if (!owns()) return false;
+      }
+      accepted?.(binding(next));
       return true;
+    }
+    try {
+      return navigator.locks?.request ? await navigator.locks.request(sessionKey, write) : write();
+    } catch { return fail("unavailable"); }
+  }
+
+  function initialize() {
+    if (!needsInit || cancelInit || seen.record !== stored) return null;
+    return replace(session, {
+      current() {
+        if (cancelInit || seen.record !== stored) return false;
+        return sessionStorage.getItem(intentKey) === null || fail("changed");
+      },
     });
   }
 
   return {
-    cabin, managed, owns, replace, cleanupExpired,
     interrupted, retryLogout, obsoleteIntent, beginLogout, finishIntent, commitLogout,
-    // Only a tab that started without storage can use the memory-only path.
-    // A later failure may have left a prior viewer on disk.
     startedUnavailable: problem === "unavailable",
+    session, managedLoginRequired, managed: Boolean(session && stored.managed),
     get problem() { return problem; },
-    get legacy() { return raw === null && owns(); },
-    get needsRecovery() { return !problem && raw !== null && !valid(record); },
+    get needsRecovery() { return Boolean(seen?.recover); },
+    get id() { return binding(seen?.record); },
+    owns, replace,
+    initialize,
   };
 }
