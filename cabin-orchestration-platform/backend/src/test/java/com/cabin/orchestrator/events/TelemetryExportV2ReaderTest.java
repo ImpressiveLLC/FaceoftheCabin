@@ -177,7 +177,8 @@ class TelemetryExportV2ReaderTest {
         }
         segment(dir, "2026-10-03", "UPPER_case-9.jsonl", line("ok-2", "2026-10-03T10:00:00Z", "d", "{\"t\":1}"));
 
-        assertEquals(List.of("ok-1", "ok-2"), ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+        // name order is plain string order on every platform: "UPPER_case-9" sorts before "batch-a"
+        assertEquals(List.of("ok-2", "ok-1"), ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
     }
 
     @Test

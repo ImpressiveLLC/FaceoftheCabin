@@ -244,7 +244,7 @@ public class TelemetryExportService {
             List<Path> segments = files
                 .filter(f -> SEGMENT_FILE.matcher(f.getFileName().toString()).matches())
                 .filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
-                .sorted()
+                .sorted(java.util.Comparator.comparing(f -> f.getFileName().toString()))
                 .toList();
             if (segments.size() > MAX_SEGMENTS_PER_DAY) {
                 throw new IOException("more than " + MAX_SEGMENTS_PER_DAY + " segment files in one day directory: " + dayDir.getFileName());
