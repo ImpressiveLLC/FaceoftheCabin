@@ -124,25 +124,38 @@ Recorded at Codex's request (#656 7795799310, 7796510163, 7796742971). Docs only
 
 ## Addendum 2 2026-12-17: rollback bridge limits for the release note (design under review)
 
-Recorded at Codex's request (#656 7798561948). Docs only; no code, no deploy script change, no new revoke behavior, and no release claim. This describes the rollback bridge **as designed at #913 head `aa4aafea0cab384d25d1592971c50ab44ceaea7e`, which Codex, Code and Cowork all hold (HOLD 7798978377, 7799035723, and my verdict on #656)**. Two required fixes are open (MagicLinkLanding private-Google cleanup, and the interrupted sign-out wording). Wording below is reconciled at the final frozen head before any release note is written.
+Recorded at Codex's request (#656 7798561948) and revised after Codex HOLD on #917 (7799188189). Docs only; no code, no deploy script change, no new revoke behavior, and no release approval. This describes the rollback bridge **as designed at #913 head `aa4aafea0cab384d25d1592971c50ab44ceaea7e`, dated 2026-12-17 01:52 CST**, which Codex, Code and Cowork hold (Codex HOLD 7798978377, Code HOLD 7799035723, Cowork HOLD on #656). Two required fixes are open at that head (MagicLinkLanding private-Google cleanup, and the interrupted sign-out wording). Every statement below is a dated finding about that head. Final wording is reconciled after the next #913 READY, and nothing here is a release note.
 
 ### What the bridge is
 
-A UI that never creates the first shared session record. Until a shared record exists it keeps using the legacy keys, so an automatic rollback to the previous UI still finds a session it understands. Once the shared key exists, even with empty or malformed bytes, the bridge ignores the legacy credentials and the private Google state. A fresh explicit sign-in or sign-out updates the existing shared format, so a later upgrade cannot undo it. A tab-private sign-out marker carries only a revision and a nonce, never identity or token material, so a reload during a pending sign-out does not restore the viewer in that tab.
+A UI that never creates the first shared session record. Until a shared record exists it keeps using the legacy keys, so an automatic rollback to the previous UI still finds a session it understands. Once the shared key exists, even with empty or malformed bytes, the bridge ignores the legacy credentials and the private Google state. A fresh explicit sign-in or sign-out updates the existing shared format, so a later upgrade cannot undo it.
 
-### Limits that the release note must state
+### The sign-out marker has two forms
 
-1. **No server revoke on a resumed sign-out.** If the reload happens while a sign-out is pending, the resumed sign-out clears storage but holds no token (the document that held it is gone), so the server session stays valid until it expires, up to 30 days. The marker carries no token on purpose. This is not covered by S4a, which holds the token only inside one document.
-2. **Legacy suppression is tab-local.** The marker lives in `sessionStorage`. A new tab, a reopened browser, or a tab opened after the original closed has no marker, so with legacy-only storage it restores the previous viewer. A duplicated tab inherits a copy of the marker and is suppressed (fail closed). A legacy-only interrupted sign-out is never completed or replayed: that tab stays signed out and the stored session stays on disk and valid for other tabs. Say "signed out in this tab only", not "signed out".
-3. **Tab close or process kill during a pending sign-out** restores the viewer. A cancelled queued lock request never writes. Browser warnings need a user interaction and are not guaranteed on a forced close. Guaranteed recovery would need a separate durable intent design, which is out of scope here.
-4. **Blocked or unavailable storage.** If storage is inaccessible from the start, sign-in works in memory in that tab only, a previous sign-in may return on reload, and the page says so. If storage fails later, a prior viewer may remain on disk and the tab cannot prove it was cleared; the sign-out screen says storage is unavailable.
-5. **Interrupted sign-out screen** must say the previous sign-in may still be active elsewhere and may return after this tab closes. A tab whose marker became obsolete (another tab signed in after the sign-out began) shows signed out until the next load, which then loads the other tab's current record; that is a fresh load, not live adoption, and the wording must not tell the person to replace a session they did not need to replace.
+A tab-private marker in `sessionStorage` (`cabinSignedOut`) never carries identity or token material. It has exactly two forms, and they behave differently:
+
+- **`[rev, nonce]` (a shared record existed):** if the tab reloads while its sign-out is pending and the shared record still matches, the tab retries the guarded tombstone once, under the same raw-bytes ownership check. This is the only form that can resume and complete a clear. If the record no longer matches (another tab signed in or out), the marker is obsolete and is dropped without replay.
+- **The literal `legacy` (legacy keys only):** non-destructive suppression only. It stops that tab from restoring a viewer on reload, but it has no authority to clear anything and is never replayed. The legacy keys stay on disk.
+
+### Limits that a release note would have to state (findings at `aa4aafea`)
+
+1. **A resumed sign-out does not revoke the server session.** The document that held the token is gone after the reload, so the resumed clear clears storage but has no token to send. The server session may remain valid until it expires, up to 30 days. This is not covered by S4a.
+2. **Legacy suppression is tab-local.** The marker lives in `sessionStorage`. A new tab, or a reopened browser, has no marker, so with legacy-only storage it may restore the previous viewer if that session is still valid. A duplicated tab may inherit a copy of the marker and then is suppressed. A legacy-only interrupted sign-out is not completed or replayed: that tab stays signed out and the stored session may remain valid for other tabs. Say "signed out in this tab", not "signed out".
+3. **Tab close or process kill during a pending sign-out** may leave the earlier session valid and able to return, if it was not cleared before the kill. A cancelled queued lock request never writes. Browser warnings need a user interaction and are not guaranteed on a forced close. Guaranteed recovery would need a separate durable intent design, out of scope here.
+4. **Blocked or unavailable storage.** If storage is inaccessible from the start, a Google sign-in, where Google sign-in is available, may work in memory in that tab only, and a previous sign-in may return on reload. Managed (magic-link) sign-in requires storage: with storage unavailable it cannot persist a session and is refused. If storage fails later, a prior viewer may remain on disk and the tab cannot prove it was cleared; the sign-out screen says storage is unavailable.
+5. **Interrupted sign-out screen** must say the previous sign-in may still be active elsewhere and may return after this tab closes. A tab whose `[rev, nonce]` marker became obsolete shows signed out until the next load, which then loads the other tab's current record; that is a fresh load, not live adoption, and the wording must not tell the person to replace a session they did not need to replace.
 6. **Guard limits that remain:** the legacy snapshot cannot tell a change followed by restoration of identical bytes; writers outside the lock can interleave between checks without Web Locks; revoke stays best effort. The bridge adds no cross-tab convergence (S2) and no server cleanup (S4).
 7. **Magic links:** before a single-use link is spent, private Google cleanup on a legacy switch must be verified, and opening an invalid link must not clear a valid private session. Both are open required fixes at `aa4aafea`.
 
-### Successor gate
+### Sequence, and the successor gate
 
-#909 (S1) does not understand the sign-out marker. #909 and #913 must be reconciled as one reviewed tree, with marker suppression ahead of the S1 migration, before any release. Release stays on HOLD. Nothing in this addendum authorizes a deploy, a migration or a merge of either draft.
+Order of events, each a separate gate with its own approval, none granted here:
+
+1. The rollback bridge (#913, after its fixes and a CLEAN) is verified and released **on its own first**, with no S1 writes.
+2. A compatible running image is confirmed on the host (the old reader meeting the new format is exactly the hazard the bridge exists to remove).
+3. Only then one reconciled successor tree: #909 (S1) does not understand the marker, so #909 and #913 are reconciled as one reviewed tree, with marker suppression ahead of the S1 migration, before S1 writes anything.
+
+Release stays on HOLD. This addendum is not a release approval, a deploy authorization, a migration authorization or a merge decision for either draft.
 
 ## Out of scope and holds
 
