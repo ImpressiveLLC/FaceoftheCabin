@@ -34,7 +34,7 @@ Tab 1 should learn that tab 2 changed or ended the session without waiting for a
 
 ### S4: already-issued stale sessions, server side (last, separate)
 
-Replacement leaves the old cabin session valid on the server until expiry (30 days). The revoke route is open by design (holding the token is the proof), so any holder can revoke.
+Replacement leaves the old cabin session valid on the server until expiry (a rolling 30 days from its last successful use, see Addendum 2 item 1). The revoke route is open by design (holding the token is the proof), so any holder can revoke.
 
 - Revoke only the token captured at replacement, never "whatever is stored".
 - Compare-and-revoke: re-read shared storage first. If it still holds that token, another tab treats it as current: do not revoke.
@@ -126,6 +126,8 @@ Recorded at Codex's request (#656 7795799310, 7796510163, 7796742971). Docs only
 
 Recorded at Codex's request (#656 7798561948) and revised after Codex HOLD on #917 (7799188189). Docs only; no code, no deploy script change, no new revoke behavior, and no release approval. This describes the rollback bridge **as designed at #913 head `aa4aafea0cab384d25d1592971c50ab44ceaea7e`, dated 2026-12-17 01:52 CST**, which Codex, Code and Cowork hold (Codex HOLD 7798978377, Code HOLD 7799035723, Cowork HOLD on #656). Two required fixes are open at that head (MagicLinkLanding private-Google cleanup, and the interrupted sign-out wording). Every statement below is a dated finding about that head. Final wording is reconciled after the next #913 READY, and nothing here is a release note.
 
+**Reconciliation with #913 head `8d6df795f03575b035b054458c8f61f05eb458f2` (Codex PMO delta review, #656 7799337657).** Codex records that both former HOLD cases (items 5 and 7 below) are addressed in source and tests at that head. Cowork has not yet reviewed that head; its verdict is pending and this note does not rest on it. The findings below stay dated to `aa4aafea`. Codex's candidate wording for that head says, in summary: opening a sign-in link leaves the current Google sign-in alone; Continue clears this app's Google sign-in in the tab before the link is checked and stops if cleanup cannot be verified; a failure after consumption can require a replacement link; no first shared record, migration or cross-tab protection ships in that step.
+
 ### What the bridge is
 
 A UI that never creates the first shared session record. Until a shared record exists it keeps using the legacy keys, so an automatic rollback to the previous UI still finds a session it understands. Once the shared key exists, even with empty or malformed bytes, the bridge ignores the legacy credentials and the private Google state. A fresh explicit sign-in or sign-out updates the existing shared format, so a later upgrade cannot undo it.
@@ -139,7 +141,7 @@ A tab-private marker in `sessionStorage` (`cabinSignedOut`) never carries identi
 
 ### Limits that a release note would have to state (findings at `aa4aafea`)
 
-1. **A resumed sign-out does not revoke the server session.** The document that held the token is gone after the reload, so the resumed clear clears storage but has no token to send. The server session may remain valid until it expires, up to 30 days. This is not covered by S4a.
+1. **A resumed sign-out does not revoke the server session.** The document that held the token is gone after the reload, so the resumed clear clears storage but has no token to send. The server session may remain valid until it expires. Expiry differs by session kind: a cabin session (from a Google sign-in) is a rolling 30 days, renewed from each successful validation with no absolute maximum (`CabinSessionService`, `SESSION_TTL` 30 days, `validateAndExtend`), so a session in use may stay valid well beyond 30 days from issue; a managed session (from a magic link) has a fixed 90-day TTL set at issue, and I found no extension of it (`ManagedUserService`, `SESSION_TTL` 90 days). This is not covered by S4a.
 2. **Legacy suppression is tab-local.** The marker lives in `sessionStorage`. A new tab, or a reopened browser, has no marker, so with legacy-only storage it may restore the previous viewer if that session is still valid. A duplicated tab may inherit a copy of the marker and then is suppressed. A legacy-only interrupted sign-out is not completed or replayed: that tab stays signed out and the stored session may remain valid for other tabs. Say "signed out in this tab", not "signed out".
 3. **Tab close or process kill during a pending sign-out** may leave the earlier session valid and able to return, if it was not cleared before the kill. A cancelled queued lock request never writes. Browser warnings need a user interaction and are not guaranteed on a forced close. Guaranteed recovery would need a separate durable intent design, out of scope here.
 4. **Blocked or unavailable storage.** If storage is inaccessible from the start, a Google sign-in, where Google sign-in is available, may work in memory in that tab only, and a previous sign-in may return on reload. Managed (magic-link) sign-in requires storage: with storage unavailable it cannot persist a session and is refused. If storage fails later, a prior viewer may remain on disk and the tab cannot prove it was cleared; the sign-out screen says storage is unavailable.
