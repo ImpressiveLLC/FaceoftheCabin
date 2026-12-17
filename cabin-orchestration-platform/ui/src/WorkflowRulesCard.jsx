@@ -46,25 +46,25 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
   // so the "narrower-but-genuinely-functional over broader-but-fake"
   // guarantee this form always had is unchanged.
   function useWorkflowVocabulary(apiBase) {
-    const [triggers, setTriggers] = useState([]);
-    const [actions, setActions] = useState([]);
-    const [loading, setLoading] = useState(true);
+    const [loaded, setLoaded] = useState(null);
 
     useEffect(() => {
       let cancelled = false;
-      setLoading(true);
+      setLoaded(null);
       Promise.all([
         fetch(`${apiBase}/api/rules/vocabulary/triggers`).then(r => r.ok ? r.json() : []).catch(() => []),
         fetch(`${apiBase}/api/rules/vocabulary/actions`).then(r => r.ok ? r.json() : []).catch(() => []),
       ]).then(([t, a]) => {
         if (cancelled) return;
-        setTriggers(Array.isArray(t) ? t : []);
-        setActions(Array.isArray(a) ? a : []);
-      }).finally(() => { if (!cancelled) setLoading(false); });
+        setLoaded({ apiBase, triggers: Array.isArray(t) ? t : [], actions: Array.isArray(a) ? a : [] });
+      });
       return () => { cancelled = true; };
     }, [apiBase]);
 
-    return { triggers, actions, loading };
+    // A location change renders once before its effect can retire the old response.
+    return loaded && loaded.apiBase === apiBase
+      ? { triggers: loaded.triggers, actions: loaded.actions, loading: false }
+      : { triggers: [], actions: [], loading: true };
   }
 
   // privileged actions (server-enforced by RulesController.validateReopenGuard(),
@@ -450,9 +450,9 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
       setPendingRulesFocus?.(null);
     }, [pendingRulesFocus, setPendingRulesFocus, workflow.workflowId]);
     const [retargetingActionId, setRetargetingActionId] = useState(null);
-    const [pendingTarget, setPendingTarget] = useState("");
+    const [selection, setSelection] = useState(null);
     const apiBase = LOCATIONS[workflow.location]?.apiBase || LOCATIONS.cabin.apiBase;
-    const { actions: actionVocabulary } = useWorkflowVocabulary(apiBase);
+    const { actions: actionVocabulary, loading } = useWorkflowVocabulary(apiBase);
 
     const act = async (path, method) => {
       setBusy(true);
@@ -468,19 +468,41 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
       }
     };
 
-    const retarget = async (actionId, targetDeviceId) => {
+    const health = workflow.health;
+    const isBroken = health?.status === "BROKEN";
+    const isDegraded = health?.status === "DEGRADED";
+    const brokenActions = isBroken ? (health.actions || []).filter(a => !a.deviceExists || !a.hasCapability || !a.activeUseAllowed) : [];
+    const editingAction = brokenActions.find(a => a.actionId === retargetingActionId);
+    const definition = editingAction?.actionDefinitionId &&
+      actionVocabulary.find(v => v?.id === editingAction.actionDefinitionId);
+    // Only a known action can have an unrestricted target list.
+    const capableDevices = definition ? devices.filter(device => {
+      const capabilities = device.attributes?.capabilities;
+      return definition.requiresCapability == null ||
+        (Array.isArray(capabilities) && capabilities.includes(definition.requiresCapability));
+    }) : [];
+    // A refreshed list may remove a target or its capability. Never revive that choice later.
+    const canSave = selection !== null && selection.definition === definition &&
+      capableDevices.some(d => d.deviceId === selection.deviceId);
+    useEffect(() => {
+      if (selection && !canSave) setSelection(null);
+    }, [selection, canSave]);
+
+    const retarget = async () => {
+      if (!canSave || busy || !auth?.signedIn) return;
+      const actionId = editingAction.actionId;
       setBusy(true);
       setError(null);
       try {
         const res = await auth.authedFetch(`${apiBase}/api/rules/workflows/${workflow.workflowId}/actions/${actionId}/retarget`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ targetDeviceId }),
+          body: JSON.stringify({ targetDeviceId: selection.deviceId }),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok || body.error) throw new Error(body.error || `HTTP ${res.status}`);
         setRetargetingActionId(null);
-        setPendingTarget("");
+        setSelection(null);
         onChanged();
       } catch (err) {
         setError(err.message);
@@ -488,11 +510,6 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
         setBusy(false);
       }
     };
-
-    const health = workflow.health;
-    const isBroken = health?.status === "BROKEN";
-    const isDegraded = health?.status === "DEGRADED";
-    const brokenActions = isBroken ? (health.actions || []).filter(a => !a.deviceExists || !a.hasCapability || !a.activeUseAllowed) : [];
 
     return (
       <div className={`rule-row${focused ? " rule-row-focused" : ""}`} ref={rowRef}>
@@ -522,10 +539,6 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
           </div>
           <MetaChips items={[workflow.location, workflow.enabled ? "active" : "draft"]} />
           {isBroken && auth?.signedIn && brokenActions.map(a => {
-            const vocab = actionVocabulary.find(v => v.id === a.actionDefinitionId);
-            const capableDevices = vocab?.requiresCapability
-              ? devices.filter(d => (d.attributes?.capabilities || []).includes(vocab.requiresCapability))
-              : devices;
             const editing = retargetingActionId === a.actionId;
             const reason = !a.deviceExists ? "target device no longer exists"
               : !a.hasCapability ? "target device lacks the required capability"
@@ -535,22 +548,25 @@ export function createWorkflowRulesCard({ LOCATIONS, useApp, useCollapsedSection
                 <span className="config-hint">{a.actionDefinitionId}: {reason}</span>
                 {editing ? (
                   <>
-                    <select value={pendingTarget} onChange={e => setPendingTarget(e.target.value)}>
+                    {!definition && <span role="status" className="config-hint">
+                      {loading ? "Loading replacement options…" : "Replacement options unavailable."}
+                    </span>}
+                    <select disabled={!definition || busy} value={canSave ? selection.deviceId : ""}
+                      onChange={e => setSelection(e.target.value ? { definition, deviceId: e.target.value } : null)}>
                       <option value="">Choose a replacement…</option>
                       {capableDevices.map(d => <option key={d.deviceId} value={d.deviceId}>{d.name || d.deviceId}</option>)}
                     </select>
-                    <button type="button" className="btn-primary" disabled={!pendingTarget || busy}
-                      onClick={() => retarget(a.actionId, pendingTarget)}>
+                    <button type="button" className="btn-primary" disabled={!canSave || busy} onClick={retarget}>
                       Save
                     </button>
                     <button type="button" className="btn-ghost"
-                      onClick={() => { setRetargetingActionId(null); setPendingTarget(""); }}>
+                      onClick={() => { setRetargetingActionId(null); setSelection(null); }}>
                       Cancel
                     </button>
                   </>
                 ) : (
                   <button type="button" className="btn-secondary" disabled={busy}
-                    onClick={() => { setRetargetingActionId(a.actionId); setPendingTarget(""); }}>
+                    onClick={() => { setRetargetingActionId(a.actionId); setSelection(null); }}>
                     Choose replacement device
                   </button>
                 )}
