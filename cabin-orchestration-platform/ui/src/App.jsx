@@ -1,3 +1,5 @@
+import { readPreference, savePreference } from "./optionalPreferences";
+import { openSharedSession } from "./sharedSession";
 import CameraEventWorkspace from "./CameraEventWorkspace.jsx";
 import UnicornPongEntry from "./UnicornPongEntry.jsx";
 import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
@@ -66,8 +68,8 @@ export { RemoteAccessCard };   // still a named export of App.jsx
 
 // ─── Temperature unit ──────────────────────────────────────────────────────
 function useTempUnit() {
-  const [unit, setUnit] = useState(() => localStorage.getItem("tempUnit") || "F");
-  const toggle = () => setUnit(u => { const n = u === "F" ? "C" : "F"; localStorage.setItem("tempUnit", n); return n; });
+  const [unit, setUnit] = useState(() => readPreference("tempUnit") || "F");
+  const toggle = () => setUnit(u => { const n = u === "F" ? "C" : "F"; savePreference("tempUnit", n); return n; });
   return [unit, toggle];
 }
 function fmtTemp(celsius, unit) {
@@ -173,78 +175,50 @@ const GRAFANA_DASHBOARD_UID = {
 // already-expired stored token on load, and centralizing every
 // authenticated request through `authedFetch`, which clears the session
 // and flips `sessionExpired` the moment any call comes back 401.
-function loadStoredGoogleSession() {
-  const token = sessionStorage.getItem("cabinAccessToken");
-  const email = sessionStorage.getItem("cabinUserEmail");
-  const expiresAtRaw = sessionStorage.getItem("cabinTokenExpiresAt");
-  const expiresAt = expiresAtRaw ? Number(expiresAtRaw) : null;
-  // No tracked expiry (a session stored before this fix shipped) is
-  // treated the same as an expired one -- fail closed, not open.
-  if (token && (!expiresAt || Date.now() >= expiresAt)) {
-    sessionStorage.removeItem("cabinAccessToken");
-    sessionStorage.removeItem("cabinUserEmail");
-    sessionStorage.removeItem("cabinTokenExpiresAt");
-    return { token: null, email: null };
+// The bridge does not restore tab-private Google state after cutover.
+// A new Google sign-in then persists only through a successful cabin exchange.
+const privateGoogleKeys = ["cabinAccessToken", "cabinTokenExpiresAt", "cabinUserEmail", "cabinSharedId"];
+
+// Hydration of a shared record must never read retired private credentials.
+// Attempt every removal even if the browser refuses an individual key.
+function discardPrivateGoogle() {
+  let removed = true;
+  for (const key of privateGoogleKeys) {
+    try { sessionStorage.removeItem(key); }
+    catch { removed = false; }
   }
-  return { token, email };
+  return removed;
 }
 
-// 2026-09-04 -- 30-day rolling recognition on top of Google's own ~1-hour
-// access token (see backend CabinSession's own doc for the full reasoning:
-// this app's kiosk/glanceable use case can't tolerate an interactive
-// re-auth popup every hour). Deliberately localStorage, not sessionStorage
-// -- the whole point is surviving a tab close/reload, which is exactly
-// where the raw Google token (sessionStorage-backed, below) doesn't.
-const CABIN_SESSION_TOKEN_KEY = "cabinSessionToken";
-const CABIN_SESSION_EXPIRES_KEY = "cabinSessionExpiresAt";
-const CABIN_SESSION_EMAIL_KEY = "cabinSessionEmail";
-
-function loadStoredCabinSession() {
-  const token = localStorage.getItem(CABIN_SESSION_TOKEN_KEY);
-  const expiresAtRaw = localStorage.getItem(CABIN_SESSION_EXPIRES_KEY);
-  const email = localStorage.getItem(CABIN_SESSION_EMAIL_KEY);
-  const expiresAt = expiresAtRaw ? Number(expiresAtRaw) : null;
-  if (token && (!expiresAt || Date.now() >= expiresAt)) {
-    localStorage.removeItem(CABIN_SESSION_TOKEN_KEY);
-    localStorage.removeItem(CABIN_SESSION_EXPIRES_KEY);
-    localStorage.removeItem(CABIN_SESSION_EMAIL_KEY);
-    return { token: null, email: null };
-  }
-  return { token, email };
+function privateGoogleAbsent() {
+  try { return privateGoogleKeys.every(key => sessionStorage.getItem(key) === null); }
+  catch { return false; }
 }
 
-// Tier 2 managed users (WSJF #3, D12) -- a household member/collaborator
-// without a Google account, signed in via a one-time emailed magic link
-// (see MagicLinkLanding below) rather than Google OAuth. Deliberately a
-// SEPARATE credential from CabinSession, never upgraded into one --
-// AuthController.issueSession() refuses a ManagedSession-authenticated
-// caller specifically because a CabinSession has no concept of
-// ManagedUserRole (VIEWER's read-only rule would be lost) or of the managed
-// user being deactivated later (CabinSession's own validity check never
-// looks up the managed user record again). This app must always send a
-// managed user's real token as `Authorization: ManagedSession {token}` so
-// every request re-checks both of those server-side, every time.
-// Same localStorage-not-sessionStorage reasoning as CabinSession above --
-// this should survive a tab close.
-const MANAGED_SESSION_TOKEN_KEY = "managedSessionToken";
-const MANAGED_SESSION_EXPIRES_KEY = "managedSessionExpiresAt";
-const MANAGED_SESSION_EMAIL_KEY = "managedSessionEmail";
-const MANAGED_SESSION_ROLE_KEY = "managedSessionRole";
+// An identity change or completed logout requires verified absence. A browser
+// can silently ignore removeItem even when subsequent reads still work.
+function clearPrivateGoogle() {
+  return discardPrivateGoogle() && privateGoogleAbsent();
+}
 
-function loadStoredManagedSession() {
-  const token = localStorage.getItem(MANAGED_SESSION_TOKEN_KEY);
-  const expiresAtRaw = localStorage.getItem(MANAGED_SESSION_EXPIRES_KEY);
-  const email = localStorage.getItem(MANAGED_SESSION_EMAIL_KEY);
-  const role = localStorage.getItem(MANAGED_SESSION_ROLE_KEY);
-  const expiresAt = expiresAtRaw ? Number(expiresAtRaw) : null;
-  if (token && (!expiresAt || Date.now() >= expiresAt)) {
-    localStorage.removeItem(MANAGED_SESSION_TOKEN_KEY);
-    localStorage.removeItem(MANAGED_SESSION_EXPIRES_KEY);
-    localStorage.removeItem(MANAGED_SESSION_EMAIL_KEY);
-    localStorage.removeItem(MANAGED_SESSION_ROLE_KEY);
-    return { token: null, email: null, role: null };
+function savePrivate(key, value) {
+  try { sessionStorage.setItem(key, value); }
+  catch { discardPrivateGoogle(); }
+}
+
+function loadStoredGoogleSession(shared) {
+  if (shared.interrupted || !shared.legacy) {
+    if (!shared.problem) discardPrivateGoogle();
+    return { token: null, email: null };
   }
-  return { token, email, role };
+  try {
+    const token = sessionStorage.getItem("cabinAccessToken");
+    const email = sessionStorage.getItem("cabinUserEmail");
+    const expiry = Number(sessionStorage.getItem("cabinTokenExpiresAt"));
+    if (token && expiry > Date.now() && shared.legacy) return { token, email };
+    if (token) discardPrivateGoogle();
+  } catch { /* unavailable */ }
+  return { token: null, email: null };
 }
 
 // The one place that decides which credential a request carries. See authedFetch for why this order.
@@ -257,11 +231,17 @@ function credentialHeader({ cabin, google, managed }) {
 
 export function useGoogleAuth() {
   const clientId = import.meta.env.VITE_CABIN_GOOGLE_CLIENT_ID || "";
-  const [accessToken, setAccessToken] = useState(() => loadStoredGoogleSession().token);
-  const [userEmail, setUserEmail] = useState(() =>
-    loadStoredGoogleSession().email || loadStoredCabinSession().email || loadStoredManagedSession().email);
-  const [cabinSessionToken, setCabinSessionToken] = useState(() => loadStoredCabinSession().token);
-  const [managedSession, setManagedSession] = useState(() => loadStoredManagedSession());
+  const [shared] = useState(openSharedSession);
+  const [google] = useState(() => loadStoredGoogleSession(shared));
+  const [accessToken, setAccessToken] = useState(google.token);
+  const [userEmail, setUserEmail] = useState(shared.problem ? null : google.email || shared.cabin?.email || shared.managed?.email || null);
+  const [cabinSessionToken, setCabinSessionToken] = useState(shared.problem ? null : shared.cabin?.token ?? null);
+  const [managedSession, setManagedSession] = useState(!shared.problem && shared.managed ? shared.managed : { token: null, role: null });
+  const [storageProblem, setStorageProblem] = useState(shared.problem ||
+    (shared.obsoleteIntent ? "obsolete" :
+      shared.interrupted && !shared.retryLogout ? "interrupted" : null));
+  const [signOutPending, setSignOutPending] = useState(shared.retryLogout);
+  const signingOut = useRef(false);
   const [sessionExpired, setSessionExpired] = useState(false);
   // Sign-in finishes in steps (token callback, profile read, session exchange), and any step can land late. Two counters,
   // no credentials in either: `popup` is the newest sign-in the person asked for, `generation` advances when a sign-in is
@@ -274,43 +254,42 @@ export function useGoogleAuth() {
     currentCredentials.current = { cabin: cabinSessionToken, google: accessToken, managed: managedSession.token };
   }
 
-  const clearManagedSession = useCallback(() => {
-    currentCredentials.current.managed = null;
-    setManagedSession({ token: null, email: null, role: null });
-    localStorage.removeItem(MANAGED_SESSION_TOKEN_KEY);
-    localStorage.removeItem(MANAGED_SESSION_EXPIRES_KEY);
-    localStorage.removeItem(MANAGED_SESSION_EMAIL_KEY);
-    localStorage.removeItem(MANAGED_SESSION_ROLE_KEY);
-  }, []);
-
-  const clearCabinSession = useCallback(() => {
-    currentCredentials.current.cabin = null;
-    setCabinSessionToken(null);
-    localStorage.removeItem(CABIN_SESSION_TOKEN_KEY);
-    localStorage.removeItem(CABIN_SESSION_EXPIRES_KEY);
-    localStorage.removeItem(CABIN_SESSION_EMAIL_KEY);
-  }, []);
-
-  const clearSession = useCallback(() => {
+  const clearLocal = useCallback(() => {
     signInState.current.generation += 1;
-    currentCredentials.current.google = null;
+    currentCredentials.current = { cabin: null, managed: null, google: null };
     setAccessToken(null);
     setUserEmail(null);
-    sessionStorage.removeItem("cabinAccessToken");
-    sessionStorage.removeItem("cabinUserEmail");
-    sessionStorage.removeItem("cabinTokenExpiresAt");
-    clearCabinSession();
-    // No server-side revoke call for a managed session -- there is no
-    // self-revoke endpoint (handleManagedSession() in GoogleAuthInterceptor
-    // deliberately 403s a ManagedSession token on every /api/managed-users
-    // path, including one hypothetically added for this, to keep account
-    // management strictly admin-only), same "just abandon it locally"
-    // behavior the raw ~1-hour Google access token already has. An admin
-    // deactivating the managed user is the real, immediate revoke lever --
-    // see ManagedUserService.validateSession()'s own doc.
-    clearManagedSession();
+    setManagedSession({ token: null, email: null, role: null });
+    setCabinSessionToken(null);
+    const cleared = clearPrivateGoogle();
     endAcknowledgmentSession();
-  }, [clearCabinSession, clearManagedSession]);
+    return cleared;
+  }, []);
+
+  // Lose a conflict locally without deleting or adopting the other tab's record.
+  const observe = useCallback(async (operation) => {
+    const generation = signInState.current.generation;
+    await operation;
+    if (!shared.problem) return;
+    setStorageProblem(shared.problem);
+    if (generation !== signInState.current.generation) return;
+    discardPrivateGoogle();
+    if (shared.problem === "changed" || !generation || !currentCredentials.current.google || currentCredentials.current.cabin) {
+      signInState.current.popup += 1;
+      clearLocal();
+    }
+  }, [shared, clearLocal]);
+
+  useEffect(() => {
+    const cleanup = shared.cleanupExpired();
+    if (cleanup) void observe(cleanup);
+  }, [shared, observe]);
+
+  const clearSession = useCallback(async () => {
+    const privateCleared = clearLocal();
+    await observe(shared.replace(null));
+    if (!privateCleared) setStorageProblem("unavailable");
+  }, [clearLocal, observe, shared]);
 
   // Exchanges a just-obtained Google access token for a 30-day CabinSession
   // (AuthController) -- best-effort: if this fails (backend briefly down,
@@ -326,13 +305,17 @@ export function useGoogleAuth() {
       if (!res.ok || !isCurrent()) return;
       const body = await res.json();
       if (!isCurrent()) return;
-      currentCredentials.current.cabin = body.token;
-      setCabinSessionToken(body.token);
-      localStorage.setItem(CABIN_SESSION_TOKEN_KEY, body.token);
-      localStorage.setItem(CABIN_SESSION_EXPIRES_KEY, String(new Date(body.expiresAt).getTime()));
-      if (email) localStorage.setItem(CABIN_SESSION_EMAIL_KEY, email);
+      const expiresAt = new Date(body.expiresAt).getTime();
+      if (!body.token || !Number.isFinite(expiresAt)) return;
+      await observe(shared.replace({ token: body.token, email, expiresAt }, {
+        current: isCurrent,
+        accepted() {
+          currentCredentials.current.cabin = body.token;
+          setCabinSessionToken(body.token);
+        },
+      }));
     } catch { /* best-effort, see comment above */ }
-  }, []);
+  }, [shared, observe]);
 
   // One token client per sign-in, so its callback knows which popup it answers.
   const tokenClientFor = useCallback((popup) => {
@@ -343,66 +326,108 @@ export function useGoogleAuth() {
       callback: async (resp) => {
         // A cancelled popup changes nothing. Nor does the answer to a popup that was superseded or signed out of.
         if (resp.error || popup !== signInState.current.popup) return;
-        const generation = ++signInState.current.generation;
+        const privateCleared = clearLocal();
+        const generation = signInState.current.generation;
         const isCurrent = () => generation === signInState.current.generation;
-        // This may be someone else. Whatever the previous viewer left must not stand in for them while the rest is pending.
-        clearCabinSession();
-        clearManagedSession();
-        setUserEmail(null);
-        sessionStorage.removeItem("cabinUserEmail");
-        endAcknowledgmentSession();
-        setSessionExpired(false);
-        currentCredentials.current.google = resp.access_token;
-        setAccessToken(resp.access_token);
-        sessionStorage.setItem("cabinAccessToken", resp.access_token);
         // expires_in is seconds-from-now per Google's token response; a
         // small safety margin (30s) means we treat it as expired slightly
         // before Google actually would, so a request never races the
         // exact expiry instant.
         const expiresAt = Date.now() + (Math.max(Number(resp.expires_in) || 3600, 60) - 30) * 1000;
-        sessionStorage.setItem("cabinTokenExpiresAt", String(expiresAt));
-        let resolvedEmail = null;
-        try {
-          const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-            headers: { Authorization: `Bearer ${resp.access_token}` },
-          });
+        const activate = async () => {
+          if (!isCurrent() || expiresAt <= Date.now()) return;
+          setSessionExpired(false);
+          currentCredentials.current.google = resp.access_token;
+          setAccessToken(resp.access_token);
+          if (shared.legacy) savePrivate("cabinAccessToken", resp.access_token);
+          if (shared.legacy) savePrivate("cabinTokenExpiresAt", String(expiresAt));
+          let resolvedEmail = null;
+          try {
+            const res = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
+              headers: { Authorization: `Bearer ${resp.access_token}` },
+            });
+            if (!isCurrent()) return;
+            const info = await res.json();
+            if (!isCurrent()) return;
+            if (info.email) {
+              resolvedEmail = info.email;
+              setUserEmail(info.email);
+              if (shared.legacy) savePrivate("cabinUserEmail", info.email);
+            }
+          } catch { /* email display is cosmetic — sign-in already succeeded */ }
           if (!isCurrent()) return;
-          const info = await res.json();
-          if (!isCurrent()) return;
-          if (info.email) {
-            resolvedEmail = info.email;
-            setUserEmail(info.email);
-            sessionStorage.setItem("cabinUserEmail", info.email);
-          }
-        } catch { /* email display is cosmetic — sign-in already succeeded */ }
-        if (!isCurrent()) return;
-        exchangeForCabinSession(resp.access_token, resolvedEmail, isCurrent);
+          if (shared.owns()) exchangeForCabinSession(resp.access_token, resolvedEmail, isCurrent);
+          else if (shared.problem === "changed") void observe();
+        };
+        if (shared.problem) {
+          setStorageProblem(shared.problem);
+          if (shared.startedUnavailable) return activate();
+          return;
+        }
+        // Start the profile only from the verified write callback. In the
+        // unlocked case it runs in this turn, preserving same-turn sign-out.
+        let profile;
+        await observe(shared.replace(null, {
+          current: isCurrent,
+          accepted() {
+            if (!privateCleared || !shared.finishIntent()) {
+              setStorageProblem("unavailable");
+              return;
+            }
+            setStorageProblem(null);
+            profile = activate();
+          },
+        }));
+        if (!privateCleared) setStorageProblem("unavailable");
+        return profile;
       },
     });
-  }, [clientId, exchangeForCabinSession, clearCabinSession, clearManagedSession]);
+  }, [clientId, exchangeForCabinSession, clearLocal, shared, observe]);
 
   const signIn = useCallback(() => {
+    if (signingOut.current) return;
     const client = tokenClientFor(++signInState.current.popup);
     client?.requestAccessToken({ prompt: "select_account" });
   }, [tokenClientFor]);
 
-  const signOut = useCallback(() => {
-    // Also retires a popup that has not answered yet. A 401 does not: see clearSession.
+  const performLogout = useCallback((resume) => {
+    if (signingOut.current) return;
+    const protectedReload = resume || shared.beginLogout();
     signInState.current.popup += 1;
     setSessionExpired(false);
     const token = currentCredentials.current.cabin;
-    if (token) {
-      // Best-effort -- an unreachable backend shouldn't block clearing the
-      // local session; the token is just abandoned server-side until it
-      // naturally expires instead of being explicitly revoked.
+    // Install immediately, before React paints. A forced close can still cancel
+    // a queued lock request. Never clear outside the lock to beat navigation.
+    const warn = event => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    setSignOutPending(true);
+    signingOut.current = true;
+    const privateCleared = clearLocal();
+    if (!protectedReload || !privateCleared) setStorageProblem("unavailable");
+    const accepted = () => {
+      if (privateCleared && !shared.finishIntent()) setStorageProblem("unavailable");
+      if (!token) return;
+      // Only revoke the captured token after this tab wins the guarded clear.
       trustedApiFetch(`${LOCATIONS.cabin.apiBase}/api/auth/session/revoke`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
       }).catch(() => {});
+    };
+    void observe(shared.commitLogout({ resume, protectedReload, accepted })).finally(() => {
+      window.removeEventListener("beforeunload", warn);
+      signingOut.current = false;
+      setSignOutPending(false);
+    });
+  }, [clearLocal, observe, shared]);
+  const signOut = useCallback(() => performLogout(false), [performLogout]);
+
+  useEffect(() => {
+    if (shared.retryLogout) performLogout(true);
+    else if (shared.obsoleteIntent && (!clearPrivateGoogle() || !shared.finishIntent())) {
+      setStorageProblem("unavailable");
     }
-    clearSession();
-  }, [clearSession]);
+  }, [shared, performLogout]);
 
   // Called by authedFetch on a 401 -- the credential looked valid
   // client-side (present, not past its tracked expiry) but the server
@@ -442,11 +467,21 @@ export function useGoogleAuth() {
   // account at all, so cabinSessionToken/accessToken are never both present
   // for the same browser in normal use, but the order matters defensively.
   // Sent as its own distinct scheme (never folded into or exchanged for
-  // CabinSession -- see loadStoredManagedSession's own comment) so every
+  // CabinSession) so every
   // request re-checks VIEWER's read-only rule and the managed user's
   // active flag server-side, every time.
   const authedFetch = useCallback((url, options = {}) => {
+    if (signingOut.current) return Promise.reject(new Error("Sign-out pending"));
     const authHeader = credentialHeader({ cabin: cabinSessionToken, google: accessToken, managed: managedSession.token });
+    // Retire a pre-cutover tab without sending an old authenticated request.
+    if (authHeader && !shared.owns()) {
+      const explicitGoogle = signInState.current.generation > 0 && accessToken &&
+        accessToken === currentCredentials.current.google && !cabinSessionToken;
+      if (shared.problem !== "unavailable" || !explicitGoogle) {
+        void observe();
+        return Promise.reject(new Error("Saved session changed or unavailable"));
+      }
+    }
     const headers = authHeader
       ? { ...(options.headers || {}), Authorization: authHeader }
       : (options.headers || {});
@@ -455,7 +490,7 @@ export function useGoogleAuth() {
       if (res.status === 401 && authHeader && authHeader === credentialHeader(currentCredentials.current)) handleUnauthorized();
       return res;
     });
-  }, [accessToken, cabinSessionToken, managedSession.token, handleUnauthorized]);
+  }, [accessToken, cabinSessionToken, managedSession.token, handleUnauthorized, shared, observe]);
 
   // Found 2026-08-03: this hook's return value was a fresh object literal
   // on every render, which is invisible for consumers that only read
@@ -476,9 +511,9 @@ export function useGoogleAuth() {
   return useMemo(() => ({
     accessToken, cabinSessionToken, userEmail,
     signedIn: !!accessToken || !!cabinSessionToken || !!managedSession.token,
-    managedUserRole: managedSession.role, sessionExpired,
+    managedUserRole: managedSession.role, sessionExpired, storageProblem, signOutPending,
     signIn, signOut, authedFetch, configured: !!clientId,
-  }), [accessToken, cabinSessionToken, userEmail, managedSession, sessionExpired, signIn, signOut, authedFetch, clientId]);
+  }), [accessToken, cabinSessionToken, userEmail, managedSession, sessionExpired, storageProblem, signOutPending, signIn, signOut, authedFetch, clientId]);
 }
 
 // ─── Camera media: authenticated snapshot/clip fetch ──────────────────────
@@ -916,7 +951,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
   // Same fallback reasoning as apiBase just above -- used only to build the
   // "Open in Frigate" escape hatch below, never for a real API call.
   const frigateUrl = locationDeployed ? (locationCfg?.frigateUrl || LOCATIONS.cabin.frigateUrl) : LOCATIONS.cabin.frigateUrl;
-  const [window_, setWindow] = useState(() => localStorage.getItem("cameraEvents.window") || "24h");
+  const [window_, setWindow] = useState(() => readPreference("cameraEvents.window") || "24h");
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -1052,7 +1087,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
       .finally(() => { if (currentEventsScope.current === requestScope) setLoading(false); });
   }, [apiBase, window_, eventsLocationFilter, auth, eventsScope]);
 
-  useEffect(() => localStorage.setItem("cameraEvents.window", window_), [window_]);
+  useEffect(() => savePreference("cameraEvents.window", window_), [window_]);
 
   // "Load older" -- pages back further than the initial 30 instead of the
   // old hard cap. Appends rather than replacing (refresh() above still
@@ -1727,9 +1762,9 @@ export function allLocationsLabel(locationCount) {
 // the view someone last chose is the one they expect back. A stored value that
 // is no longer a known location falls back to "cabin".
 export const ACTIVE_LOCATION_KEY = "ui.activeLocation";
-export function readStoredLocation(storage = globalThis.localStorage, ids = Object.keys(LOCATIONS)) {
+export function readStoredLocation(storage, ids = Object.keys(LOCATIONS)) {
   try {
-    const value = storage.getItem(ACTIVE_LOCATION_KEY);
+    const value = (storage ?? globalThis.localStorage).getItem(ACTIVE_LOCATION_KEY);
     return value === "both" || ids.includes(value) ? value : "cabin";
   } catch {
     return "cabin";
@@ -2998,8 +3033,8 @@ export function DeviceManagerPanel({ auth }) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef(null);
 
-  const [groupBy, setGroupBy] = useState(() => localStorage.getItem("devices.groupBy") || "type");
-  const [groupFlow, setGroupFlow] = useState(() => localStorage.getItem("devices.groupFlow") || "horizontal");
+  const [groupBy, setGroupBy] = useState(() => readPreference("devices.groupBy") || "type");
+  const [groupFlow, setGroupFlow] = useState(() => readPreference("devices.groupFlow") || "horizontal");
   // Replaces the old single "devices.filter" enum (2026-09-16) -- parent/
   // service scope and lifecycle state are independent facets, so they're
   // two independent, composable pieces of state now instead of one string.
@@ -3008,11 +3043,11 @@ export function DeviceManagerPanel({ auth }) {
   // sensible defaults that match the old default view -- simplest correct
   // answer per this project's own "wipe and reseed over compatibility
   // shims" rule.
-  const [parentOnly, setParentOnly] = useState(() => localStorage.getItem("devices.parentOnly") === "true");
+  const [parentOnly, setParentOnly] = useState(() => readPreference("devices.parentOnly") === "true");
   const [lifecycleFilter, setLifecycleFilter] = useState(() =>
     readStoredJson("devices.lifecycleFilter", DEFAULT_LIFECYCLE_FILTER));
-  const [importedFromFilter, setImportedFromFilter] = useState(() => localStorage.getItem("devices.importedFrom") || "");
-  const [kindFilter, setKindFilter] = useState(() => localStorage.getItem("devices.kind") || "");
+  const [importedFromFilter, setImportedFromFilter] = useState(() => readPreference("devices.importedFrom") || "");
+  const [kindFilter, setKindFilter] = useState(() => readPreference("devices.kind") || "");
   const [candidateDevices, setCandidateDevices] = useState([]);
   const [previouslyExposed, setPreviouslyExposed] = useState([]);
   const [reviewingPrevious, setReviewingPrevious] = useState(false);
@@ -3021,12 +3056,12 @@ export function DeviceManagerPanel({ auth }) {
   // overlay renders once, above whichever L2 view is active.
   const [discoveryTarget, setDiscoveryTarget] = useState(null);
 
-  useEffect(() => localStorage.setItem("devices.groupBy", groupBy), [groupBy]);
-  useEffect(() => localStorage.setItem("devices.groupFlow", groupFlow), [groupFlow]);
-  useEffect(() => localStorage.setItem("devices.parentOnly", String(parentOnly)), [parentOnly]);
-  useEffect(() => localStorage.setItem("devices.lifecycleFilter", JSON.stringify(lifecycleFilter)), [lifecycleFilter]);
-  useEffect(() => localStorage.setItem("devices.importedFrom", importedFromFilter), [importedFromFilter]);
-  useEffect(() => localStorage.setItem("devices.kind", kindFilter), [kindFilter]);
+  useEffect(() => savePreference("devices.groupBy", groupBy), [groupBy]);
+  useEffect(() => savePreference("devices.groupFlow", groupFlow), [groupFlow]);
+  useEffect(() => savePreference("devices.parentOnly", String(parentOnly)), [parentOnly]);
+  useEffect(() => savePreference("devices.lifecycleFilter", JSON.stringify(lifecycleFilter)), [lifecycleFilter]);
+  useEffect(() => savePreference("devices.importedFrom", importedFromFilter), [importedFromFilter]);
+  useEffect(() => savePreference("devices.kind", kindFilter), [kindFilter]);
 
   const reviewLocations = useMemo(() => activeLocation === "both"
     ? [LOCATIONS.cabin, LOCATIONS.home]
@@ -3598,7 +3633,7 @@ export function resolveDeviceManagerFilter(groupBy, saved) {
 
 function readStoredJson(key, fallback) {
   try {
-    const value = JSON.parse(localStorage.getItem(key));
+    const value = JSON.parse(readPreference(key));
     return value == null ? fallback : value;
   } catch {
     return fallback;
@@ -3691,11 +3726,11 @@ function useGroupedDraggableOrder(groupStorageKey, deviceStorageKey, legacyStora
   });
 
   useEffect(() => {
-    localStorage.setItem(groupStorageKey, JSON.stringify(savedGroupOrder));
+    savePreference(groupStorageKey, JSON.stringify(savedGroupOrder));
   }, [groupStorageKey, savedGroupOrder]);
   useEffect(() => {
     if (savedDeviceOrders !== null) {
-      localStorage.setItem(deviceStorageKey, JSON.stringify(savedDeviceOrders));
+      savePreference(deviceStorageKey, JSON.stringify(savedDeviceOrders));
     }
   }, [deviceStorageKey, savedDeviceOrders]);
 
@@ -9488,7 +9523,7 @@ function useDraggableOrder(storageKey, items, isAlarm) {
   });
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(savedOrder));
+    savePreference(storageKey, JSON.stringify(savedOrder));
   }, [storageKey, savedOrder]);
 
   const ordered = useMemo(() => {
@@ -10032,8 +10067,8 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
   // 2026-08-25: toolbar device-count toggle -- see countParentDevices'
   // own comment for why "157 devices" alone was misleading (every HA
   // sub-entity/service counted as its own device).
-  const [deviceCountMode, setDeviceCountMode] = useState(() => localStorage.getItem("deviceCountMode") || "devices");
-  useEffect(() => localStorage.setItem("deviceCountMode", deviceCountMode), [deviceCountMode]);
+  const [deviceCountMode, setDeviceCountMode] = useState(() => readPreference("deviceCountMode") || "devices");
+  useEffect(() => savePreference("deviceCountMode", deviceCountMode), [deviceCountMode]);
   const [devices,        setDevices]        = useState([]);
   const [workflows,      setWorkflows]      = useState([]);
   const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
@@ -10192,6 +10227,14 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
     : devices.filter(d => !d.location || d.location === activeLocation);
 
   if (isDemo && cameraAuth.demoInactive) return <DemoInactive />;
+  if (cameraAuth.signOutPending) return (
+    <main className="guest-view" role="status">
+      <h1>Signing out…</h1>
+      <p>Keep this tab open. If you leave now, the previous sign-in may return.</p>
+      {cameraAuth.storageProblem === "unavailable" &&
+        <p>Browser storage is unavailable. Reloading may interrupt sign-out.</p>}
+    </main>
+  );
 
   return (
     <AppContext.Provider value={{
@@ -10213,6 +10256,17 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
         <NavRail active={activePanel} onSelect={setActivePanel} alertLevels={alertLevels} />
         <main className="main-area">
           {isDemo && <DemoBanner />}
+          {!isDemo && cameraAuth.managedUserRole === "VIEWER" && !cameraAuth.userEmail &&
+            <p role="status" className="config-hint">This older sign-in is view-only. Use a new sign-in link to restore your assigned access.</p>}
+          {cameraAuth.storageProblem && <p role="status" className="config-hint">
+            {cameraAuth.storageProblem === "changed"
+              ? "The saved session changed. Reload before signing in again."
+              : cameraAuth.storageProblem === "obsolete"
+              ? "The saved session changed. Reload to check the current sign-in."
+              : cameraAuth.storageProblem === "interrupted"
+              ? "Sign-out was interrupted. Your previous sign-in may still be active elsewhere and may return after you close this tab. Sign in again to use this tab."
+              : "This browser could not save session changes. Google sign-in works in this tab only when available. A previous sign-in may return on reload."}
+          </p>}
           <div className="main-toolbar">
             <span className="platform-name">{locationLabel} — Orchestration Hub</span>
             <div className="toolbar-right">
@@ -10546,8 +10600,7 @@ export function GuestDashboard({ token }) { // exported for src/App.test.jsx
 // ManagedUserService.invite() builds this exact URL. Public POST (see
 // ManagedUsersController's own doc) -- a managed user by definition has no
 // Google account, so this can never require one. On success, writes the
-// returned ManagedSession token+role+email straight into the same
-// localStorage keys useGoogleAuth() reads on mount, then does a full
+// returned ManagedSession using the format seen on entry, then does a full
 // navigation back to "/" so <App/> mounts fresh and picks it up through
 // its ordinary lazy-init path -- same reasoning GuestDashboard's own
 // separate-root-render split already established for /view/{token}: this
@@ -10555,14 +10608,28 @@ export function GuestDashboard({ token }) { // exported for src/App.test.jsx
 // instance, so writing shared storage + reloading is simpler and more
 // robust than trying to thread state across that boundary live.
 export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
-  const [status, setStatus] = useState("ready"); // ready | consuming | error
+  const [status, setStatus] = useState("ready"); // ready | consuming | unused | error
   const [error, setError] = useState(null);
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  const [shared] = useState(openSharedSession);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
-  // W-138 G4: the link is consumed on Continue, not on load.
-  const continueSignIn = () => {
+  // W-138 G4: do not spend a single-use link until recovery has committed.
+  const continueSignIn = async () => {
     setStatus("consuming");
+    const recovered = shared.retryLogout ? await shared.commitLogout({ resume: true })
+      : !shared.needsRecovery || await shared.replace(null);
+    if (!alive.current) return;
+    // Only an explicit Continue can retire a valid private sign-in. Do not
+    // spend the link if cleanup fails or the saved viewer has changed.
+    if (!recovered || !shared.owns() || !clearPrivateGoogle() || !shared.owns()) {
+      setError("The browser session changed or storage is unavailable. This tab did not use the link. Reload before trying again.");
+      setStatus("unused");
+      return;
+    }
     fetch(`${LOCATIONS.cabin.apiBase}/api/managed-users/magic/${encodeURIComponent(token)}/consume`, { method: "POST" })
       .then(async r => {
         const body = await r.json().catch(() => ({}));
@@ -10572,10 +10639,18 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
           setStatus("error");
           return;
         }
-        localStorage.setItem(MANAGED_SESSION_TOKEN_KEY, body.sessionToken);
-        localStorage.setItem(MANAGED_SESSION_EMAIL_KEY, body.email);
-        localStorage.setItem(MANAGED_SESSION_ROLE_KEY, body.role);
-        if (body.expiresAt) localStorage.setItem(MANAGED_SESSION_EXPIRES_KEY, String(new Date(body.expiresAt).getTime()));
+        const expiresAt = new Date(body.expiresAt).getTime();
+        // Recheck inside the lock. Never erase a newer private viewer that
+        // appeared during the request or while waiting for the lock.
+        const saved = body.email && body.role && Number.isFinite(expiresAt) &&
+          await shared.replace({ token: body.sessionToken, email: body.email, role: body.role, expiresAt },
+            { current: () => alive.current && privateGoogleAbsent() });
+        if (!alive.current) return;
+        if (!saved || !shared.finishIntent()) {
+          setError("The browser session changed or could not be saved. Request a new link.");
+          setStatus("error");
+          return;
+        }
         window.location.href = "/";
       })
       .catch(() => {
@@ -10583,12 +10658,12 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
       });
   };
 
-  if (status === "error") {
+  if (status === "error" || status === "unused") {
     return (
       <div className="guest-view">
         <h1>Sign-in link</h1>
         <p>{error}</p>
-        <p className="config-hint">Contact the person who invited you for a fresh link.</p>
+        {status === "error" && <p className="config-hint">Contact the person who invited you for a fresh link.</p>}
       </div>
     );
   }
@@ -10605,7 +10680,7 @@ export function MagicLinkLanding({ token }) { // exported for src/App.test.jsx
   return (
     <div className="guest-view">
       <h1>Sign-in link</h1>
-      <p className="config-hint">Press Continue to sign in on this device. The link works once.</p>
+      <p className="config-hint">Continue clears the app’s Google sign-in in this tab before checking the link. The link works once.</p>
       <button type="button" className="btn-primary" onClick={continueSignIn}>Continue</button>
     </div>
   );
