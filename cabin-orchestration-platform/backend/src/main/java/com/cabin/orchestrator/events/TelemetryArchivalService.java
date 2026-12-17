@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -88,6 +89,7 @@ public class TelemetryArchivalService {
     @Value("${cabin.telemetryArchival.archiveDir:/app/archives/cabin_event}")
     private String archiveDir;
 
+    private Clock evidenceClock = Clock.systemUTC();
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
@@ -137,6 +139,8 @@ public class TelemetryArchivalService {
     @Scheduled(cron = "${cabin.telemetryArchival.incrementalCron:0 0 * * * *}")
     public void exportIncremental() {
         if (!enabled) return;
+        var evidence = HourlyExportEvidence.begin(archiveDir, evidenceClock);
+        var outcome = HourlyExportEvidence.Outcome.FAILED;
         try {
             Path dir = Path.of(archiveDir, "incremental");
             Files.createDirectories(dir);
@@ -150,7 +154,10 @@ public class TelemetryArchivalService {
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(since));
 
-            if (rows.isEmpty()) return;
+            if (rows.isEmpty()) {
+                outcome = HourlyExportEvidence.Outcome.QUIET;
+                return;
+            }
 
             // Serialized to a staging file first and appended only when every row succeeded: a row that cannot be
             // serialized must not leave earlier rows appended, to be appended again on every retry from the unmoved
@@ -175,11 +182,14 @@ public class TelemetryArchivalService {
             Object lastTime = rows.get(rows.size() - 1).get("time");
             Instant newWatermark = lastTime instanceof Timestamp t ? t.toInstant() : since;
             writeWatermark(watermarkFile, newWatermark);
+            outcome = HourlyExportEvidence.Outcome.WRITTEN;
 
             log.info("Incrementally exported {} {} row(s) to {} (watermark now {})",
                 rows.size(), ARCHIVED_EVENT_TYPE, file, newWatermark);
         } catch (IOException e) {
             log.error("Incremental telemetry export failed -- will retry from the same watermark next run", e);
+        } finally {
+            if (evidence != null) evidence.finish(outcome);
         }
     }
 
