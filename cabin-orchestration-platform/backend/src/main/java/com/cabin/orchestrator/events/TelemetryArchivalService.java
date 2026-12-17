@@ -6,8 +6,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.OutputStreamWriter;
@@ -21,6 +23,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +76,7 @@ import java.util.zip.GZIPOutputStream;
 public class TelemetryArchivalService {
 
     private static final Logger log = LoggerFactory.getLogger(TelemetryArchivalService.class);
+    private static final int DELETE_BATCH_SIZE = 1000;
     static final String ARCHIVED_EVENT_TYPE = "TELEMETRY";
 
     @Value("${cabin.telemetryArchival.enabled:true}")
@@ -199,11 +203,9 @@ public class TelemetryArchivalService {
     }
 
     /**
-     * Exports one whole calendar month of TELEMETRY rows to a gzipped
-     * JSONL file, then deletes them from the live table. Idempotent by
-     * file presence -- a month whose archive file already exists is
-     * skipped entirely (not re-exported, not re-deleted-from, since
-     * there'd be nothing left to delete anyway after the first run).
+     * Publish the selected UTC month's TELEMETRY rows before removing only those same row versions.
+     * An existing file always skips both steps. Late arrivals, replacements and rows retained after
+     * a failed delete remain live even when the month has an archive.
      */
     void archiveMonth(YearMonth month) {
         try {
@@ -220,7 +222,7 @@ public class TelemetryArchivalService {
 
             List<Map<String, Object>> rows = jdbc.queryForList(
                 """
-                SELECT event_id, time, device_id, event_type, severity, payload, provenance FROM cabin_event
+                SELECT event_id, time, device_id, event_type, severity, payload, provenance, xmin::text AS archive_xmin FROM cabin_event
                 WHERE event_type = ? AND time >= ? AND time < ? ORDER BY time
                 """,
                 ARCHIVED_EVENT_TYPE, Timestamp.from(start), Timestamp.from(end));
@@ -232,16 +234,44 @@ public class TelemetryArchivalService {
 
             writeGzippedJsonl(file, rows);
 
-            int deleted = jdbc.update(
-                "DELETE FROM cabin_event WHERE event_type = ? AND time >= ? AND time < ?",
-                ARCHIVED_EVENT_TYPE, Timestamp.from(start), Timestamp.from(end));
+            int deleted = deletePublishedRows(rows);
 
-            log.info("Archived {} {} row(s) for {} to {} and removed them from the live table (deleted {} row(s))",
+            log.info("Archived {} {} row(s) for {} to {} (deleted {} matching live row versions)",
                 rows.size(), ARCHIVED_EVENT_TYPE, month, file, deleted);
         } catch (IOException e) {
             log.error("Failed to archive telemetry for {} -- leaving the live rows in place, will retry next run", month, e);
         }
     }
+
+    // xmin identifies the inserting transaction of this row version. Only compare it during this
+    // archive pass: an update or delete/reinsert can reuse the event ID after the SELECT.
+    // Keep gzip I/O outside the transaction, then commit all bounded deletes together.
+    private int deletePublishedRows(List<Map<String, Object>> rows) {
+        var transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        return transaction.execute(status -> {
+            int deleted = 0;
+            for (int start = 0; start < rows.size(); start += DELETE_BATCH_SIZE) {
+                int count = Math.min(DELETE_BATCH_SIZE, rows.size() - start);
+                String values = String.join(",", Collections.nCopies(count, "(?, ?)"));
+                Object[] args = new Object[2 * count + 1];
+                for (int i = 0; i < count; i++) {
+                    Map<String, Object> row = rows.get(start + i);
+                    args[2 * i] = row.get("event_id");
+                    args[2 * i + 1] = row.get("archive_xmin");
+                }
+                args[2 * count] = ARCHIVED_EVENT_TYPE;
+                deleted += jdbc.update("""
+                    DELETE FROM cabin_event AS live
+                    USING (VALUES %s) AS published(event_id, row_version)
+                    WHERE live.event_id = published.event_id
+                      AND live.xmin = published.row_version::xid
+                      AND live.event_type = ?
+                    """.formatted(values), args);
+            }
+            return deleted;
+        });
+    }
+
 
     /**
      * Writes to a sibling .tmp file and only atomically moves it onto the
