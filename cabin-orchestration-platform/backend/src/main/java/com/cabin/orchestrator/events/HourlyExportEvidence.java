@@ -25,11 +25,11 @@ final class HourlyExportEvidence {
     private static final Logger log = LoggerFactory.getLogger(HourlyExportEvidence.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_BYTES = 512;
-    private static final String NAME = ".incremental-status.json";
+    static final String NAME = ".incremental-status.json";
 
     enum Outcome { RUNNING, QUIET, WRITTEN, FAILED }
 
-    private record Status(int version, Outcome outcome, long attemptAt, Long completedAt, Long lastSuccessAt) {
+    record Status(int version, Outcome outcome, long attemptAt, Long completedAt, Long lastSuccessAt) {
         boolean validAt(long now) {
             if (version != 1 || outcome == null || attemptAt <= 0 || attemptAt > now) return false;
             if (lastSuccessAt != null && (lastSuccessAt <= 0 || lastSuccessAt > now)) return false;
@@ -95,7 +95,7 @@ final class HourlyExportEvidence {
         }
     }
 
-    private static Status read(Path marker, long now) throws IOException {
+    static Status read(Path marker, long now) throws IOException {
         BasicFileAttributes attrs;
         try {
             attrs = Files.readAttributes(marker, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
