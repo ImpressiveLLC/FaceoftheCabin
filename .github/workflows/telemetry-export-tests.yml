@@ -10,6 +10,7 @@ on:
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/api/TelemetryExportController.java'
       - 'cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/security/**'
       - 'cabin-orchestration-platform/backend/src/test/java/com/cabin/orchestrator/events/TelemetryExportServiceTest.java'
+      - 'cabin-orchestration-platform/backend/src/test/java/com/cabin/orchestrator/events/TelemetryExportV2ReaderTest.java'
       - 'cabin-orchestration-platform/backend/src/test/java/com/cabin/orchestrator/security/**'
       - 'scripts/export_telemetry.py'
       - 'scripts/test_export_telemetry.py'
@@ -36,7 +37,7 @@ jobs:
       - name: Export service (real Postgres), access rules, role table
         working-directory: cabin-orchestration-platform/backend
         run: |
-          mvn -B -Dtest='TelemetryExportServiceTest,TelemetryExportAccessTest,TelemetryArchivalServiceTest,RoleMatrixTest,DemoAccessTest,WebConfigTest' \
+          mvn -B -Dtest='TelemetryExportServiceTest,TelemetryExportV2ReaderTest,TelemetryExportAccessTest,TelemetryArchivalServiceTest,RoleMatrixTest,DemoAccessTest,WebConfigTest' \
             -Dsurefire.failIfNoSpecifiedTests=false test
       - name: Test report summary (counts only)
         if: always()
