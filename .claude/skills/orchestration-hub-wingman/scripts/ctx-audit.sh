@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Wingman ctx-audit: read-only, one screen. Clone freshness, open PRs with gates,
-# board age, new #244 comments, running and recent deploys.
-# Env: WINGMAN_REPO (ImpressiveLLC/FaceoftheCabin), WINGMAN_ISSUE (244),
-#      WINGMAN_BOARD_COMMENT (6449313109), WINGMAN_NO_FETCH=1 to skip `git fetch`.
+# board age, new #947 comments, running and recent deploys.
+# Env: WINGMAN_REPO (ImpressiveLLC/FaceoftheCabin), WINGMAN_ISSUE (947),
+#      WINGMAN_BOARD_COMMENT (7811173953), WINGMAN_NO_FETCH=1 to skip `git fetch`.
 # Exit 0 when nothing FAILed, 1 otherwise, 2 when not in a clone or gh is missing.
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$here/lib.sh"
-ISSUE="${WINGMAN_ISSUE:-244}"
-BOARD="${WINGMAN_BOARD_COMMENT:-6449313109}"
+ISSUE="${WINGMAN_ISSUE:-947}"
+BOARD="${WINGMAN_BOARD_COMMENT:-7811173953}"
 
 w_need gh
 root=$(git rev-parse --show-toplevel 2>/dev/null) || { say FAIL "not inside a git clone"; exit 2; }
@@ -72,7 +72,7 @@ if [ -n "$bts" ]; then
       "select(.id!=$BOARD)|\"  \\(.id) \\(.created_at[11:16])Z \\(.body[0:110]|gsub(\"\\n\";\" \"))\""); then
     printf '%s\n' "$newer" | grep . | tail -8
   else say WARN "could not read every comment on #$ISSUE after the board edit: the list above is missing"; fi
-  # Lane silence: newest #244 comment per lane in the last 24 h (lane read from the speaker header; heuristic).
+  # Lane silence: newest #947 comment per lane in the last 24 h (lane read from the speaker header; heuristic).
   since24=$(date -u -d '24 hours ago' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)
   if lraw=$(w_pages "repos/$W_REPO/issues/$ISSUE/comments?since=$since24" \
       '[.created_at,(.body[0:60]|if test("^COWORK") then "COWORK" elif test("^CODEX|^Codex|Got it, Codex|^CLEAN|^HOLD|^DONE (#[0-9]+ )?review|^Got it, ETA.{0,50}review") then "CODEX" elif test("^CODE( |:|$)") then "CODE" else "OTHER" end)]|@tsv'); then

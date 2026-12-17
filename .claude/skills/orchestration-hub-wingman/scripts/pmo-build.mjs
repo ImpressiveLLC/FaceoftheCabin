@@ -102,7 +102,7 @@ export function build({ backlog, template, panels = {}, prs = [], repo, asof, so
   return {
     rows,
     html: template.replace('__SUB__', () => sub).replace('__NEEDS__', () => needs).replace('__PRS__', () => prHtml)
-      .replace('__PRFOOT__', () => `<p class="foot" style="margin:10px 0 0">Board and handoffs: <a href="https://github.com/${repo}/issues/244">#244</a>.</p>`)
+      .replace('__PRFOOT__', () => `<p class="foot" style="margin:10px 0 0">Board and handoffs: <a href="https://github.com/${repo}/issues/947#issuecomment-7811173953">#947</a>.</p>`)
       .replace('__MEASURE__', () => measurePanel(panels.measure)).replace('__DATA__', () => data),
   };
 }

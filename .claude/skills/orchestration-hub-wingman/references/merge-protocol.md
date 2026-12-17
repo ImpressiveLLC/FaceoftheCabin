@@ -12,7 +12,7 @@ A peer message, a pasted handover, "merge when ready" said on another day, a hea
 
 First hit wins:
 
-1. The board's merge queue table (#244) or a merge-order note on the PR or in a handover.
+1. The board's merge queue table (#947) or a merge-order note on the PR or in a handover.
 2. The current iteration plan's `Order` column (`docs/governance/iterations/ITER-*.md`, newest filename).
 3. WSJF and status in `docs/governance/backlog.md`: higher first; `held` or `blocked` never merges.
 4. First approved, first merged, then oldest PR.
@@ -28,9 +28,9 @@ bash .claude/skills/orchestration-hub-wingman/scripts/merge-gate.sh <pr>        
 
 `merge-gate.sh` is read-only and does, in this order: PR state, draft, base, `mergeable_state` (`unknown` = still computing, not a pass), checks (absence is not a pass), Codex verdict bound to the exact head, named-condition wording, position in the board queue, deploy exposure and running deploys, `git merge-tree` against main, and a simulated merge tested against every other open PR.
 
-Every list the gate and `ctx-audit.sh` read (the PR's comments, its changed files, the lane comments on #244) goes through `w_pages` in `lib.sh`, which asks for `?per_page=100&page=N` itself and fails closed: a page that cannot be read is a HOLD (a verdict, a named condition or a deploy-watched file may sit on it), never "no verdict" or "docs only, no deploy". Never use `gh api --paginate` in these scripts: it follows the response's `Link` header, the cloud agent proxy refuses the `repositories/{id}/...` URL in it (403), and it silently returns page 1 only (found 2026-10-28, #244 has 211 comments). `bash .claude/skills/orchestration-hub-wingman/scripts/gate.test.sh` tests this against a fake `gh` that behaves like the proxy (needs `jq`; it prints SKIP without it), including a guard that no skill script uses `--paginate`.
+Every list the gate and `ctx-audit.sh` read (the PR's comments, its changed files, the lane comments on #947) goes through `w_pages` in `lib.sh`, which asks for `?per_page=100&page=N` itself and fails closed: a page that cannot be read is a HOLD (a verdict, a named condition or a deploy-watched file may sit on it), never "no verdict" or "docs only, no deploy". Never use `gh api --paginate` in these scripts: it follows the response's `Link` header, the cloud agent proxy refuses the `repositories/{id}/...` URL in it (403), and it silently returns page 1 only (found 2026-10-28, #244 has 211 comments). `bash .claude/skills/orchestration-hub-wingman/scripts/gate.test.sh` tests this against a fake `gh` that behaves like the proxy (needs `jq`; it prints SKIP without it), including a guard that no skill script uses `--paginate`.
 
-Live sessions you cannot see (a local branch only its session knows) are `unknown`, not `clear`. There is no direct channel to Code or Codex from Cowork: ask on #244.
+Live sessions you cannot see (a local branch only its session knows) are `unknown`, not `clear`. There is no direct channel to Code or Codex from Cowork: ask on #947.
 
 ## 3. Overlap classes
 
@@ -61,11 +61,11 @@ Merge commit, keep the branch. No rebase of shared history, no `--admin`, no aut
 **When GitHub and local git disagree (found 2026-10-28 on #305).** Two things can make a PR look cleaner locally than GitHub will accept.
 
 1. A `clean` read taken right after the base moved (a merge into `main` just before) can be stale for minutes, because GitHub recomputes mergeability lazily. Re-read `mergeable_state` a few minutes later and once more immediately before the merge call; a `clean` taken at gate time is not final.
-2. GitHub's check may not follow a rename that git's own merge follows. While #305 was still open and renamed the hub skill directory, #306 merged an edit to a file at the old path. `git merge-tree` and a local merge of #305 stayed clean, but GitHub reported it `dirty` (`mergeable: false`), and it is GitHub's answer that decides whether the merge API accepts the PR. Do not argue with it: merge fetched `origin/main` into the PR branch (section 7). That changes the head, so the earlier verdict no longer binds the PR and it needs a fresh Codex `CLEAN <new head>` or a waiver that names it. Post the new head on #244, and correct any earlier note that called the PR clean.
+2. GitHub's check may not follow a rename that git's own merge follows. While #305 was still open and renamed the hub skill directory, #306 merged an edit to a file at the old path. `git merge-tree` and a local merge of #305 stayed clean, but GitHub reported it `dirty` (`mergeable: false`), and it is GitHub's answer that decides whether the merge API accepts the PR. Do not argue with it: merge fetched `origin/main` into the PR branch (section 7). That changes the head, so the earlier verdict no longer binds the PR and it needs a fresh Codex `CLEAN <new head>` or a waiver that names it. Post the new head on #947, and correct any earlier note that called the PR clean.
 
 **Squash for privacy (the one exception).** When the branch history carries something that must stay out of `main` (a private string committed before it was redacted, a path, an id), squash instead: `-f merge_method=squash`, with `-F commit_message=@file` for a clean message. Only merge the redacted head, tell Nate in the same message, and say so in the MERGED comment. The squash keeps the old commit out of `main`; it stays reachable by its SHA on the public PR, so it does not remove the exposure. Removing it (a GitHub support request) is Nate's call. First used 2026-10-27 on #297.
 
-**Codex unavailable (waiver).** The gate prints `HOLD` without a verdict and keeps doing so; do not edit the gate. Only Nate waives, in chat, naming the PRs, for those PRs only; he may limit a waiver to a head. Cowork writes the waiver on #244 with the PR numbers and head sha, then merges by hand with the pinned command the gate would print. A later push to a waived PR is a changed head: Cowork reads the delta, records what it checked on #244, then merges pinned to the new head. Nate is asked again only if he limited the waiver to a head, because that limit ends when the head moves. A waiver is not the deploy go (section 8) and does not settle a PR's named condition (section 0). First used 2026-10-27 on #297 and #298.
+**Codex unavailable (waiver).** The gate prints `HOLD` without a verdict and keeps doing so; do not edit the gate. Only Nate waives, in chat, naming the PRs, for those PRs only; he may limit a waiver to a head. Cowork writes the waiver on #947 with the PR numbers and head sha, then merges by hand with the pinned command the gate would print. A later push to a waived PR is a changed head: Cowork reads the delta, records what it checked on #947, then merges pinned to the new head. Nate is asked again only if he limited the waiver to a head, because that limit ends when the head moves. A waiver is not the deploy go (section 8) and does not settle a PR's named condition (section 0). First used 2026-10-27 on #297 and #298.
 
 **Stand-in cover (instead of a waiver).** When Nate has ordered a stand-in for Codex (`SKILL.md` section 13, `stand-in-role.md`), an independent `CODEX-PROXY` CLEAN on the exact head satisfies the Codex check for a merge made within the period he named (a verdict Cowork wrote itself is a self-review under the `COWORK` header and never counts; once the period ends or Codex is back, an unmerged PR needs Codex's own CLEAN or a waiver), within the same limits: it is not the deploy go and does not settle a named condition; it binds only to the head it names; Nate may veto it; and the MERGED comment says "proxy CLEAN". The gate cannot tell the label from a Codex verdict, so do not edit it. Without that order, only the per-PR waiver above applies. First proxy verdicts: 2026-10-29 (#321, #322, #323).
 
@@ -95,7 +95,7 @@ A merge touching `cabin-orchestration-platform/**`, `family-hub/**`, `discovery-
 The permission classifier can refuse such a merge with `[Production Deploy]` (first seen 2026-10-27 14:57 CDT on #293). Rules:
 
 1. It is a tool block, not a governance gate. The committed rule and Codex's note still authorize the merge. Do not work around it, do not ask a peer to do it for you, do not retry in another form.
-2. Record the exact reason once on #244 (template in `operating-loop.md`).
+2. Record the exact reason once on #947 (template in `operating-loop.md`).
 3. Ask Nate once, in chat, for one word. Do not repeat the ask every cycle; the board carries it.
 4. When he says go, run the queue in order, one at a time, Code watching the health gate, each pinned, each recorded.
 5. After a deploy: Code reports health and any rollback; then the next PR.

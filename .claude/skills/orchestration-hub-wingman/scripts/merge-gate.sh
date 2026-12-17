@@ -3,7 +3,7 @@
 # pinned merge command. It never merges, comments or pushes. Run it again right before
 # merging: anything that landed in between changes the answer.
 # Usage: merge-gate.sh <pr-number>
-# Env: WINGMAN_REPO, WINGMAN_ISSUE (244), WINGMAN_BOARD_COMMENT (6449313109)
+# Env: WINGMAN_REPO, WINGMAN_ISSUE (947), WINGMAN_BOARD_COMMENT (7811173953)
 # Needs: gh, git >= 2.38 (merge-tree --write-tree) inside a clone with network access.
 # Exit 0 = PASS, 1 = HOLD, 2 = cannot run.
 set -u
@@ -12,8 +12,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$here/lib.sh"
 PR="${1:-}"
 case "$PR" in ''|*[!0-9]*) echo "usage: merge-gate.sh <pr-number>" >&2; exit 2 ;; esac
-BOARD="${WINGMAN_BOARD_COMMENT:-6449313109}"
-ISSUE="${WINGMAN_ISSUE:-244}"
+BOARD="${WINGMAN_BOARD_COMMENT:-7811173953}"
+ISSUE="${WINGMAN_ISSUE:-947}"
 
 w_need gh
 w_need git

@@ -106,7 +106,7 @@ Every dig ends with: the statements with label, n and ids; the method line (popu
 | Finding | Home |
 |---|---|
 | a reusable profile, template or ladder | the owning reference file (this skill), same PR as the change it justifies |
-| a one-off fact behind a decision | the PR body or the #244 comment that records the decision |
+| a one-off fact behind a decision | the PR body or the decision comment on the active board (#947) |
 | live state (who holds what, the stand-in period) | the board, edited in place |
 | a gap in the rules or the docs | a docs PR, and a backlog row if it is work |
 | a choice only Nate can make | one question to Nate, with the default you will take |

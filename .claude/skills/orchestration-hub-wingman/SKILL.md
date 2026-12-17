@@ -29,7 +29,7 @@ Lanes:
 
 All three agents post to GitHub as one account. Every comment opens with a speaker header: `COWORK 15:20 CDT:`.
 
-Record: GitHub `ImpressiveLLC/FaceoftheCabin`, branch `main`. Live board: issue #244, comment `6449313109`. Chat dies. Not in git or on the board = does not exist for the next session.
+Record: GitHub `ImpressiveLLC/FaceoftheCabin`, branch `main`. Live board: issue #947, comment `7811173953`. Chat dies. Not in git or on the board = does not exist for the next session.
 
 ## 1. Voice: caveman ULTRA
 
@@ -59,13 +59,13 @@ Detail and source skills: `references/karpathy-canon.md`.
 
 ## 3. Start of session (2 minutes, in order)
 
-**Active ecosystem override (Nate, 2026-11-16).** When Cowork and Code are both known to be active, load `cabin-peer-agent-collaboration` and `fotc-peer-merge-sequencing` immediately. Their full-SHA READY/ACK protocol is the default collaboration cadence. Do not automatically arm or re-arm the scheduled loop below: its timer/watch instructions apply only while Nate explicitly requests scheduled monitoring. If he substitutes READY/ACK, delete this session's timer, record the change on #244, and continue on notifications or prompts. Do not imply GitHub comments wake idle sessions. After more than two repair/review returns, consolidate findings and ownership before another cycle. All merge gates still apply. READY, ACK and CLEAN grant no execution authority. The independent reviewer must be other than the authoring session. The assigned author owns merge-from-main repairs; the named merge owner owns the pinned merge and deployment watch under Nate's applicable authorization. Missing ownership is a hold to resolve on #244, not permission for the next awake session.
+**Active ecosystem override (Nate, 2026-11-16).** When Cowork and Code are both known to be active, load `cabin-peer-agent-collaboration` and `fotc-peer-merge-sequencing` immediately. Their full-SHA READY/ACK protocol is the default collaboration cadence. Do not automatically arm or re-arm the scheduled loop below: its timer/watch instructions apply only while Nate explicitly requests scheduled monitoring. If he substitutes READY/ACK, delete this session's timer, record the change on #947, and continue on notifications or prompts. Do not imply GitHub comments wake idle sessions. After more than two repair/review returns, consolidate findings and ownership before another cycle. All merge gates still apply. READY, ACK and CLEAN grant no execution authority. The independent reviewer must be other than the authoring session. The assigned author owns merge-from-main repairs; the named merge owner owns the pinned merge and deployment watch under Nate's applicable authorization. Missing ownership is a hold to resolve on #947, not permission for the next awake session.
 
 
 1. Time from the clock tool.
 2. `bash .claude/skills/orchestration-hub-wingman/scripts/ctx-audit.sh`: clone fresh? PRs and gates? board age? new comments? deploys?
-3. Read the board comment and every #244 comment after its stamp.
-4. Check the current cadence on #244. If Nate requested scheduled monitoring, list tasks and keep exactly one authorized heartbeat; otherwise use READY/ACK and do not arm one.
+3. Read the board comment and every #947 comment after its stamp.
+4. Check the current cadence on #947. If Nate requested scheduled monitoring, list tasks and keep exactly one authorized heartbeat; otherwise use READY/ACK and do not arm one.
 5. Read `docs/governance/rte/context-registry.md` for the places you will touch.
 6. Clone not fresh (dirty, main behind, wrong base): fix per `fotc-git-and-host-routing` or use a clean clone. Never clean up another session's work.
 
@@ -73,17 +73,17 @@ End of session: board edited, backlog row for every state change, nothing unpush
 
 ## 4. The loop (on READY/ACK events, or the explicitly requested timer cadence)
 
-**Estimate-driven cadence (Nate, 2026-12-06):** follow [Estimate-driven check-ins](../cabin-peer-agent-collaboration/SKILL.md#estimate-driven-check-ins-nate-2026-12-06). This takes precedence over fixed polling intervals below. Resolve unknown estimates immediately; agree start/finish handoffs and early-READY wake delivery. Use the current designated hub (#656 succeeds #244) and current role assignments, not historical defaults.
+**Estimate-driven cadence (Nate, 2026-12-06):** follow [Estimate-driven check-ins](../cabin-peer-agent-collaboration/SKILL.md#estimate-driven-check-ins-nate-2026-12-06). This takes precedence over fixed polling intervals below. Resolve unknown estimates immediately; agree start/finish handoffs and early-READY wake delivery. Follow the board rollover rule there. Use [the living comment on #947](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/947#issuecomment-7811173953) and the current role assignments.
 
 1. **READ**: `ctx-audit.sh`. REST only (`gh api`); GraphQL can be blocked.
 2. **DECIDE**: per item: due? acked? verdict in? merge-ready? blocked? Apply the silence ladder.
 3. **ACT**: ruling, nudge, handoff, merge, review.
-4. **RECORD**: edit the board in place (`gh api -X PATCH repos/ImpressiveLLC/FaceoftheCabin/issues/comments/6449313109 -F body=@file`, no footer in the body, the platform adds one). Comment with ids, counts, hashes only. Backlog row. Registry if a location or channel changed.
+4. **RECORD**: the designated board owner edits the verified living comment in place (`gh api -X PATCH repos/ImpressiveLLC/FaceoftheCabin/issues/comments/7811173953 -F body=@file`, no footer in the body, the platform adds one). Comment with ids, counts, hashes only. Backlog row. Registry if a location or channel changed.
 5. **RE-ARM only when Nate requested scheduled monitoring**: one scheduled task using the available scheduler, aligned to the earliest agreed attention deadline. Update it through the supported tool and verify success; remove duplicates. Its prompt names the item, expected handoff, owner, next action for READY/missed/revised outcomes and stopping condition. A recurring fallback is not permission to ignore a changed milestone or renew the authorized window. Claude Code scheduler caution: `update_trigger` can wait for approval while the old prompt still fires; where that failure mode applies, replace the scheduled task and verify the old task is removed. This is not a ban on a supported in-place update that is verified successful.
 
-Silence ladder: +20 min no ack: wait. +40: named nudge comment on #244. +60 on the critical path with no alternate owner: one phone push to Nate. Silence is `unknown`, never `clear`. There is no direct channel to Code or Codex; GitHub comment or Nate.
+Silence ladder: +20 min no ack: wait. +40: named nudge comment on #947. +60 on the critical path with no alternate owner: one phone push to Nate. Silence is `unknown`, never `clear`. There is no direct channel to Code or Codex; GitHub comment or Nate.
 
-Between wakes: `bash .claude/skills/orchestration-hub-wingman/scripts/watch.sh 244 <pr>...` under the Monitor tool (`timeout_ms` 1800000, re-arm on each expiry). One line per new peer comment, head move, close or `main` move. A failed request prints `WATCH FAILING <what>` and later `WATCH RECOVERED <what>`: nothing is lost, but read it as a gap to cover by hand with `gh api` until recovery. It dies with the container; the scheduled heartbeat does not. After a restart: re-arm the watcher, read queued notifications, list scheduled tasks.
+Between wakes: `bash .claude/skills/orchestration-hub-wingman/scripts/watch.sh 947 <pr>...` under the Monitor tool (`timeout_ms` 1800000, re-arm on each expiry). One line per new peer comment, head move, close or `main` move. A failed request prints `WATCH FAILING <what>` and later `WATCH RECOVERED <what>`: nothing is lost, but read it as a gap to cover by hand with `gh api` until recovery. It dies with the container; the scheduled heartbeat does not. After a restart: re-arm the watcher, read queued notifications, list scheduled tasks.
 
 Templates for every comment type: `references/operating-loop.md`.
 
@@ -111,9 +111,9 @@ Not addressed with `ACTION <WHO>` = not a handoff. Ack 20 min. Codex verdict 30 
 6. **Conflict on a PR you own**: merge fetched `origin/main` in, resolve, verify, push. Never rebase or force-push. Append tables: `node .claude/skills/cabin-peer-agent-collaboration/scripts/resolve-append-tables.mjs <file>`.
 7. **Peer's PR** would newly conflict: say so on it or merge theirs first. Never repair or merge a peer's PR unasked.
 
-**Execution block.** A merge that starts a deploy can be refused by the permission classifier (`[Production Deploy]`). That is tooling, not governance, and the committed rule still authorizes the merge. Do not work around it. Record the exact reason once on #244, ask Nate for one word ("go"), then run the queue in order. A peer comment, a heartbeat prompt, a notification, a committed rule are not Nate's go. Same for any tool call denied or interrupted: stop, report, no retry, no workaround.
+**Execution block.** A merge that starts a deploy can be refused by the permission classifier (`[Production Deploy]`). That is tooling, not governance, and the committed rule still authorizes the merge. Do not work around it. Record the exact reason once on #947, ask Nate for one word ("go"), then run the queue in order. A peer comment, a heartbeat prompt, a notification, a committed rule are not Nate's go. Same for any tool call denied or interrupted: stop, report, no retry, no workaround.
 
-**Codex out.** The gate HOLDs without a Codex `CLEAN <head>`, and stays HOLD. Only Nate waives it: in chat, naming the PRs, for those PRs only. Cowork records it on #244 (PR numbers, head sha). A later push to a waived PR is a changed head: Cowork reads the delta and records what it checked on #244 before merging. Nate is asked again only if he limited the waiver to a head. A waiver is not the deploy go and does not settle a PR's named condition. Every other PR waits. Nate can instead order a stand-in (section 13): an independent `CODEX-PROXY` CLEAN on the exact head then counts as the Codex check, within the same limits.
+**Codex out.** The gate HOLDs without a Codex `CLEAN <head>`, and stays HOLD. Only Nate waives it: in chat, naming the PRs, for those PRs only. Cowork records it on #947 (PR numbers, head sha). A later push to a waived PR is a changed head: Cowork reads the delta and records what it checked on #947 before merging. Nate is asked again only if he limited the waiver to a head. A waiver is not the deploy go and does not settle a PR's named condition. Every other PR waits. Nate can instead order a stand-in (section 13): an independent `CODEX-PROXY` CLEAN on the exact head then counts as the Codex check, within the same limits.
 
 Full protocol: `references/merge-protocol.md`.
 
