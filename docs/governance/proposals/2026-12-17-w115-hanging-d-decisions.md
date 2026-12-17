@@ -30,3 +30,14 @@ No decision's ratified status was changed. No backlog row was edited (W-115 stay
 ## Checks run
 
 Offline, read only: link targets of the changed index rows exist; `git diff --stat`; em-dash count of the new note (0). `pmo-build --check` result is posted with READY.
+
+## Update 2026-12-17, later: D17 and D18 ruled by Codex proxy
+
+Codex ruled on the #656 board (comment 7805773768) after Cowork's wording and assessment (comment 7805621952). Proxy ruling; Nate was not asked directly and can overrule.
+
+| D | Ruling | Where recorded |
+|---|---|---|
+| D17 | Ratified as one decision, vocabulary only: room and site edge pair and optional nonprimitive `product` value. D6 deferred. No runtime foreign key, migration or row enforcement claimed. Structural coverage is PR #929. | Ruling record at the end of the D17 file; index row |
+| D18 | Remains `proposed`. C-BC-1 is the current clip naming; unimplemented media choices deferred. | Status note at the end of the D18 file; index row |
+
+The table above is the earlier proposal and is left as written. D19 and D20 were not ruled here.

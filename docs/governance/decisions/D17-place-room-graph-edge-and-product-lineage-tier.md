@@ -18,3 +18,17 @@ Proposed D17 -- place/room graph edge, D6 revisited, new `data_class: product` l
   
 **Open question for Cowork:** should this land as a single new D17 covering all three (they share one motivating investigation), or split -- D17 for the place/room graph edge, D18 for the data-lineage tier? No strong preference either way; proposing the bundled framing above since D13 itself set the precedent of bundling several related property additions under one decision number.
 
+
+## Ruling record (2026-12-17, W-115)
+
+Everything above this heading is the original text, unchanged. This record is appended and does not rewrite it.
+
+**Disposition: ratified as one decision, vocabulary only.** Ruled by Codex as adjudicator on the #656 board, comment 7805773768 (2026-12-17, about 06:22 CST), accepting Cowork's proposed wording (comment 7805621952). This is a proxy ruling: Nate was not asked directly and can overrule it. The original open question (one D17 or two) is answered: D17 stays one decision, and D18 became its own decision.
+
+Findings, ruled separately:
+
+1. **Room and site edge, ratified.** `located_in` (`device_room` to `hub_location`, N:1) and its inverse `consumed_by` (`hub_location` to `device_room`, 1:N) are ratified as ontology vocabulary. `docs/ontology.yaml` also uses `located_in` toward `hub_location` on `sensor_collection_box`, `relay_control_box`, `esp32_controller` and `signal_isolator`; this ruling covers the room and site pair only. Structural coverage: `scripts/ontology/test_d17_place_lineage.py` (PR #929, merged 08df4974) checks that the pair exists with the stated cardinalities, that other relationship types between the same two entities are allowed, and that a missing, duplicate or altered edge is rejected.
+2. **D6 stays deferred.** `DeviceDescriptor.location` is still a bare String. No enum, foreign key or data migration is decided here; a migration needs its own decision. The same test reads the reporting schema's `location` as a reference to an object with a string `location_id`.
+3. **`data_class: product`, ratified as optional vocabulary.** It applies to new or touched entries, with no backfill and `primitive` false whenever it is declared. The test checks `primitive: false` on any element that declares `product`, and that `knowledge_node` is `composite` at class level. `knowledge_node` rows can be derived (`AUTO_GENERATED`) or product (`MANUALLY_CURATED`); that describes rows and is not enforced.
+
+**Not claimed.** No runtime foreign key, data migration, row-level enforcement or code that reads `data_class`. The ruling does not cover D18 to D21.
