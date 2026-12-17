@@ -17,15 +17,17 @@ function measurementOf(device) {
   return COLLAPSIBLE.has(fromType) ? fromType : null;
 }
 
-// The Zigbee parent and the measurement when this device is a Home Assistant sensor entity repeating a reading
-// its enabled Zigbee parent already reports; null otherwise. Shared by the Monitoring collapse below and the
-// device card's explanation of why the entity has no tile of its own.
+// Identify services hidden behind a parent, also used by the device card's duplicate note.
+// Enabled candidates and available services keep their own rows for downstream filtering.
 export function duplicateOfZigbeeParent(child, byId) {
   const parentId = child.attributes?.parentDeviceId;
   if (!parentId || !child.deviceId.startsWith('ha-') || !child.attributes?.entityId?.startsWith('sensor.')) return null;
   const parent = byId.get(parentId);
-  if (!parent || !parent.deviceId.startsWith('z2m-') || parent.location !== child.location ||
-      parent.attributes?.enabled === false) return null;
+  if (!parent || !parent.deviceId.startsWith('z2m-') || parent.location !== child.location) return null;
+  if (parent.attributes?.enabled !== true || !['ASSIGNED', 'AVAILABLE'].includes(parent.attributes.deviceLifecycle)) return null;
+  const { enabled, deviceLifecycle } = child.attributes;
+  const canSupply = enabled === true && deviceLifecycle === 'ASSIGNED';
+  if (enabled !== false && !canSupply) return null;
   const measurement = measurementOf(child);
   if (!measurement) return null;
   const reported = parent.attributes?.vendorReportedFields || parent.attributes?.sourceReportedFields || [];
@@ -42,6 +44,8 @@ export function collapseDuplicateZigbeeServices(devices) {
     const { parent, measurement } = duplicate;
     const parentId = parent.deviceId;
     hidden.add(child.deviceId);
+    // A disabled duplicate can still carry a reading. Only enabled ASSIGNED services may fill.
+    if (child.attributes.enabled !== true) continue;
     // Right after a restart the parent has no reading until its next report; the entity's live value fills the
     // one card instead of leaving it blank.
     const current = filled.get(parentId) || parent;

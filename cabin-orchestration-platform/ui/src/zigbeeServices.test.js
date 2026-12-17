@@ -3,11 +3,13 @@ import { collapseDuplicateZigbeeServices } from './zigbeeServices';
 
 const parent = (extra = {}) => ({
   deviceId: 'z2m-temp_outside_lowest', name: 'temp_outside_lowest', type: 'TEMPERATURE_SENSOR', location: 'cabin',
-  attributes: { enabled: true, vendorReportedFields: ['battery', 'temperature'], ...extra },
+  attributes: { enabled: true, deviceLifecycle: 'ASSIGNED', candidate: false,
+    vendorReportedFields: ['battery', 'temperature'], ...extra },
 });
 const entity = (id, entityId, extra = {}, type = 'TEMPERATURE_SENSOR') => ({
   deviceId: id, name: id, type, location: 'cabin',
-  attributes: { entityId, parentDeviceId: 'z2m-temp_outside_lowest', enabled: true, ...extra },
+  attributes: { entityId, parentDeviceId: 'z2m-temp_outside_lowest',
+    enabled: true, deviceLifecycle: 'ASSIGNED', candidate: false, ...extra },
 });
 
 describe('collapseDuplicateZigbeeServices (D13 A1)', () => {
