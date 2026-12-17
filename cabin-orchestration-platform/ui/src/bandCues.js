@@ -1,6 +1,6 @@
 // W-177 P3: the humidity band line on a Monitoring tile (Cowork ruling 7289203449). A tile gets one only when
 // a profile binds its device id. Nothing here raises, clears or changes an alert.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import data from "./attentionProfiles.json";
 import { bandFor } from "./bandFor";
 import { readingNumber } from "./readingFormat";
@@ -81,34 +81,43 @@ export function bandCue({ device, observedAt = null, interval, now, signedIn = f
 // window is open to read; report times need a signed-in session, so a signed-out tile can never say Normal.
 export function useBandCues(devices, apiBase, authedFetch, signedIn) {
   const ids = devices.map((d) => d.deviceId).filter(bandBound).join(",");
-  const [windows, setWindows] = useState({});
-  const [reports, setReports] = useState(null);
+  // App supplies a stable auth callback per credential. A new source (even A → B → A)
+  // must not show the previous evidence on the render before effect cleanup.
+  const source = useMemo(() => ({ ids, apiBase, authedFetch, signedIn }), [ids, apiBase, authedFetch, signedIn]);
+  const [snapshot, setSnapshot] = useState(null);
 
   useEffect(() => {
-    // A later sign-in must not reuse reports even if the public details request stalls.
-    if (!signedIn) setReports(null);
+    const { ids, apiBase, authedFetch, signedIn } = source;
+    // Release the old reports and auth callback even if the replacement source never replies.
+    setSnapshot(null);
     if (!ids) return undefined;
     let cancelled = false;
+    let started = 0, published = 0;
     const doFetch = authedFetch || fetch;
     const json = (url) => doFetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const load = async () => {
+      const poll = ++started;
       const details = await json(`${apiBase}/api/devices/checkin-details`);
-      if (cancelled) return;
-      setWindows(details || {});
-      if (!signedIn) return;
-      const rows = await Promise.all(ids.split(",").map(async (id) => [id, await json(reportUrl(apiBase, id))]));
-      if (!cancelled) setReports(Object.fromEntries(rows));
+      if (cancelled || poll < published) return;
+      const rows = signedIn
+        ? await Promise.all(ids.split(",").map(async (id) => [id, await json(reportUrl(apiBase, id))]))
+        : [];
+      // Compare with completed polls. A slow response can still publish while the next one is pending.
+      if (cancelled || poll < published) return;
+      published = poll;
+      setSnapshot({ source, windows: details || {}, reports: Object.fromEntries(rows) });
     };
     load();
     const timer = setInterval(load, REFRESH_MS);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [ids, apiBase, authedFetch, signedIn]);
+  }, [source]);
 
+  const current = snapshot?.source === source ? snapshot : null;
   const now = Date.now();
   return Object.fromEntries(devices.filter((d) => bandBound(d.deviceId)).map((device) => [device.deviceId, bandCue({
     device,
-    observedAt: signedIn ? reportTime(reports?.[device.deviceId], device.deviceId, device.attributes?.[FIELD]) : null,
-    interval: windows[device.deviceId],
+    observedAt: signedIn ? reportTime(current?.reports[device.deviceId], device.deviceId, device.attributes?.[FIELD]) : null,
+    interval: current?.windows[device.deviceId],
     now,
     signedIn,
   })]));
