@@ -257,7 +257,8 @@ export function useGoogleAuth() {
     ? shared.session : { token: null, role: null });
   const [storageProblem, setStorageProblem] = useState(shared.problem ||
     (shared.obsoleteIntent ? "obsolete" :
-      shared.interrupted && !shared.retryLogout ? "interrupted" : null));
+      shared.interrupted && !shared.retryLogout ? "interrupted" :
+      !shared.interrupted && shared.managedLoginRequired ? "managedLogin" : null));
   const [signOutPending, setSignOutPending] = useState(shared.retryLogout);
   const signingOut = useRef(false);
   const [sessionExpired, setSessionExpired] = useState(false);
@@ -10066,6 +10067,30 @@ export function NavRail({ active, onSelect, alertLevels = {}, children }) {
 
 // ─── Root App ──────────────────────────────────────────────────────────────
 export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.test.jsx
+  // The normal hook owns migration, private cleanup and logout recovery.
+  // Never mount it for a demo, even on the first render.
+  return demoToken ? <DemoApp demoToken={demoToken} /> : <SessionApp />;
+}
+
+function SessionApp() {
+  const cameraAuth = useGoogleAuth();
+  return <Dashboard cameraAuth={cameraAuth} />;
+}
+
+function DemoApp({ demoToken }) {
+  const demoAuth = useDemoAuth(demoToken);
+  // Usage tracking: the demo page is a SPA route that never reaches the backend, so one cheap
+  // authenticated GET on mount (tagged) records that the link was opened.
+  const demoAuthedFetch = demoAuth.authedFetch;
+  useEffect(() => {
+    demoAuthedFetch(`${LOCATIONS.cabin.apiBase}/api/dashboard/config`, { headers: { "X-Demo-Page-Open": "1" } })
+      .catch(() => {});
+  }, [demoToken, demoAuthedFetch]);
+  return <Dashboard cameraAuth={demoAuth} />;
+}
+
+function Dashboard({ cameraAuth }) {
+  const isDemo = !!cameraAuth.demo;
   // ?panel=CAMERA_EVENTS in the URL opens directly to that panel — lets
   // Family Hub's "How's the cabin?" link-out jump straight to camera
   // activity instead of always landing on the default Monitoring panel.
@@ -10099,23 +10124,6 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
   const [config,         setConfig]         = useState({});
   const [connected,      setConnected]      = useState(false);
   const [apiError,       setApiError]       = useState(null); // { message, at } | null -- see refreshDevices
-  // Moved ahead of useNavAlerts (2026-09-01) -- that hook now needs
-  // cameraAuth.authedFetch, since /api/alerts/active requires a Google
-  // token as of this same change. Purely a reordering of two independent
-  // hook calls, safe under React's rules (neither's presence/count is
-  // conditional).
-  const googleAuth = useGoogleAuth();
-  const demoAuth = useDemoAuth(demoToken);
-  const cameraAuth = demoToken ? demoAuth : googleAuth;
-  const isDemo = !!demoToken;
-  // Usage tracking: the demo page is a SPA route that never reaches the backend, so one cheap
-  // authenticated GET on mount (tagged) records that the link was opened.
-  const demoAuthedFetch = demoAuth.authedFetch;
-  useEffect(() => {
-    if (!demoToken) return;
-    demoAuthedFetch(`${LOCATIONS.cabin.apiBase}/api/dashboard/config`, { headers: { "X-Demo-Page-Open": "1" } })
-      .catch(() => {});
-  }, [demoToken, demoAuthedFetch]);
   const {
     alerts: activeAlerts,
     locations: activeAlertLocations,
@@ -10280,11 +10288,11 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
         <NavRail active={activePanel} onSelect={setActivePanel} alertLevels={alertLevels} />
         <main className="main-area">
           {isDemo && <DemoBanner />}
-          {!isDemo && cameraAuth.managedUserRole === "VIEWER" && !cameraAuth.userEmail &&
-            <p role="status" className="config-hint">This older sign-in is view-only. Use a new sign-in link to restore your assigned access.</p>}
           {cameraAuth.storageProblem && <p role="status" className="config-hint">
             {cameraAuth.storageProblem === "changed"
               ? "The saved session changed. Reload before signing in again."
+              : cameraAuth.storageProblem === "managedLogin"
+              ? "This older managed sign-in could not be verified. Use a new sign-in link to continue."
               : cameraAuth.storageProblem === "obsolete"
               ? "The saved session changed. Reload to check the current sign-in."
               : cameraAuth.storageProblem === "interrupted"

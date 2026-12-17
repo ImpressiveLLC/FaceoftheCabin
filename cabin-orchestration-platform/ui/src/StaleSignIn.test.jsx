@@ -211,11 +211,16 @@ describe("accepting a new sign-in over an existing one", () => {
     await t.expectState(googleOnly("B", null));
   });
   it("a stored managed session does not come back under the new sign-in", async () => {
-    localStorage.setItem("managedSessionToken", "M");
-    localStorage.setItem("managedSessionExpiresAt", String(Date.now() + 86400000));
+    localStorage.setItem(sessionKey, JSON.stringify({
+      rev: 3, nonce: "managed", managed: {
+        token: "M", role: "HOUSEHOLD_MEMBER", email: mail("M"), expiresAt: Date.now() + 86400000,
+      },
+    }));
     const t = setup();
+    expect(t.auth().managedUserRole).toBe("HOUSEHOLD_MEMBER");
     await t.ask(); await t.token("B");
-    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(t.auth().managedUserRole).toBeNull();
+    expect(record().empty).toBe(true);
   });
   it("the previous viewer's kept Status Checks failure is retired", async () => {
     const t = setup();

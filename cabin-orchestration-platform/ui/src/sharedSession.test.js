@@ -81,7 +81,7 @@ describe.each([false, true])("shared session, locks=%s", locked => {
     await tab.initialize();
     expect(localStorage.getItem("managedSessionToken")).toBe("B");
     expect(localStorage.getItem("managedSessionRole")).toBe("HOUSEHOLD_MEMBER");
-    expect(saved().managed).toEqual({ token: "A", expiresAt: managed.expiresAt, email: null, role: "VIEWER" });
+    expect(saved().empty).toBe(true);
   });
 
   it("migration commits before retiring old keys and never reads them again", async () => {
@@ -101,12 +101,13 @@ describe.each([false, true])("shared session, locks=%s", locked => {
     expect(saved().empty).toBe(true);
   });
 
-  it("legacy managed metadata cannot grant a different token write controls", async () => {
+  it("legacy managed metadata never authorizes restoring a bearer", async () => {
     localStorage.setItem("managedSessionToken", "M");
     localStorage.setItem("managedSessionExpiresAt", String(managed.expiresAt));
     localStorage.setItem("managedSessionRole", "HOUSEHOLD_MEMBER");
     await openSharedSession().initialize();
-    expect(saved().managed).toEqual({ ...managed, email: null, role: "VIEWER" });
+    expect(saved().empty).toBe(true);
+    expect(openSharedSession().session).toBeNull();
   });
 
   it("legacy mutation after first read cancels migration", async () => {
@@ -128,6 +129,25 @@ describe.each([false, true])("shared session, locks=%s", locked => {
     expect(await tab.replace(null)).toBe(false);
     expect(saved()).toBeNull();
     expect(localStorage.getItem("cabinSessionToken")).toBe("A");
+  });
+
+  it("retires both legacy tokens before a metadata removal can fail", async () => {
+    localStorage.setItem("cabinSessionToken", "A");
+    localStorage.setItem("managedSessionToken", "B");
+    localStorage.setItem("cabinSessionExpiresAt", String(managed.expiresAt));
+    const remove = Storage.prototype.removeItem;
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function(k) {
+      if (k === "cabinSessionExpiresAt") throw new Error("blocked");
+      remove.call(this, k);
+    });
+    const tab = openSharedSession();
+    expect(await tab.initialize()).toBe(false);
+    expect(tab.problem).toBe("unavailable");
+    expect(saved().empty).toBe(true);
+    expect(localStorage.getItem("cabinSessionToken")).toBeNull();
+    expect(localStorage.getItem("managedSessionToken")).toBeNull();
+    expect(localStorage.getItem("cabinSessionExpiresAt")).not.toBeNull();
+    expect(openSharedSession().session).toBeNull();
   });
 
   it("an interruption during legacy cleanup cannot resurrect the legacy viewer", async () => {

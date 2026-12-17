@@ -1,7 +1,8 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { MagicLinkLanding, useGoogleAuth } from "./App.jsx";
+import { App, MagicLinkLanding, useGoogleAuth } from "./App.jsx";
+import { ThemeProvider } from "./ThemeProvider.jsx";
 
 const key = "cabinSharedSession";
 const expiry = 4102444800000;
@@ -218,7 +219,70 @@ describe.each([false, true])("S1 bridge compatibility locks=%s", locks => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("a failed atomic managed write leaves the original viewer intact and unmixed", async () => {
+  it("the camera panel offers fresh sign-in instead of using a legacy household bearer", async () => {
+    seedManagedA();
+    const original = window.location.href;
+    window.history.replaceState(null, "", "/?panel=CAMERA_EVENTS");
+    fetch.mockImplementation(async input => json(String(input).includes("/api/camera/list")
+      ? [{ name: "synthetic", enabled: true }] : []));
+    try {
+      await act(async () => { render(<ThemeProvider><App /></ThemeProvider>); });
+      expect(screen.queryByText(/older sign-in is view-only/i)).toBeNull();
+      expect(screen.getByText(/new sign-in link/i)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Notify me" })).toBeNull();
+      expect(fetch.mock.calls.some(([, opts]) => opts?.headers?.Authorization === "ManagedSession A")).toBe(false);
+      expect(saved().empty).toBe(true);
+    } finally {
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it.each(["HOUSEHOLD_MEMBER", "VIEWER", "missing", "projected"])(
+    "never sends an unbound managed credential (%s), even before cleanup", async role => {
+      seedManagedA();
+      if (role === "projected") localStorage.setItem(key, record({ managed: { ...managed, email: null } }));
+      else if (role === "missing") localStorage.removeItem("managedSessionRole");
+      else localStorage.setItem("managedSessionRole", role);
+      const tab = mount();
+      const first = tab.auth();
+      await act(async () => {
+        for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+          await first.authedFetch(url + "/workflows", { method });
+        }
+      });
+      expect(fetch.mock.calls.map(([, init]) => init.headers.Authorization).filter(Boolean)).toEqual([]);
+      expect(first.signedIn).toBe(false);
+      expect(saved()).toMatchObject({ empty: true });
+      // A pre-existing record is the authority. Its legacy residue is inert.
+      expect(localStorage.getItem("managedSessionToken")).toBe(role === "projected" ? "A" : null);
+      expect(await mount().send()).toBeUndefined();
+    });
+
+  it.each(["VIEWER", "HOUSEHOLD_MEMBER"])("a fresh %s link keeps its actual role on reload", async role => {
+    seedManagedA();
+    const old = mount();
+    await act(async () => {});
+    old.unmount();
+    fetch.mockResolvedValueOnce(json({ ...managed, role, sessionToken: "fresh" }));
+    await replaceManaged();
+    const fresh = mount();
+    expect(fresh.auth()).toMatchObject({ signedIn: true, managedUserRole: role, userEmail: managed.email });
+    expect(await fresh.send()).toBe("ManagedSession fresh");
+  });
+
+  it("a blocked first shared write never makes an old managed token usable", async () => {
+    seedManagedA();
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
+    try {
+      const tab = mount();
+      expect(tab.auth().signedIn).toBe(false);
+      expect(await tab.send()).toBeUndefined();
+      expect(localStorage.getItem(key)).toBeNull();
+      expect(localStorage.getItem("managedSessionToken")).toBe("A");
+    } finally { spy.mockRestore(); }
+  });
+
+  it("a failed managed write preserves the snapshot without restoring the legacy viewer", async () => {
     seedManagedA();
     const before = { ...localStorage };
     const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -228,8 +292,9 @@ describe.each([false, true])("S1 bridge compatibility locks=%s", locks => {
     expect(screen.getByText(/could not be saved/)).toBeTruthy();
     expect({ ...localStorage }).toEqual(before);
     const reload = mount();
-    expect(await reload.send()).toBe("ManagedSession A");
-    expect(reload.auth()).toMatchObject({ userEmail: null, managedUserRole: "VIEWER" });
+    expect(await reload.send()).toBeUndefined();
+    expect(reload.auth()).toMatchObject({ signedIn: false, userEmail: null, managedUserRole: null });
+    expect(saved().empty).toBe(true);
   });
 
   it("failed managed staging cannot fall back to a prior cabin or private Google viewer", async () => {
@@ -246,9 +311,9 @@ describe.each([false, true])("S1 bridge compatibility locks=%s", locks => {
   });
 
   it("a second tab's completed managed sign-in survives the first tab's logout", async () => {
-    seedManagedA();
+    localStorage.setItem(key, record({ managed: { ...managed, token: "A", role: "HOUSEHOLD_MEMBER" } }));
     const first = mount();
-    await act(async () => {});
+    expect(await first.send()).toBe("ManagedSession A");
     await replaceManaged();
     const winner = { ...localStorage };
     await first.out();
@@ -314,7 +379,7 @@ describe.each([false, true])("S1 bridge compatibility locks=%s", locks => {
   });
 
   it("a failed logout cannot report durable success", async () => {
-    seedManagedA();
+    localStorage.setItem(key, record({ managed: { ...managed, token: "A" } }));
     const tab = mount();
     await act(async () => {});
     const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
@@ -565,6 +630,11 @@ describe("sign-out and switch with a delayed Web Lock", () => {
 
   it.each(["legacy", "record"])("%s sign-out warns on navigation until readback, then reload is signed out", async format => {
     if (format === "record") localStorage.setItem(key, record({ managed }));
+    else {
+      localStorage.removeItem("managedSessionToken");
+      localStorage.setItem("cabinSessionToken", "A");
+      localStorage.setItem("cabinSessionExpiresAt", String(expiry));
+    }
     const tab = mount();
     await tab.out();
     expect(tab.auth().signOutPending).toBe(true);

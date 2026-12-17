@@ -144,8 +144,10 @@ describe("a 401 for the current credential", () => {
   });
 
   it("a current managed session is cleared", async () => {
-    localStorage.setItem("managedSessionToken", "M");
-    localStorage.setItem("managedSessionExpiresAt", String(Date.now() + 86400000));
+    localStorage.setItem("cabinSharedSession", JSON.stringify({
+      rev: 1, nonce: "fresh",
+      managed: { token: "M", expiresAt: Date.now() + 86400000, email: "fresh@example.test", role: "HOUSEHOLD_MEMBER" },
+    }));
     const t = setup();
     const request = await t.send();
     expect(request.header).toBe("ManagedSession M");

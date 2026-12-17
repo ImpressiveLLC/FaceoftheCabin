@@ -33,7 +33,9 @@ function initial(suppressed) {
   if (raw !== null) {
     let record;
     try { record = JSON.parse(raw); } catch { /* recover from truncated JSON below */ }
-    if (valid(record)) return { raw, record };
+    // Fresh link responses require email. The earlier S1 candidate projected
+    // unbound managed tokens as email-less VIEWERs without limiting the bearer.
+    if (valid(record)) return { raw, record, managedLoginRequired: record.managed?.email === null };
     // The authoritative key exists. Legacy fields are cleanup candidates only.
     // Compare the original bytes again under the write guard before repairing.
     const rev = Number.isSafeInteger(record?.rev) && record.rev > 0 &&
@@ -41,18 +43,18 @@ function initial(suppressed) {
     return { raw, record: { rev }, legacy: readLegacy(), recover: true };
   }
   const legacy = readLegacy();
-  const [cabin, ce, , managed, me] = legacy;
+  const [cabin, ce, , managed] = legacy;
   // Neither legacy identity is authoritative when both credentials are present.
   const recover = Boolean(cabin && managed);
-  // Old keys had no binding. Never attach an independently written display
-  // identity or write role to a token. A fresh managed sign-in restores its role.
+  // The server authorizes a managed token by its stored account role. No
+  // legacy field proves that binding. Never offer the token, even while a
+  // lock is pending or when the guarded tombstone cannot be persisted.
   const record = { rev: 0 };
-  if (!suppressed && !recover && text(cabin || managed)) {
-    const session = { token: cabin || managed, email: null, expiresAt: Number(cabin ? ce : me) };
-    if (managed) record.managed = { ...session, role: "VIEWER" };
-    else record.cabin = session;
+  // With pending intent keep the comparison snapshot only, never a candidate session.
+  if (!suppressed && !recover && text(cabin)) {
+    record.cabin = { token: cabin, email: null, expiresAt: Number(ce) };
   }
-  const seen = { raw, record, legacy, recover };
+  const seen = { raw, record, legacy, recover, managedLoginRequired: !!managed && !recover };
   return unchanged(seen) ? seen : null;
 }
 
@@ -77,8 +79,10 @@ export function openSharedSession() {
   const obsoleteIntent = interrupted && isBinding(intent) && valid(stored) && !retryLogout;
   const payload = stored?.cabin ?? stored?.managed;
   const expired = payload && !(Number.isSafeInteger(payload.expiresAt) && payload.expiresAt > Date.now());
-  const session = interrupted || expired ? null : (payload ?? null);
-  const needsInit = !interrupted && (seen?.recover || expired || seen?.legacy?.some(v => v !== null));
+  const managedLoginRequired = !!seen?.managedLoginRequired;
+  const session = interrupted || expired || managedLoginRequired ? null : (payload ?? null);
+  const needsInit = !interrupted && (managedLoginRequired || seen?.recover || expired ||
+    seen?.legacy?.some(v => v !== null));
   const fail = reason => { problem = reason; return false; };
 
   function beginLogout() {
@@ -190,7 +194,7 @@ export function openSharedSession() {
   return {
     interrupted, retryLogout, obsoleteIntent, beginLogout, finishIntent, commitLogout,
     startedUnavailable: problem === "unavailable",
-    session, managed: Boolean(session && stored.managed),
+    session, managedLoginRequired, managed: Boolean(session && stored.managed),
     get problem() { return problem; },
     get needsRecovery() { return Boolean(seen?.recover); },
     get id() { return binding(seen?.record); },

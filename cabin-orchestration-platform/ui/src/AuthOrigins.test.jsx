@@ -7,10 +7,15 @@ vi.stubEnv("VITE_HOME_API_BASE", "https://home.example.test");
 const { useGoogleAuth, useDemoAuth, isTrustedApiUrl, mergeHubLocations } = await import("./App.jsx");
 
 function storeSession(scheme) {
-  const expiry = String(Date.now() + 3600000);
-  const prefix = scheme === "CabinSession" ? "cabinSession" : "managedSession";
-  localStorage.setItem(`${prefix}Token`, "secret");
-  localStorage.setItem(`${prefix}ExpiresAt`, expiry);
+  const expiresAt = Date.now() + 3600000;
+  if (scheme === "ManagedSession") {
+    localStorage.setItem("cabinSharedSession", JSON.stringify({
+      rev: 1, nonce: "fresh", managed: { token: "secret", expiresAt, email: "fresh@example.test", role: "VIEWER" },
+    }));
+  } else {
+    localStorage.setItem("cabinSessionToken", "secret");
+    localStorage.setItem("cabinSessionExpiresAt", String(expiresAt));
+  }
 }
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
