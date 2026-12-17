@@ -50,7 +50,7 @@ function streamForNow() {
     currentDay = day;
     const file = path.join(OUT_DIR, `mqtt-raw-${day}.jsonl`);
     currentStream = fs.createWriteStream(file, { flags: "a" });
-    console.log(`[telemetry-backup-agent] writing to ${file}`);
+    console.log("[telemetry-backup-agent] opening daily stream");
   }
   return currentStream;
 }
@@ -80,7 +80,7 @@ function pruneOldFiles() {
   try {
     files = fs.readdirSync(OUT_DIR);
   } catch (e) {
-    console.error(`[telemetry-backup-agent] could not list ${OUT_DIR}: ${e.message}`);
+    console.error("[telemetry-backup-agent] retention listing failed");
     return;
   }
   for (const name of files) {
@@ -91,9 +91,9 @@ function pruneOldFiles() {
       const full = path.join(OUT_DIR, name);
       try {
         fs.unlinkSync(full);
-        console.log(`[telemetry-backup-agent] pruned ${name} (older than ${RETENTION_DAYS}d)`);
+        console.log("[telemetry-backup-agent] retention file removed");
       } catch (e) {
-        console.error(`[telemetry-backup-agent] failed to prune ${name}: ${e.message}`);
+        console.error("[telemetry-backup-agent] retention removal failed");
       }
     }
   }
@@ -106,10 +106,10 @@ function connect() {
   });
 
   client.on("connect", () => {
-    console.log(`[telemetry-backup-agent] connected to ${MQTT_URL}`);
+    console.log("[telemetry-backup-agent] connected");
     client.subscribe(TOPICS, { qos: 0 }, (err) => {
-      if (err) console.error(`[telemetry-backup-agent] subscribe failed: ${err.message}`);
-      else console.log(`[telemetry-backup-agent] subscribed: ${TOPICS.join(", ")}`);
+      if (err) console.error("[telemetry-backup-agent] subscription failed");
+      else console.log("[telemetry-backup-agent] subscription callback completed");
     });
   });
 
@@ -117,7 +117,7 @@ function connect() {
     try {
       appendMessage(topic, payload);
     } catch (e) {
-      console.error(`[telemetry-backup-agent] failed to append message on ${topic}: ${e.message}`);
+      console.error("[telemetry-backup-agent] append failed");
     }
   });
 
@@ -125,7 +125,7 @@ function connect() {
   // above) -- this only logs so a flapping broker connection is visible
   // in `docker logs`, not silent.
   client.on("reconnect", () => console.log("[telemetry-backup-agent] reconnecting..."));
-  client.on("error", (e) => console.error(`[telemetry-backup-agent] mqtt error: ${e.message}`));
+  client.on("error", (e) => console.error("[telemetry-backup-agent] mqtt error"));
   client.on("close", () => console.log("[telemetry-backup-agent] connection closed"));
 }
 

@@ -6,7 +6,8 @@ const { boot, TOPICS, START, DAY, BROKER, OUT } = require("./agent-harness.cjs")
 
 // Characterization only. Assertions about gaps describe the baseline, not desired policy.
 // Revisit the affected assertions when subscription and write evidence is implemented.
-const reported = a => a.logs.filter(line => line.includes("subscribed:")).length;
+const prefix = "[telemetry-backup-agent] ";
+const completed = a => a.logs.filter(line => line === prefix + "subscription callback completed").length;
 
 test("startup creates the existing directory, prunes and requests exactly one connection", () => {
   const a = boot();
@@ -26,16 +27,16 @@ test("connect requests all four filters at QoS zero before the callback", () => 
   assert.equal(a.subscriptions.length, 1);
   assert.deepEqual(a.subscriptions[0].topics, TOPICS);
   assert.equal(a.subscriptions[0].qos, 0);
-  assert.equal(reported(a), 0);
+  assert.equal(completed(a), 0);
   a.grant();
-  assert.equal(reported(a), 1);
+  assert.equal(completed(a), 1);
 });
 
 test("a callback error logs failure, without retrying the subscription itself", () => {
   const a = boot();
   a.client.emit("connect");
   a.grant(0, [], new Error("fixture refusal"));
-  assert.equal(reported(a), 0);
+  assert.equal(completed(a), 0);
   assert.equal(a.errors.length, 1);
   a.advance(60_000);
   assert.equal(a.subscriptions.length, 1);
@@ -46,11 +47,11 @@ for (const [name, grants] of [
   ["partial", [{ topic: TOPICS[0], qos: 0 }]],
   ["denied", TOPICS.map((topic, i) => ({ topic, qos: i === 2 ? 128 : 0 }))],
 ]) {
-  test("baseline reports success for " + name + " grant list with no callback error", () => {
+  test("baseline takes the same callback branch for " + name + " grant list with no callback error", () => {
     const a = boot();
     a.client.emit("connect");
     a.grant(0, grants);
-    assert.equal(reported(a), 1);
+    assert.equal(completed(a), 1);
   });
 }
 
@@ -63,9 +64,9 @@ test("close and reconnect only log until another connect, stale callback is stil
   a.client.emit("connect");
   assert.equal(a.subscriptions.length, 2);
   a.grant(0);
-  assert.equal(reported(a), 1);
+  assert.equal(completed(a), 1);
   a.grant(1);
-  assert.equal(reported(a), 2);
+  assert.equal(completed(a), 2);
   assert.equal(a.connections.length, 1);
   assert.equal(a.client.listenerCount("message"), 1);
 });
@@ -114,13 +115,13 @@ test("backpressure does not stop further writes and completion has no agent call
   assert.equal(a.errors.length, 0);
 });
 
-test("synchronous write error is caught and logs topic and error, not the message body", () => {
+test("synchronous write error is caught and logs only its category", () => {
   const a = boot();
   a.controls.error = new Error("fixture-failure");
   a.message("synthetic-body");
   assert.equal(a.streams[0].writes.length, 0);
   assert.equal(a.errors.length, 1);
-  assert.match(a.errors[0], /cabin\/synthetic.*fixture-failure/);
+  assert.ok(a.errors[0] === prefix + "append failed");
   assert.ok(!a.errors[0].includes("synthetic-body"));
 });
 
@@ -165,7 +166,7 @@ test("reboot has no subscription until connect and reopens the same UTC file in 
   const b = boot({ now: START + 1_000, names: [...a.files] });
   assert.equal(b.subscriptions.length, 0);
   assert.equal(b.streams.length, 0);
-  assert.equal(reported(b), 0);
+  assert.equal(completed(b), 0);
   b.client.emit("connect");
   b.grant();
   b.message();
@@ -188,7 +189,7 @@ test("client error is logged without creating another connection or stopping cap
   a.grant();
   a.client.emit("error", new Error("fixture-client-error"));
   assert.equal(a.errors.length, 1);
-  assert.match(a.errors[0], /fixture-client-error/);
+  assert.ok(a.errors[0] === prefix + "mqtt error");
   assert.equal(a.connections.length, 1);
   assert.equal(a.subscriptions.length, 1);
   assert.deepEqual(a.exits, []);
@@ -206,14 +207,77 @@ test("a second boot reads filenames for pruning only and starts with no confirma
   assert.deepEqual(a.streams, []);
 });
 
-test("diagnostics include synthetic URL, topic and exception markers, excluding the body", () => {
-  const a = boot({ env: { MQTT_URL: "mqtt://fixture.invalid/path-marker" } });
-  a.client.emit("connect");
-  a.controls.error = new Error("failure-marker");
-  a.message("body-marker", "home/topic-marker");
-  const diagnostic = [...a.logs, ...a.errors].join("\n");
-  for (const value of ["path-marker", "topic-marker", "failure-marker"]) {
-    assert.ok(diagnostic.includes(value));
+// Exact categories make unanticipated diagnostic text fail without echoing it in TAP.
+function expectDiagnostics(a, logs, errors) {
+  for (const [actual, expected] of [[a.logs, logs], [a.errors, errors]]) {
+    assert.equal(actual.length, expected.length);
+    expected.forEach((category, i) => {
+      assert.ok(actual[i] === prefix + category, "expected fixed diagnostic: " + category);
+    });
   }
-  assert.ok(!diagnostic.includes("body-marker"));
+}
+
+const syntheticEnv = { MQTT_URL: "mqtt://fixture.invalid/url-marker?key=secret-marker", OUT_DIR: "/path-marker" };
+
+function syntheticFailure() {
+  const error = new Error("error-marker\nbody-marker " + "x".repeat(4096));
+  error.stack = "stack-marker";
+  error.code = "code-marker";
+  return error;
+}
+
+test("connection, subscription, rotation and pruning log only fixed categories", () => {
+  const a = boot({ env: syntheticEnv, names: ["mqtt-raw-2026-04-01.jsonl"] });
+  a.client.emit("connect");
+  a.grant();
+  a.message("body-marker", "home/topic-marker");
+  a.advance(DAY);
+  a.message();
+  a.client.emit("close");
+  a.client.emit("reconnect");
+  expectDiagnostics(a, [
+    "retention file removed", "connected", "subscription callback completed",
+    "opening daily stream", "opening daily stream", "connection closed", "reconnecting...",
+  ], []);
+  assert.equal(a.connections[0].url, syntheticEnv.MQTT_URL);
+  assert.equal(a.streams[0].file, syntheticEnv.OUT_DIR + "/mqtt-raw-2026-06-01.jsonl");
+  const row = JSON.parse(a.streams[0].writes[0].line);
+  assert.equal(row.topic, "home/topic-marker");
+  assert.equal(row.payload, "body-marker");
+});
+
+test("broker, subscription and append errors cannot contribute diagnostic text", () => {
+  const a = boot({ env: syntheticEnv });
+  a.client.emit("connect");
+  a.grant(0, [], syntheticFailure());
+  a.client.emit("error", syntheticFailure());
+  a.controls.error = syntheticFailure();
+  a.message("body-marker", "home/topic-marker");
+  expectDiagnostics(a, ["connected", "opening daily stream"],
+    ["subscription failed", "mqtt error", "append failed"]);
+});
+
+test("listing failure omits the output directory and exception details", () => {
+  const a = boot({ env: syntheticEnv });
+  // The harness lists this per-boot Set by spreading it in readdirSync.
+  a.files[Symbol.iterator] = () => { throw syntheticFailure(); };
+  a.advance(DAY);
+  expectDiagnostics(a, [], ["retention listing failed"]);
+  assert.equal(a.listings.length, 2);
+});
+
+test("prune failure omits the filename and exception details, next scheduled prune still runs", () => {
+  const name = "mqtt-raw-2026-05-02.jsonl";
+  const a = boot({ env: syntheticEnv, names: [name] });
+  // Fail the first deletion in the in-memory filesystem only.
+  a.files.delete = () => { throw syntheticFailure(); };
+  a.advance(DAY);
+  expectDiagnostics(a, [], ["retention removal failed"]);
+  assert.ok(a.files.has(name));
+  delete a.files.delete;
+  a.advance(DAY);
+  assert.ok(!a.files.has(name));
+  const attempted = syntheticEnv.OUT_DIR + "/" + name;
+  assert.deepEqual(a.removed, [attempted, attempted]);
+  expectDiagnostics(a, ["retention file removed"], ["retention removal failed"]);
 });
