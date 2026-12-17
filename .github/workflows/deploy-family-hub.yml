@@ -13,7 +13,26 @@ on:
     branches: [main]
     paths:
       - "family-hub/**"
-      - "cabin-orchestration-platform/**"
+      - "cabin-orchestration-platform/ui/**"
+      - "cabin-orchestration-platform/contracts/**"
+      - "cabin-orchestration-platform/infra/docker-compose.yml"
+      - "cabin-orchestration-platform/infra/docker-compose.m920q.yml"
+      # The UI QA image also reads the oracle and ontology outside the platform tree.
+      - "docs/governance/verification/measurement-attention/oracle-cases.json"
+      - "docs/ontology.yaml"
+      # Keep the two generators' inputs and outputs on the full validation path.
+      # attentionProfiles.json is covered by ui/**. Ordinary backend changes use their own deploy.
+      - "cabin-orchestration-platform/backend/src/main/java/com/cabin/orchestrator/devices/model/DeviceType.java"
+      - "cabin-orchestration-platform/backend/src/main/resources/ontology/device-catalog.json"
+      - "docs/ontology/catalog-seed.yaml"
+      - "docs/ontology/device-catalog.json"
+      - "docs/ontology/attention-profiles.yaml"
+      - "docs/ontology/schema/device-catalog.schema.json"
+      - "docs/ontology/schema/device-reporting-relationship.schema.json"
+      - "scripts/ontology/generate_catalog.py"
+      - "scripts/ontology/generate_attention_profiles.py"
+      - "scripts/ontology/Dockerfile.parity"
+      - "scripts/ontology/check-parity.sh"
       - "scripts/deploy-ui.sh"
       - "scripts/pin-build-source.sh"
       - ".github/workflows/deploy-family-hub.yml"
@@ -54,6 +73,7 @@ jobs:
             family-hub \
             cabin-orchestration-platform/ui \
             cabin-orchestration-platform/contracts \
+            docs/ontology.yaml \
             docs/governance/verification/measurement-attention/oracle-cases.json \
             cabin-orchestration-platform/infra/docker-compose.yml \
             cabin-orchestration-platform/infra/docker-compose.m920q.yml \
