@@ -1,8 +1,11 @@
 package com.cabin.orchestrator.api;
 
+import com.cabin.orchestrator.security.demo.DemoAccessFilter;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -34,12 +37,16 @@ public class DashboardController {
     }
 
     @GetMapping("/config")
-    public Map<String, Object> config() {
-        return Map.of(
-            "familyDashboardUrl", familyDashboardUrl,
-            "platformName", "Cabin Orchestration Platform",
-            "platform", platform,
-            "remoteAccess", remoteAccess
-        );
+    public Map<String, Object> config(HttpServletRequest request) {
+        Map<String, Object> config = new LinkedHashMap<>();
+        config.put("platformName", "Cabin Orchestration Platform");
+        config.put("platform", platform);
+        config.put("remoteAccess", remoteAccess);
+        // D22: a demo caller is not handed the deployment-set Family Dashboard address. This is the only field that
+        // differs; the demo UI has no consumer for it.
+        if (request.getAttribute(DemoAccessFilter.REQUEST_ATTR_DEMO_TOKEN_ID) == null) {
+            config.put("familyDashboardUrl", familyDashboardUrl);
+        }
+        return config;
     }
 }
