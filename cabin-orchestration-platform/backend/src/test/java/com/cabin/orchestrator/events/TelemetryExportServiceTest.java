@@ -284,6 +284,29 @@ class TelemetryExportServiceTest {
         assertEquals(whole, split);
     }
 
+    @Test
+    void everyTierTogetherIncludingAV2SegmentWithAnEventPastTheLegacyLookaheadIsWrittenOnceInOrder(@TempDir Path dir) throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        writeMonthArchive(dir, "2026-10", jsonLine("arch-1", "2026-10-02T00:00:00Z", "d1", "{\"t\": 1}"));
+        insert(jdbc, "hot-1", "2026-10-06T00:00:00Z", "d1", "TELEMETRY", "{\"t\": 2}");
+        insert(jdbc, "both-1", "2026-10-07T00:00:00Z", "d1", "TELEMETRY", "{\"t\": 3}");
+        writeIncremental(dir, "2026-10-08",
+            jsonLine("both-1", "2026-10-07T00:00:00Z", "d1", "{\"t\": 3}"),
+            jsonLine("inc-1", "2026-10-08T00:00:00Z", "d1", "{\"t\": 4}"));
+        // exported by a job that ran after the seven-day lookahead (Nov 7): the legacy file is never opened for October
+        writeIncremental(dir, "2026-11-20", jsonLine("late-legacy", "2026-10-09T00:00:00Z", "d1", "{\"t\": 5}"));
+        Path segDir = dir.resolve("incremental/v2/2026-10-09");
+        Files.createDirectories(segDir);
+        Files.writeString(segDir.resolve("batch-a.jsonl"), String.join("\n",
+            jsonLine("seg-1", "2026-10-09T01:00:00Z", "d1", "{\"t\": 6}"),
+            jsonLine("hot-1", "2026-10-06T00:00:00Z", "d1", "{\"t\": 2}")) + "\n", StandardCharsets.UTF_8);
+
+        var query = new TelemetryExportService.Query(java.time.Instant.parse("2026-10-01T00:00:00Z"),
+            java.time.Instant.parse("2026-11-01T00:00:00Z"), Set.of(), Set.of(), TelemetryExportService.Format.JSONL);
+        assertEquals(List.of("arch-1", "hot-1", "both-1", "inc-1", "seg-1"), ids(exportJson(service(jdbc, dir), query)),
+            "archive, then live, then legacy-only, then segment-only; late-legacy is beyond the seven-day lookahead and only a segment would carry it");
+    }
+
     private static <T> List<T> iterable(java.util.Iterator<T> it) {
         List<T> out = new ArrayList<>();
         it.forEachRemaining(out::add);

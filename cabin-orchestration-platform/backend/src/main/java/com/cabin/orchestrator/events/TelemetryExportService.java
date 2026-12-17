@@ -81,8 +81,18 @@ public class TelemetryExportService {
      * starting with a letter or digit, then {@code .jsonl}. Anything else (staging, temporary, hidden, compressed,
      * wrongly cased or oddly named files), any symbolic link, and any day directory that is not a real calendar day is
      * ignored. No writer produces these files yet.
+     *
+     * <p>Path trust: {@code archiveDir} itself is operator configuration and is trusted (it may be a bind mount or sit
+     * behind a link). Below it, {@code incremental}, {@code incremental/v2}, each day directory and each file must be a
+     * real directory or regular file, never a link, so a link planted inside the writable archive folder cannot make
+     * the export read outside it. Residual risks: a file replaced or growing during the read (a finalized segment is
+     * meant to be immutable, and nothing here enforces that); a check-then-open race between the link check and the open;
+     * a segment whose rows belong to another day is read for the month of its directory only, so it is not found by a
+     * range outside that month; and a day directory with more than {@link #MAX_SEGMENTS_PER_DAY} segment files fails the
+     * export instead of silently dropping rows.
      */
     static final Pattern SEGMENT_FILE = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.jsonl");
+    static final int MAX_SEGMENTS_PER_DAY = 5000;
     private static final Pattern SEGMENT_DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     public enum Format {
@@ -216,9 +226,10 @@ public class TelemetryExportService {
 
     /** Finalized segment files of one UTC event day, sorted by name, never through a symbolic link. */
     private List<Path> segmentFiles(LocalDate day) throws IOException {
-        Path v2 = Path.of(archiveDir, "incremental", "v2");
+        Path incremental = Path.of(archiveDir, "incremental");
+        Path v2 = incremental.resolve("v2");
         Path dayDir = v2.resolve(day.toString());
-        if (isRealDirectory(v2) && isRealDirectory(dayDir)) {
+        if (isRealDirectory(incremental) && isRealDirectory(v2) && isRealDirectory(dayDir)) {
             return finalizedSegments(dayDir);
         }
         return List.of();
@@ -230,11 +241,15 @@ public class TelemetryExportService {
 
     private static List<Path> finalizedSegments(Path dayDir) throws IOException {
         try (Stream<Path> files = Files.list(dayDir)) {
-            return files
+            List<Path> segments = files
                 .filter(f -> SEGMENT_FILE.matcher(f.getFileName().toString()).matches())
                 .filter(f -> Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS))
                 .sorted()
                 .toList();
+            if (segments.size() > MAX_SEGMENTS_PER_DAY) {
+                throw new IOException("more than " + MAX_SEGMENTS_PER_DAY + " segment files in one day directory: " + dayDir.getFileName());
+            }
+            return segments;
         }
     }
 

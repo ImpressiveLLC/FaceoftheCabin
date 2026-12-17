@@ -181,6 +181,23 @@ class TelemetryExportV2ReaderTest {
     }
 
     @Test
+    void segmentsAreReadInNameOrderWhateverTheCreationOrderAndAnEventOutsideItsDirectoryDayStillCountsForItsOwnMonth(@TempDir Path dir) throws Exception {
+        segment(dir, "2026-10-03", "b-second.jsonl", line("s-2", "2026-10-03T09:00:00Z", "d", "{\"t\":1}"));
+        segment(dir, "2026-10-03", "a-first.jsonl", line("s-1", "2026-10-03T08:00:00Z", "d", "{\"t\":1}"));
+        segment(dir, "2026-10-04", "a.jsonl", line("s-3", "2026-10-04T00:00:00Z", "d", "{\"t\":1}"));
+        assertEquals(List.of("s-1", "s-2", "s-3"), ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+    }
+
+    @Test
+    void aDayDirectoryOverTheSegmentCapFailsTheExportInsteadOfDroppingRows(@TempDir Path dir) throws Exception {
+        Path d = dir.resolve("incremental/v2/2026-10-03");
+        Files.createDirectories(d);
+        for (int i = 0; i <= TelemetryExportService.MAX_SEGMENTS_PER_DAY; i++) Files.createFile(d.resolve("b" + i + ".jsonl"));
+        org.junit.jupiter.api.Assertions.assertThrows(IOException.class,
+            () -> ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+    }
+
+    @Test
     void symbolicLinksAreNeverFollowedForAFileADayDirectoryOrTheV2Root(@TempDir Path dir, @TempDir Path outside) throws Exception {
         Path secret = Files.writeString(outside.resolve("secret.jsonl"), line("leak-1", "2026-10-03T08:00:00Z", "d", "{\"t\":1}") + "\n");
         Path outsideDay = outside.resolve("day");
@@ -197,6 +214,18 @@ class TelemetryExportV2ReaderTest {
         segment(dir, "2026-10-05", "batch-a.jsonl", line("real-1", "2026-10-05T08:00:00Z", "d", "{\"t\":1}"));
 
         assertEquals(List.of("real-1"), ids(service(dir), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+
+        // an ancestor link: incremental itself points outside
+        Path linkedRoot = Files.createTempDirectory(outside, "ancestor");
+        Files.createDirectories(outside.resolve("elsewhere/v2/2026-10-07"));
+        Files.writeString(outside.resolve("elsewhere/v2/2026-10-07/batch-a.jsonl"), line("leak-4", "2026-10-07T08:00:00Z", "d", "{\"t\":1}") + "\n");
+        try {
+            Files.createSymbolicLink(linkedRoot.resolve("incremental"), outside.resolve("elsewhere"));
+        } catch (IOException | UnsupportedOperationException e) {
+            assumeTrue(false, "symbolic links cannot be created here: " + e);
+        }
+        assertEquals(List.of(), ids(service(linkedRoot), range("2026-10-01T00:00:00Z", "2026-11-01T00:00:00Z")));
+        assertEquals(List.of(), ids(service(linkedRoot), range(null, "2026-11-01T00:00:00Z")));
 
         Path otherDir = Files.createTempDirectory(outside, "root");
         Files.createDirectories(otherDir.resolve("incremental"));
