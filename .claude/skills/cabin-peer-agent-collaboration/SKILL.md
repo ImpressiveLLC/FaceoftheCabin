@@ -23,9 +23,9 @@ This skill extends `fotc-git-and-host-routing` (the freshness rule: clean tree, 
 
 ## Active Cowork and Code collaboration cycles
 
-When Cowork and Code are known to be active in the same ecosystem, including alongside Codex, load this skill AND `fotc-peer-merge-sequencing` at the start of the collaboration cycle. Do not wait for a conflict, a merge command, or another explicit skill request. Known presence can come from Nate, current #244 handoffs, or session inventory. Presence triggers coordination, not authority to change a peer's branch or merge.
+When Cowork and Code are known to be active in the same ecosystem, including alongside Codex, load this skill AND `fotc-peer-merge-sequencing` at the start of the collaboration cycle. Do not wait for a conflict, a merge command, or another explicit skill request. Known presence can come from Nate, current #947 handoffs, or session inventory. Presence triggers coordination, not authority to change a peer's branch or merge.
 
-Use #244 for ownership and handoffs, and the PR for its verdict. Default to event-driven **READY -> ACK -> verdict -> merge**, bound to the full head SHA:
+Use #947 for ownership and handoffs, and the PR for its verdict. Default to event-driven **READY -> ACK -> verdict -> merge**, bound to the full head SHA:
 
 1. Author posts `READY #<PR> <full head SHA>`, changed files, checks and remaining gates.
 2. An independent reviewer other than the authoring session reads the current remote head and posts `ACK #<PR> <same full SHA>` before reviewing. A queued older READY is superseded if the head moved; request or acknowledge the new READY instead of reviewing stale work.
@@ -36,9 +36,9 @@ Do not maintain scheduled polling merely because a collaboration cycle is active
 
 Count repair/review returns per PR. If the loop bounces **more than twice** (a third return), revisit the process: reconcile all outstanding findings and ownership into one bounded repair, agree the next exact head and acceptance checks, then resume review. Avoid another isolated wording round or restarting broad tests without a new reason. Do not waive genuine findings to reduce the count.
 
-The assigned branch author performs any merge-from-main repair in an isolated checkout, preserves peer changes, reruns the affected checks, and posts a new full-SHA READY. A different repair owner needs an explicit ownership handoff on #244 before changing the branch. The named merge owner performs deploying merges only under Nate's applicable authorization and watches the deployment health gate. If no merge owner is named, ask for one on #244 and hold the merge; do not infer ownership from READY, ACK, CLEAN or silence.
+The assigned branch author performs any merge-from-main repair in an isolated checkout, preserves peer changes, reruns the affected checks, and posts a new full-SHA READY. A different repair owner needs an explicit ownership handoff on #947 before changing the branch. The named merge owner performs deploying merges only under Nate's applicable authorization and watches the deployment health gate. If no merge owner is named, ask for one on #947 and hold the merge; do not infer ownership from READY, ACK, CLEAN or silence.
 
-Record branch ownership changes on #244 before touching the branch; inspect the remote head again before pushing. Silence is unknown, not agreement. Preserve isolated checkouts, no force-push, independent review, and all existing merge gates.
+Record branch ownership changes on #947 before touching the branch; inspect the remote head again before pushing. Silence is unknown, not agreement. Preserve isolated checkouts, no force-push, independent review, and all existing merge gates.
 
 ## Standing delivery pattern (Codex PMO, recording Nate's direction, 2026-12-06)
 
@@ -53,7 +53,9 @@ Default for this PMO window and later handoffs unless explicitly reassigned on t
 
 ## Estimate-driven check-ins (Nate, 2026-12-06)
 
-Use the currently designated collaboration hub; #656 succeeds #244 until Nate names its successor. Historical issue numbers below do not override that routing. Confirm the current PMO, author, reviewer and merge owner from the hub rather than assuming fixed agent roles.
+Start with [the living comment on #947](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/947#issuecomment-7811173953). Treat #244 and #656 as read-only history. Confirm the current PMO, author, reviewer and merge owner from the hub rather than assuming fixed agent roles.
+
+**Board rollover.** Follow the designated successor and verify its issue and living comment together. Carry forward open assignments, holds and exact full-SHA handoffs. On the successor, ACK the owner, ETA, timer status and next check, and confirm the reviewer and verifier for each frozen SHA. Retarget the one authorized timer per lane and verify it. A rollover never authorizes a new timer or a merge.
 
 - **Start:** a short pip names the bounded deliverable, owner, active effort, elapsed READY/check-in time, dependencies and acceptance evidence. PMO accepts or negotiates the estimate. If timing or ownership is unknown, ask immediately and agree a reply deadline; do not silently wait for an invented work deadline. Distinguish a proposed estimate from an acknowledged commitment.
 - **While working:** do not demand routine updates inside an agreed work interval. Before a likely miss, post the blocker, remaining effort and revised check-in. Finishing early triggers READY immediately and a reforecast of dependent work; do not preserve idle time from the old estimate without a reason.

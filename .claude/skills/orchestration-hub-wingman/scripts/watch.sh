@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wingman watch: one stdout line per GitHub event, meant for the Monitor tool. REST only (gh api).
-#   watch.sh <issue> <pr>...        e.g. watch.sh 244 300 303
+#   watch.sh <issue> <pr>...        e.g. watch.sh 947 300 303
 # Reports: a new comment on the issue or on a PR (not the board comment, not one that starts with
 # COWORK) or an edit to one; a PR head that moves; a PR that closes or merges after the watch started;
 # main moving.
@@ -11,7 +11,7 @@
 # a fetch succeeded: a failed or malformed page leaves it where it was and prints nothing from that
 # fetch. Each fetch overlaps the last by 10 seconds, and a comment is printed once however many
 # fetches return it (keyed by id and update time).
-# Env: WATCH_BOARD_ID (default 6449313109), WATCH_INTERVAL seconds (default 60), WATCH_SINCE (UTC
+# Env: WATCH_BOARD_ID (default 7811173953), WATCH_INTERVAL seconds (default 60), WATCH_SINCE (UTC
 # timestamp such as 2026-10-27T22:00:00Z, to catch up after a restart; default now), WATCH_MAX_CYCLES
 # (default 0, run until stopped; tests set it), WINGMAN_GH_TIMEOUT seconds per request (default 45),
 # WINGMAN_REPO.
@@ -23,7 +23,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 issue=${1:?usage: watch.sh <issue> <pr>...}
 shift
 prs=("$@")
-board=${WATCH_BOARD_ID:-6449313109}
+board=${WATCH_BOARD_ID:-7811173953}
 every=${WATCH_INTERVAL:-60}
 max_cycles=${WATCH_MAX_CYCLES:-0}
 R="repos/$W_REPO"

@@ -65,7 +65,7 @@ The cloud container cannot push to the org repo from some sessions (the git prox
 | Decision, why | `docs/governance/decisions/` |
 | What is prioritized | `docs/governance/backlog.md` (Ask track: `docs/ai-assistant/wsjf-backlog.md`) |
 | What "done" means, what a PR must carry | `docs/governance/definition-of-done.md` |
-| Who acts now, critical path | issue #244 board; committed rules `docs/governance/rte/schedule.md` |
+| Who acts now, critical path | issue #947 board; committed rules `docs/governance/rte/schedule.md` |
 | Where context lives, how agents talk | `docs/governance/rte/context-registry.md` |
 | How to do a repeatable procedure | a skill (`.claude/skills/`) |
 | Operations on the hosts | `docs/MAINTENANCE.md`, `docs/STORAGE_ARCHITECTURE.md`, `docs/CABIN_REACHABILITY.md` |

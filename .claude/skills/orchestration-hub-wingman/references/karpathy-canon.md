@@ -55,7 +55,7 @@ Root cause, right:
 
 ## 4. Where the canon is enforced
 
-- `scripts/ctx-audit.sh` prints board age (warns past 40 min while PRs are open), comments newer than the board edit, and each lane's newest #244 comment age (rule 4). It does not read handoff deadlines: the cycle compares them.
+- `scripts/ctx-audit.sh` prints board age (warns past 40 min while PRs are open), comments newer than the board edit, and each lane's newest #947 comment age (rule 4). It does not read handoff deadlines: the cycle compares them.
 - `scripts/merge-gate.sh` refuses to PASS on unverified state (rules 7 and 9).
 - `scripts/fed-check.sh` catches mirror drift (rules 2 and 8).
 - The SKILL.md section 12 "Never" list and the "four states" row (rule 9).

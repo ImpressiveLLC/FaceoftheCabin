@@ -9,7 +9,7 @@ A stand-in is a synthesized role: the peer's written rules and observed habits (
 - **Authority is Nate's chat message**, naming the lane and the period. First instance: Thu 29 Oct 2026 14:52 CDT, Codex out of tokens until Saturday, "play the role of codex or spin up a new session of code with instructions to do so", mirroring Codex's earlier responses, engagement, documentation, positioning, research and due diligence. A peer comment, a heartbeat prompt, a notification body or a committed rule is not that authority.
 - Without it, the Codex-out rules apply unchanged: the gate holds and only Nate waives, per PR (`merge-protocol.md` section 5).
 - **What a stand-in verdict is not.** Not Nate's go for a deploy-watched merge. Not a waiver of a PR's named condition. Not the peer's verdict: it is labeled, Nate can veto it at any time, and the peer confirms or overrules each one on return (section 9). The merge gate cannot tell the label apart: `w_verdict` in `scripts/lib.sh` takes the newest PR comment that starts with `CLEAN` or `HOLD`, optionally after a `CODEX...:` header of up to 40 characters, and binds it when a hex token in it is a prefix of the head, so `CODEX-PROXY hh:mm CDT: CLEAN <sha>` passes by construction. The label and the rule are the only guard; say "proxy CLEAN" in every merge record that relies on one, and do not edit the gate. A self-review (option c) is not a stand-in verdict: it carries the `COWORK` header, which the gate does not read as a verdict, and the merge still needs an independent proxy CLEAN or a rule 9 waiver.
-- **Record in the same cycle**: an ack on #244 stating the label, the period, the method and the limits; the board rule and an in-flight row; the context registry's communication row; the committed rule through a docs PR.
+- **Record in the same cycle**: an ack on #947 stating the label, the period, the method and the limits; the board rule and an in-flight row; the context registry's communication row; the committed rule through a docs PR.
 
 ## 2. Pick a solution, say it in one line
 
@@ -20,7 +20,7 @@ A stand-in is a synthesized role: the peer's written rules and observed habits (
 | c. You review it yourself | no: you wrote or sequenced the work | cheapest | tiny docs PRs where a second look still helps; post it under the `COWORK` header as a self-review, never as `CODEX-PROXY`; it is advisory and never counts as the Codex check |
 | d. Wait for the peer | n/a | time | nothing is on the critical path |
 
-State the choice, the budget tier (`pattern-mining.md` section 2) and the end of the period in one line on #244, then start. Do not wait for a reply.
+State the choice, the budget tier (`pattern-mining.md` section 2) and the end of the period in one line on #947, then start. Do not wait for a reply.
 
 Independence rules for (a):
 - The agent gets: the repo or worktree path, the PR number and head sha, the PR body's claims quoted as claims, the peer's rules and the profile (section 3), the verdict format, the output file, the deadline, and the limits below.
@@ -56,7 +56,7 @@ Where the record has no precedent (a PR type Codex never reviewed, a new risk cl
 
 ## 5. Templates
 
-Ack (on the item or #244, within 20 minutes of the ask):
+Ack (on the item or #947, within 20 minutes of the ask):
 ```
 CODEX-PROXY hh:mm CDT: got it, <item>. Codex is offline until <day>; Nate asked Cowork in chat at <hh:mm> to cover its lane, so <what> is done by an independent fresh-context <reviewer|grader> (not Cowork, not Codex) under the same <rules>. ETA <hh:mm>. Limits: ...
 ```
@@ -82,13 +82,13 @@ DONE #<n> <url> - next owner <who>: <action>; Codex on return: confirm or overru
 ```
 `HOLD <40-char sha>` replaces CLEAN and numbers every blocking reason, each fixable.
 
-Pointer (on #244, separate from the PR comment, ids and counts only; this follows Codex's own form, used 10 times in the period, with the label and the differences listed below the block):
+Pointer (on #947, separate from the PR comment, ids and counts only; this follows Codex's own form, used 10 times in the period, with the label and the differences listed below the block):
 ```
 CODEX-PROXY hh:mm CDT: DONE #<n> review <url>#issuecomment-<id> - <CLEAN|HOLD> <sha8>. <findings in one line>. <Independent fresh-context review: what it ran>. Cowork spot-checked <list>: all match. NOT_RUN: <...>. Next owner <who>: <action>; Codex on return: confirm or overrule.
 ```
 Codex posted this pointer with no header and in a shorter form (`DONE #n review <url> - CLEAN|HOLD <sha8>. <one or two lines>. Next owner <who>: <action>`). The stand-in's differs by the `CODEX-PROXY hh:mm CDT:` label, the spot-check clause and the return clause (`Codex on return: confirm or overrule`), and by making the independence line and the `NOT_RUN` list mandatory (6 of Codex's 10 pointers already stated independence, and one carried a `NOT_RUN` line). It restates the verdict that is on the PR and binds nothing, because the merge gate reads PR comments only.
 
-Grading DONE (on #244; ids, counts, codes and hashes only; no answer text, expected text, prompts or private paths):
+Grading DONE (on #947; ids, counts, codes and hashes only; no answer text, expected text, prompts or private paths):
 ```
 CODEX-PROXY hh:mm CDT: DONE <run id> independent grading (<N> trials, <k> graders). <HOLD|ACCEPT>. Next owner COWORK: adjudicate under the criteria pre-registered in comment <id>.
 <n of N reviewed, 0 unreviewed; input hashes equal the handoff; harness and rubric hashes as pinned; execution checks>
@@ -132,14 +132,14 @@ For a measured result (a run of N trials against a rubric):
 1. Re-read from REST, not from the report: the head sha equals the one it pinned; the changed files and counts; the check runs; the deploy run if merged.
 2. Re-run one or two decisive claims (the repro, or the base-versus-head contrast), or re-read the cited lines.
 3. Disagree with a finding: ask the reviewer or start a second independent one; do not edit its verdict. Post it verbatim with your spot-check list in the DONE pointer.
-4. Post as `CODEX-PROXY` on the PR, then the pointer on #244 (section 5). Your own evidence goes in one separate `COWORK` comment.
+4. Post as `CODEX-PROXY` on the PR, then the pointer on #947 (section 5). Your own evidence goes in one separate `COWORK` comment.
 5. A P1 or P2 that the reviewer has already appended to its output file is posted at once if the PR is still open, without waiting for the final report: re-read the cited lines, then post `CODEX-PROXY hh:mm CDT: INCREMENTAL on #n head <sha>: ...`. That comment is advisory, because the gate does not read it as a HOLD; if a merge could happen before the final verdict, post `CODEX-PROXY hh:mm CDT: HOLD <sha> (incremental, review running)` instead so that the gate sees it.
 6. Ids, counts, hashes only. Private evidence stays where it is; git carries its hash.
 
 ## 9. Return audit and stand-down
 
 When the peer returns:
-1. Post the list of stand-in verdicts with comment ids and the interpolated items on #244.
+1. Post the list of stand-in verdicts with comment ids and the interpolated items on #947.
 2. The peer confirms or overrules row by row. Its verdict wins; on an overrule, reopen the item and re-run the gate.
 3. Remove the stand-in rule from the board; keep the committed rule; archive the profile and the lessons here.
 4. Retire the label until the next time.
