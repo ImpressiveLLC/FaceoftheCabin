@@ -7,6 +7,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -66,6 +67,80 @@ class TelemetryArchivalServiceTest {
             VALUES (?, ?::timestamptz, ?, ?, 'INFO', ?::jsonb)
             """, id, time, deviceId, eventType, payloadJson);
     }
+
+    @Test
+    void monthlyDeleteOnlyRemovesPublishedRowVersions(@TempDir Path dir) throws Exception {
+        JdbcTemplate writer = jdbc();
+        String first = "2026-05-01T00:00:00Z";
+        String last = "2026-05-31T23:59:59.999999Z";
+        insertEvent(writer, "kept-in-archive'?", first, null, "TELEMETRY", "{}");
+        insertEvent(writer, "reused", last, "syn", "TELEMETRY", "{\"n\":1}");
+        insertEvent(writer, "changed", first, "syn", "TELEMETRY", "{}");
+        insertEvent(writer, "next", "2026-06-01T00:00:00Z", null, "TELEMETRY", "{}");
+        insertEvent(writer, "previous", "2026-04-30T23:59:59.999999Z", null, "TELEMETRY", "{}");
+        insertEvent(writer, "other", first, null, "MOTION_ON", "{}");
+
+        // Deterministic interleaving: commit on another connection after the SELECT has materialized.
+        JdbcTemplate archiver = new JdbcTemplate(writer.getDataSource()) {
+            @Override
+            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+                List<Map<String, Object>> selected = super.queryForList(sql, args);
+                assertEquals(3, selected.size());
+                insertEvent(writer, "late", first, null, "TELEMETRY", "{}");
+                writer.update("DELETE FROM cabin_event WHERE event_id = 'reused'");
+                insertEvent(writer, "reused", last, "syn", "TELEMETRY", "{\"n\":2}");
+                writer.update("UPDATE cabin_event SET provenance = '{}'::jsonb WHERE event_id = 'changed'");
+                return selected;
+            }
+        };
+
+        List<String> lines = export(archiver, dir, false);
+        assertEquals(3, lines.size());
+        Map<String, JsonNode> published = new HashMap<>();
+        for (String line : lines) {
+            JsonNode row = JSON.readTree(line);
+            assertFalse(row.has("archive_xmin"));
+            published.put(row.get("eventId").asText(), row);
+        }
+        assertEquals(java.util.Set.of("kept-in-archive'?", "reused", "changed"), published.keySet());
+        assertEquals(1, published.get("reused").at("/payload/n").asInt());
+        assertFalse(published.get("changed").has("provenance"));
+        assertEquals(List.of("changed", "late", "next", "other", "previous", "reused"),
+            writer.queryForList("SELECT event_id FROM cabin_event ORDER BY event_id", String.class));
+        assertEquals("2", writer.queryForObject("SELECT payload->>'n' FROM cabin_event WHERE event_id='reused'", String.class));
+        assertTrue(writer.queryForObject("SELECT provenance IS NOT NULL FROM cabin_event WHERE event_id='changed'", Boolean.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void monthlyDeleteIsBoundedAndAtomic(boolean failSecondBatch, @TempDir Path dir) throws Exception {
+        JdbcTemplate writer = jdbc();
+        writer.update("""
+            INSERT INTO cabin_event (event_id, time, event_type, severity)
+            SELECT 'syn-' || n, '2026-05-01T00:00:00Z'::timestamptz, 'TELEMETRY', 'INFO'
+            FROM generate_series(1, 1001) n
+            """);
+        JdbcTemplate archiver = new JdbcTemplate(writer.getDataSource()) {
+            int calls;
+
+            @Override
+            public int update(String sql, Object... args) {
+                assertTrue(Files.isRegularFile(dir.resolve("2026-05.jsonl.gz")));
+                assertFalse(sql.contains("syn-"));
+                assertTrue(args.length <= 2001);
+                if (++calls == 2 && failSecondBatch) throw new DataAccessResourceFailureException("batch fault");
+                return super.update(sql, args);
+            }
+        };
+        if (failSecondBatch) {
+            assertThrows(DataAccessResourceFailureException.class, () -> export(archiver, dir, false));
+        } else {
+            export(archiver, dir, false);
+        }
+        assertEquals(1001, readGzippedLines(dir.resolve("2026-05.jsonl.gz")).size());
+        assertEquals(failSecondBatch ? 1001 : 0, writer.queryForObject("SELECT count(*) FROM cabin_event", Integer.class));
+    }
+
 
     @Test
     void archivesAWholeMonthOfTelemetryToAGzippedJsonlFileAndDeletesItFromTheLiveTable(@TempDir Path tempDir) throws Exception {
