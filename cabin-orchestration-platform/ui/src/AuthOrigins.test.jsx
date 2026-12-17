@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { renderHook, cleanup } from "@testing-library/react";
+import { act, renderHook, cleanup } from "@testing-library/react";
 
 // Exercise an actual production API origin and a separate configured Home origin.
 vi.stubEnv("VITE_CABIN_API_BASE", "https://api.unicornpingpong.com");
@@ -8,25 +8,30 @@ const { useGoogleAuth, useDemoAuth, isTrustedApiUrl, mergeHubLocations } = await
 
 function storeSession(scheme) {
   const expiry = String(Date.now() + 3600000);
-  if (scheme === "Bearer") {
-    sessionStorage.setItem("cabinAccessToken", "secret");
-    sessionStorage.setItem("cabinTokenExpiresAt", expiry);
-  } else {
-    const prefix = scheme === "CabinSession" ? "cabinSession" : "managedSession";
-    localStorage.setItem(`${prefix}Token`, "secret");
-    localStorage.setItem(`${prefix}ExpiresAt`, expiry);
-  }
+  const prefix = scheme === "CabinSession" ? "cabinSession" : "managedSession";
+  localStorage.setItem(`${prefix}Token`, "secret");
+  localStorage.setItem(`${prefix}ExpiresAt`, expiry);
 }
 
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); localStorage.clear(); sessionStorage.clear(); });
 
 describe("immutable API credential origins", () => {
   it.each(["Bearer", "CabinSession", "ManagedSession"])("blocks untrusted destinations before fetch for %s", async scheme => {
-    storeSession(scheme);
+    if (scheme !== "Bearer") storeSession(scheme);
+    else vi.stubEnv("VITE_CABIN_GOOGLE_CLIENT_ID", "synthetic");
     const fetcher = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal("fetch", fetcher);
     const { result } = renderHook(() => useGoogleAuth());
+    if (scheme === "Bearer") {
+      // A bearer must come from an explicit sign-in, never unbound storage.
+      vi.stubGlobal("google", { accounts: { oauth2: { initTokenClient: ({ callback }) => ({
+        requestAccessToken: () => callback({ access_token: "secret", expires_in: 3600 }),
+      }) } } });
+      fetcher.mockResolvedValueOnce({ json: async () => ({}) }).mockResolvedValueOnce({ ok: false });
+      await act(async () => result.current.signIn());
+      fetcher.mockClear();
+    }
     const mutatedLocations = mergeHubLocations({}, [{ id: "home", apiBase: "https://attacker.example" }]);
     await expect(result.current.authedFetch(`${mutatedLocations.home.apiBase}/api/alerts/acknowledgments`))
       .rejects.toThrow("Untrusted API origin");
