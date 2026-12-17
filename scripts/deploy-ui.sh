@@ -17,17 +17,19 @@ set -euo pipefail
 INFRA_DIR=${1:?compose directory}
 TAG=${2:?image tag}
 SERVICES=(family-hub cabin-ui)
+# One strict parser decides both validity and membership: the whole value must be service names separated by single
+# commas, with nothing else (no spaces, newlines, empty fields or trailing commas). It fails before Docker is called.
 REQUIRED=()
 if [ -n "${REQUIRE_PREVIOUS:-}" ]; then
+  names=$(IFS='|'; echo "${SERVICES[*]}")
+  pattern="^($names)(,($names))*\$"
+  if ! [[ $REQUIRE_PREVIOUS =~ $pattern ]]; then
+    echo "::error::REQUIRE_PREVIOUS is invalid. Expected service names (${SERVICES[*]}) separated by single commas, nothing else." >&2
+    exit 2
+  fi
   IFS=, read -ra REQUIRED <<<"$REQUIRE_PREVIOUS"
-  for s in "${REQUIRED[@]}"; do
-    case " ${SERVICES[*]} " in
-      *" $s "*) [ -n "$s" ] ;;
-      *) echo "::error::REQUIRE_PREVIOUS is invalid: '$s'. Expected a comma-separated list of: ${SERVICES[*]}" >&2; exit 2 ;;
-    esac
-  done
 fi
-required() { case ",${REQUIRE_PREVIOUS:-}," in *",$1,"*) return 0 ;; esac; return 1; }
+required() { local r; for r in ${REQUIRED[@]+"${REQUIRED[@]}"}; do [ "$r" = "$1" ] && return 0; done; return 1; }
 TRIES=${HEALTH_TRIES:-30}
 PAUSE=${HEALTH_SLEEP:-2}
 

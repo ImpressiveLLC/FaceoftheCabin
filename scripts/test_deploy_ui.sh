@@ -174,9 +174,13 @@ check "default (unset): no read-back, deploy unchanged" '[ $RC -eq 0 ] && ! log 
 setup; REQUIRE_PREVIOUS= run
 check "empty setting behaves as unset" '[ $RC -eq 0 ] && ! log | grep -q "image inspect .*cabin-ui:previous"'
 
-for bad in backend all cabin-ui,backend ",cabin-ui" "cabin-ui, family-hub" "Cabin-UI"; do
+for bad in backend all cabin-ui,backend ",cabin-ui" "cabin-ui, family-hub" "Cabin-UI" "family-hub cabin-ui" "cabin-ui," "cabin-ui,,family-hub" " cabin-ui" "cabin-ui " $'cabin-ui\nfamily-hub' $'cabin-ui\n' "family-hub;cabin-ui" "cabin-ui,cabin-uix"; do
   setup; REQUIRE_PREVIOUS="$bad" run
   check "invalid setting '$bad' is rejected before any Docker call" '[ $RC -eq 2 ] && [ ! -f "$T/state/log" ] && grep -q "REQUIRE_PREVIOUS" "$T/out"'
+done
+for good in family-hub,cabin-ui cabin-ui,family-hub family-hub cabin-ui; do
+  setup; REQUIRE_PREVIOUS="$good" run
+  check "valid setting '$good' is accepted and every listed service is read back" '[ $RC -eq 0 ] && for n in ${good//,/ }; do log | grep -q "image inspect .*$n:previous" || exit 1; done'
 done
 
 setup; echo 'exit 1' >"$T/pin-check.sh"; REQUIRE_PREVIOUS=cabin-ui PIN_CHECK="$T/pin-check.sh" run
