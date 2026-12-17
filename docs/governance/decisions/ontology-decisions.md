@@ -77,6 +77,11 @@ Both app directories share git history and the M920q host. Each has its own Dock
 | [D14](D14-kiosk-auth-model-public-read-tier-cabins.md) | Kiosk Auth Model — Public Read Tier + CabinSession |
 | [D15](D15-energy-device-ontology.md) | Energy Device Ontology |
 | [D16](D16-reporting-topics-ia.md) | Reporting Topics IA |
+| [D17](D17-place-room-graph-edge-and-product-lineage-tier.md) | Place/room graph edge; `data_class: product` lineage tier |
+| [D18](D18-camera-derived-media-entity-naming.md) | Camera-derived media entity naming and download/access-log provenance |
+| [D19](D19-local-telemetry-backup-log-shipping.md) | Local telemetry backup / log-shipping for the `cabin_event` hot tier |
+| [D20](D20-live-mqtt-tile-read-only-sse-relay.md) | Live MQTT tile: read-only SSE relay |
+| [D21](D21-device-self-discovery-keyless-web-search.md) | Device self-discovery lookup: keyless web search |
 | [D22](D22-demo-access-full-app-read-only-preview.md) | Demo Access — full-app read-only preview |
 | [D23](D23-the-m920q-is-the-head-for-both-locations.md) | The M920q is the head for both locations; there is no Home Assistant at Home |
 | [D24](D24-location-roles-primary-and-maintenance.md) | Location roles: primary and maintenance |
