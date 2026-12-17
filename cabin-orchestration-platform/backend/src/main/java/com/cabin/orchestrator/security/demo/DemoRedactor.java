@@ -47,6 +47,8 @@ public class DemoRedactor implements ResponseBodyAdvice<Object> {
 
     private static final Set<String> NAME_FIELDS = Set.of("name", "friendlyName", "displayName", "displayLabel", "label", "deviceName");
     private static final Set<String> KEEP_FIELDS = Set.of("deviceId", "id", "type", "state", "location");
+    /** R-DM-12: internal service addresses (hub location rows). A demo caller gets these as null, never the address. */
+    static final Set<String> SERVICE_URL_FIELDS = Set.of("grafanaUrl", "noderedUrl", "haUrl", "frigateUrl", "z2mUrl", "familyHubUrl");
 
     private final DemoPresenceClassifier presence;
     private final ObjectMapper mapper;
@@ -81,6 +83,7 @@ public class DemoRedactor implements ResponseBodyAdvice<Object> {
 
     /** Package-visible for DemoRedactorTest. */
     static JsonNode redact(JsonNode root, Map<String, String> hidden, int[] count) {
+        root = stripServiceUrls(root, count);
         if (hidden.isEmpty()) return root;
         // Longest names first so "Front Door Lock Battery" is replaced
         // before "Front Door Lock" would leave a dangling " Battery".
@@ -88,6 +91,26 @@ public class DemoRedactor implements ResponseBodyAdvice<Object> {
         for (String n : hidden.values()) if (n != null && n.trim().length() >= 3) names.add(n);
         names.sort(Comparator.comparingInt(String::length).reversed());
         return walk(root, null, hidden, names, count);
+    }
+
+    private static JsonNode stripServiceUrls(JsonNode node, int[] count) {
+        if (node.isObject()) {
+            ObjectNode obj = (ObjectNode) node;
+            List<String> keys = new ArrayList<>();
+            obj.fieldNames().forEachRemaining(keys::add);
+            for (String key : keys) {
+                JsonNode child = obj.get(key);
+                if (SERVICE_URL_FIELDS.contains(key) && !child.isNull()) {
+                    obj.putNull(key);
+                    count[0]++;
+                } else {
+                    stripServiceUrls(child, count);
+                }
+            }
+        } else if (node.isArray()) {
+            for (JsonNode child : node) stripServiceUrls(child, count);
+        }
+        return node;
     }
 
     private static JsonNode walk(JsonNode node, String fieldName, Map<String, String> hidden, List<String> names, int[] count) {

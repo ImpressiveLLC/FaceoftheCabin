@@ -251,6 +251,65 @@ class DemoAccessTest {
         assertEquals(before.get(3), out.get(3), "climate sensor row is unmodified");
     }
 
+    // ── W-115 / D22 R-DM-12: demo location JSON carries no internal service addresses ──
+
+    private static List<Map<String, Object>> syntheticLocations() {
+        Map<String, Object> cabin = new LinkedHashMap<>();
+        cabin.put("id", "cabin"); cabin.put("label", "Cabin");
+        cabin.put("apiBase", "https://api.example.test"); cabin.put("wsBase", "wss://api.example.test");
+        cabin.put("grafanaUrl", "http://grafana.internal.test:3002"); cabin.put("noderedUrl", "http://nodered.internal.test:1880");
+        cabin.put("haUrl", "http://ha.internal.test:8123"); cabin.put("frigateUrl", "http://frigate.internal.test:5000");
+        cabin.put("z2mUrl", "http://z2m.internal.test:8080"); cabin.put("familyHubUrl", "https://hub.example.test");
+        cabin.put("sortOrder", 0); cabin.put("active", true);
+        Map<String, Object> home = new LinkedHashMap<>(cabin);
+        home.put("id", "home"); home.put("label", "Home"); home.put("frigateUrl", null);
+        return List.of(cabin, home);
+    }
+
+    private static final List<String> SERVICE_URL_FIELDS =
+        List.of("grafanaUrl", "noderedUrl", "haUrl", "frigateUrl", "z2mUrl", "familyHubUrl");
+
+    @Test
+    void locationsIsClassifiedForRedactionNotPlainAllow() {
+        assertEquals(DemoAccessPolicy.RouteClass.ALLOW_REDACT, DemoAccessPolicy.classify("/api/locations"));
+    }
+
+    @Test
+    void demoLocationsDropEveryServiceAddressAndKeepThePublicFields() {
+        for (Map<String, String> hidden : List.of(presenceSet, Map.<String, String>of())) {
+            JsonNode out = DemoRedactor.redact(JSON.valueToTree(syntheticLocations()), hidden, new int[1]);
+            assertEquals(2, out.size());
+            for (JsonNode row : out) {
+                for (String field : SERVICE_URL_FIELDS) assertTrue(row.get(field).isNull(), field + " must be null for a demo viewer");
+                assertEquals("https://api.example.test", row.get("apiBase").asText());
+                assertEquals("wss://api.example.test", row.get("wsBase").asText());
+                assertTrue(row.get("active").asBoolean());
+            }
+            assertEquals("Cabin", out.get(0).get("label").asText());
+            assertFalse(out.toString().contains("internal.test"), "no internal address anywhere in the serialized body");
+        }
+    }
+
+    @Test
+    void theDemoRedactorStripsLocationsOnTheDemoRouteAndLeavesEveryOtherCallerUntouched() {
+        DemoRedactor redactor = new DemoRedactor(new DemoPresenceClassifier(null, null) {
+            @Override public Map<String, String> presenceDevices() { return Map.of(); }
+        }, JSON);
+        List<Map<String, Object>> body = syntheticLocations();
+
+        MockHttpServletRequest demo = new MockHttpServletRequest("GET", "/api/locations");
+        demo.setAttribute(DemoAccessFilter.REQUEST_ATTR_DEMO_ROUTE_CLASS, DemoAccessPolicy.RouteClass.ALLOW_REDACT);
+        Object redacted = redactor.beforeBodyWrite(body, null, null, null,
+            new org.springframework.http.server.ServletServerHttpRequest(demo), null);
+        assertFalse(JSON.valueToTree(redacted).toString().contains("internal.test"));
+
+        MockHttpServletRequest authorized = new MockHttpServletRequest("GET", "/api/locations");
+        Object same = redactor.beforeBodyWrite(body, null, null, null,
+            new org.springframework.http.server.ServletServerHttpRequest(authorized), null);
+        assertSame(body, same, "an authorized caller's response is returned as is");
+        assertTrue(JSON.valueToTree(same).toString().contains("grafana.internal.test"));
+    }
+
     @Test
     void freeTextNamingAPresenceDeviceIsRedacted() {
         Map<String, Object> alert = new LinkedHashMap<>();

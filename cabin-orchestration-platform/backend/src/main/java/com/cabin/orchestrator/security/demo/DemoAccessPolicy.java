@@ -37,13 +37,17 @@ public final class DemoAccessPolicy {
             "/api/events/live", "/api/events/export", "/api/events/status-checks", "/api/alerts/history");
 
         put(RouteClass.ALLOW,
-            "/api/dashboard/config", "/api/locations", "/api/system/health",
+            "/api/dashboard/config", "/api/system/health",
             "/api/ontology/entities", "/api/context/cabin-context.jsonld",
             "/api/devices/meta/types", "/api/devices/meta/lifecycle", "/api/devices/display-config",
             "/api/devices/monitoring-preferences",
             // Public airport weather for the chart's outdoor baseline: no device or household detail.
             "/api/weather/outdoor-history",
             "/api/rules/vocabulary/triggers", "/api/rules/vocabulary/actions");
+
+        // R-DM-12: the location rows carry the internal Grafana, Node-RED, Home Assistant, Frigate, Zigbee2MQTT and
+        // Family Hub addresses; DemoRedactor nulls those fields for a demo caller.
+        put(RouteClass.ALLOW_REDACT, "/api/locations");
 
         put(RouteClass.ALLOW_REDACT,
             "/api/devices", "/api/devices/reporting-relationships", "/api/devices/checkin-status",
