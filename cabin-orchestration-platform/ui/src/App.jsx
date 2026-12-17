@@ -1,3 +1,4 @@
+import { readPreference, savePreference } from "./optionalPreferences";
 import CameraEventWorkspace from "./CameraEventWorkspace.jsx";
 import UnicornPongEntry from "./UnicornPongEntry.jsx";
 import { CameraEventsDesignPreview } from "./CameraEventsDesignPreview.jsx";
@@ -65,8 +66,8 @@ export { RemoteAccessCard };   // still a named export of App.jsx
 
 // ─── Temperature unit ──────────────────────────────────────────────────────
 function useTempUnit() {
-  const [unit, setUnit] = useState(() => localStorage.getItem("tempUnit") || "F");
-  const toggle = () => setUnit(u => { const n = u === "F" ? "C" : "F"; localStorage.setItem("tempUnit", n); return n; });
+  const [unit, setUnit] = useState(() => readPreference("tempUnit") || "F");
+  const toggle = () => setUnit(u => { const n = u === "F" ? "C" : "F"; savePreference("tempUnit", n); return n; });
   return [unit, toggle];
 }
 function fmtTemp(celsius, unit) {
@@ -915,7 +916,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
   // Same fallback reasoning as apiBase just above -- used only to build the
   // "Open in Frigate" escape hatch below, never for a real API call.
   const frigateUrl = locationDeployed ? (locationCfg?.frigateUrl || LOCATIONS.cabin.frigateUrl) : LOCATIONS.cabin.frigateUrl;
-  const [window_, setWindow] = useState(() => localStorage.getItem("cameraEvents.window") || "24h");
+  const [window_, setWindow] = useState(() => readPreference("cameraEvents.window") || "24h");
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -1051,7 +1052,7 @@ export function CameraEventsPanel({ auth }) { // exported for src/App.test.jsx's
       .finally(() => { if (currentEventsScope.current === requestScope) setLoading(false); });
   }, [apiBase, window_, eventsLocationFilter, auth, eventsScope]);
 
-  useEffect(() => localStorage.setItem("cameraEvents.window", window_), [window_]);
+  useEffect(() => savePreference("cameraEvents.window", window_), [window_]);
 
   // "Load older" -- pages back further than the initial 30 instead of the
   // old hard cap. Appends rather than replacing (refresh() above still
@@ -1726,9 +1727,9 @@ export function allLocationsLabel(locationCount) {
 // the view someone last chose is the one they expect back. A stored value that
 // is no longer a known location falls back to "cabin".
 export const ACTIVE_LOCATION_KEY = "ui.activeLocation";
-export function readStoredLocation(storage = globalThis.localStorage, ids = Object.keys(LOCATIONS)) {
+export function readStoredLocation(storage, ids = Object.keys(LOCATIONS)) {
   try {
-    const value = storage.getItem(ACTIVE_LOCATION_KEY);
+    const value = (storage ?? globalThis.localStorage).getItem(ACTIVE_LOCATION_KEY);
     return value === "both" || ids.includes(value) ? value : "cabin";
   } catch {
     return "cabin";
@@ -2997,8 +2998,8 @@ export function DeviceManagerPanel({ auth }) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef(null);
 
-  const [groupBy, setGroupBy] = useState(() => localStorage.getItem("devices.groupBy") || "type");
-  const [groupFlow, setGroupFlow] = useState(() => localStorage.getItem("devices.groupFlow") || "horizontal");
+  const [groupBy, setGroupBy] = useState(() => readPreference("devices.groupBy") || "type");
+  const [groupFlow, setGroupFlow] = useState(() => readPreference("devices.groupFlow") || "horizontal");
   // Replaces the old single "devices.filter" enum (2026-09-16) -- parent/
   // service scope and lifecycle state are independent facets, so they're
   // two independent, composable pieces of state now instead of one string.
@@ -3007,11 +3008,11 @@ export function DeviceManagerPanel({ auth }) {
   // sensible defaults that match the old default view -- simplest correct
   // answer per this project's own "wipe and reseed over compatibility
   // shims" rule.
-  const [parentOnly, setParentOnly] = useState(() => localStorage.getItem("devices.parentOnly") === "true");
+  const [parentOnly, setParentOnly] = useState(() => readPreference("devices.parentOnly") === "true");
   const [lifecycleFilter, setLifecycleFilter] = useState(() =>
     readStoredJson("devices.lifecycleFilter", DEFAULT_LIFECYCLE_FILTER));
-  const [importedFromFilter, setImportedFromFilter] = useState(() => localStorage.getItem("devices.importedFrom") || "");
-  const [kindFilter, setKindFilter] = useState(() => localStorage.getItem("devices.kind") || "");
+  const [importedFromFilter, setImportedFromFilter] = useState(() => readPreference("devices.importedFrom") || "");
+  const [kindFilter, setKindFilter] = useState(() => readPreference("devices.kind") || "");
   const [candidateDevices, setCandidateDevices] = useState([]);
   const [previouslyExposed, setPreviouslyExposed] = useState([]);
   const [reviewingPrevious, setReviewingPrevious] = useState(false);
@@ -3020,12 +3021,12 @@ export function DeviceManagerPanel({ auth }) {
   // overlay renders once, above whichever L2 view is active.
   const [discoveryTarget, setDiscoveryTarget] = useState(null);
 
-  useEffect(() => localStorage.setItem("devices.groupBy", groupBy), [groupBy]);
-  useEffect(() => localStorage.setItem("devices.groupFlow", groupFlow), [groupFlow]);
-  useEffect(() => localStorage.setItem("devices.parentOnly", String(parentOnly)), [parentOnly]);
-  useEffect(() => localStorage.setItem("devices.lifecycleFilter", JSON.stringify(lifecycleFilter)), [lifecycleFilter]);
-  useEffect(() => localStorage.setItem("devices.importedFrom", importedFromFilter), [importedFromFilter]);
-  useEffect(() => localStorage.setItem("devices.kind", kindFilter), [kindFilter]);
+  useEffect(() => savePreference("devices.groupBy", groupBy), [groupBy]);
+  useEffect(() => savePreference("devices.groupFlow", groupFlow), [groupFlow]);
+  useEffect(() => savePreference("devices.parentOnly", String(parentOnly)), [parentOnly]);
+  useEffect(() => savePreference("devices.lifecycleFilter", JSON.stringify(lifecycleFilter)), [lifecycleFilter]);
+  useEffect(() => savePreference("devices.importedFrom", importedFromFilter), [importedFromFilter]);
+  useEffect(() => savePreference("devices.kind", kindFilter), [kindFilter]);
 
   const reviewLocations = useMemo(() => activeLocation === "both"
     ? [LOCATIONS.cabin, LOCATIONS.home]
@@ -3597,7 +3598,7 @@ export function resolveDeviceManagerFilter(groupBy, saved) {
 
 function readStoredJson(key, fallback) {
   try {
-    const value = JSON.parse(localStorage.getItem(key));
+    const value = JSON.parse(readPreference(key));
     return value == null ? fallback : value;
   } catch {
     return fallback;
@@ -3690,11 +3691,11 @@ function useGroupedDraggableOrder(groupStorageKey, deviceStorageKey, legacyStora
   });
 
   useEffect(() => {
-    localStorage.setItem(groupStorageKey, JSON.stringify(savedGroupOrder));
+    savePreference(groupStorageKey, JSON.stringify(savedGroupOrder));
   }, [groupStorageKey, savedGroupOrder]);
   useEffect(() => {
     if (savedDeviceOrders !== null) {
-      localStorage.setItem(deviceStorageKey, JSON.stringify(savedDeviceOrders));
+      savePreference(deviceStorageKey, JSON.stringify(savedDeviceOrders));
     }
   }, [deviceStorageKey, savedDeviceOrders]);
 
@@ -10203,7 +10204,7 @@ function useDraggableOrder(storageKey, items, isAlarm) {
   });
 
   useEffect(() => {
-    localStorage.setItem(storageKey, JSON.stringify(savedOrder));
+    savePreference(storageKey, JSON.stringify(savedOrder));
   }, [storageKey, savedOrder]);
 
   const ordered = useMemo(() => {
@@ -10747,8 +10748,8 @@ export function App({ demoToken = null } = {}) { // exported for src/DemoAccess.
   // 2026-08-25: toolbar device-count toggle -- see countParentDevices'
   // own comment for why "157 devices" alone was misleading (every HA
   // sub-entity/service counted as its own device).
-  const [deviceCountMode, setDeviceCountMode] = useState(() => localStorage.getItem("deviceCountMode") || "devices");
-  useEffect(() => localStorage.setItem("deviceCountMode", deviceCountMode), [deviceCountMode]);
+  const [deviceCountMode, setDeviceCountMode] = useState(() => readPreference("deviceCountMode") || "devices");
+  useEffect(() => savePreference("deviceCountMode", deviceCountMode), [deviceCountMode]);
   const [devices,        setDevices]        = useState([]);
   const [workflows,      setWorkflows]      = useState([]);
   const [workflowsLoaded, setWorkflowsLoaded] = useState(false);
