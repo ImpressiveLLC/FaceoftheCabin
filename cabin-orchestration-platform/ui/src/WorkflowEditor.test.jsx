@@ -239,6 +239,13 @@ describe("workflow create form: device pickers", () => {
     expect(triggerDeviceNames()).toEqual(["Loft temperature", "Basement humidity"]);
   });
 
+  it("a trigger naming both a field and a type scopes by the field only", async () => {
+    const both = { id: "t_both", label: "Both", supported: true, appliesToField: "humidity", appliesToDeviceType: "LEAK_SENSOR" };
+    await openForm(setup({ vocab: { triggers: [both], actions } }));
+    // The leak sensor has the named type but does not report humidity; the other two report it under other types.
+    expect(triggerDeviceNames()).toEqual(["Loft temperature", "Basement humidity"]);
+  });
+
   it("offers every device when the trigger names neither a type nor a field", async () => {
     await openForm(setup({ vocab: { triggers: [{ id: "t_any", label: "Anything", supported: true }], actions } }));
     expect(triggerDeviceNames()).toHaveLength(devices.length);
