@@ -119,6 +119,10 @@ Sources: [deploy-cabin-backend](../../../.github/workflows/deploy-cabin-backend.
 
 Do not print full resolved Compose configuration to prove equality: it can contain secret values. Compare relevant nonsecret metadata, presence or carefully selected status fields. The existing maintenance guide records why raw-value comparisons are prohibited.
 
+## Guide-only merges
+
+Audience: operator. `deploy-guide-docs` runs on a push to `main` that touches the Ask guide, `contributing.md`, its check script or itself, and on manual dispatch. It moves the deploy checkout forward only and builds or restarts nothing. It then compares a digest of each guide file the backend reads with the commit and fails on any difference. To roll back, merge a revert. Source: [deploy-guide-docs](../../../.github/workflows/deploy-guide-docs.yml).
+
 ## Persistence and replacement-host recovery
 
 The [base Compose](../../../cabin-orchestration-platform/infra/docker-compose.yml), [M920q overlay](../../../cabin-orchestration-platform/infra/docker-compose.m920q.yml) and [production-stack Compose](../../../cabin-orchestration-platform/infra/production-stack/docker-compose.yml) define different persistence mechanisms. Inspect the selected stack's effective mounts without exposing credentials; service declaration names are not a backup inventory.
