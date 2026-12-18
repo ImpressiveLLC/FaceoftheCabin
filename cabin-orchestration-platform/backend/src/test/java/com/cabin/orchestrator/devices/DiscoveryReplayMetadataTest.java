@@ -3,6 +3,7 @@ package com.cabin.orchestrator.devices;
 import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceLifecycleState;
+import com.cabin.orchestrator.devices.model.DeviceLifecycleAction;
 import com.cabin.orchestrator.devices.model.DeviceMetadata;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,6 +46,20 @@ class DiscoveryReplayMetadataTest {
         store.save(new DeviceLifecycleRecord(descriptor(), DeviceLifecycleState.ASSIGNED, true));
         repository = new JdbcDeviceRepository(jdbc);
         registry = new DeviceRegistry(List.of(), store, repository);
+    }
+
+    @Test
+    void firstAcceptanceWritesReportedIdentityBeforeAnyRepublish() {
+        String id = "fixture-first-acceptance";
+        var device = new DeviceDescriptor(id, "Fixture", DeviceType.MOTION_SENSOR,
+            Set.of(DeviceCapability.PRESENCE), "mqtt", "fixture/first", false, "home");
+        registry.registerCandidate(device, Map.of("vendor", "Fixture Maker", "model", "M17"));
+        assertTrue(repository.find(id).isEmpty());
+        registry.applyLifecycleAction(id, DeviceLifecycleAction.ACCEPT);
+        var stored = new JdbcDeviceRepository(jdbc).find(id).orElseThrow();
+        assertEquals("Fixture Maker", stored.manufacturer());
+        assertEquals("M17", stored.model());
+        assertNotNull(stored.pairedAt());
     }
 
     @Test

@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DeviceRegistry {
 
+    // A discovery-only snapshot, never populated from a runtime report.
+    private record PendingIdentity(String adapter, String connection, String ieee, Map<String, Object> fields) {}
+    private final Map<String, PendingIdentity> pendingIdentities = new ConcurrentHashMap<>();
     private final Map<String, DeviceStatus> statuses = new ConcurrentHashMap<>();
     private final Map<String, DeviceDescriptor> descriptors = new ConcurrentHashMap<>();
     private final Map<String, ProtocolAdapter> adapters = new ConcurrentHashMap<>();
@@ -289,6 +292,7 @@ public class DeviceRegistry {
                     existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location(),
                     prior == null ? null : prior.unknown());
             });
+            rememberIdentity(desc, discoveryAttributes, lifecycle);
             // A no-op for a still-undecided candidate with no `device` row
             // yet (see the comment above on why passive discovery doesn't
             // persist) -- upsert() only updates an existing row. Manufacturer/
@@ -341,6 +345,81 @@ public class DeviceRegistry {
             applyPersistedRecord(record);
             upsertMetadataIfPresent(desc.deviceId(), attributes);
             fillHomeAssistantManufacturer(desc, attributes);
+        }
+    }
+
+    // A friendly MQTT topic may be reused. A blank observation is not a
+    // replacement, but a different IEEE address invalidates even a deferred retry.
+    private void rememberIdentity(DeviceDescriptor desc, Map<String, Object> attrs, DeviceLifecycleState lifecycle) {
+        String id = desc.deviceId();
+        if (isNetworkScan(desc)) {
+            pendingIdentities.remove(id);
+            return;
+        }
+        var prior = pendingIdentities.get(id);
+        String ieee = attrs == null ? null : stringAttr(attrs, "ieeeAddress");
+        if (prior != null && (!Objects.equals(desc.protocolAdapter(), prior.adapter())
+                || !Objects.equals(desc.connectionString(), prior.connection())
+                || (ieee != null && prior.ieee() != null && !ieee.equalsIgnoreCase(prior.ieee())))) {
+            pendingIdentities.remove(id);
+            prior = null;
+        }
+        if (attrs == null || (prior == null && lifecycle != DeviceLifecycleState.CANDIDATE)) return;
+        Map<String, Object> fields = new LinkedHashMap<>();
+        for (String key : List.of("vendor", "model", "manufacturer")) {
+            String value = stringAttr(attrs, key);
+            if (value != null && value.length() <= 256 && value.chars().noneMatch(Character::isISOControl)) {
+                fields.put(key, value);
+            }
+        }
+        if (prior != null) {
+            if (ieee == null) ieee = prior.ieee();
+            if (fields.isEmpty()) fields.putAll(prior.fields());
+        }
+        if (!fields.isEmpty()) pendingIdentities.put(id,
+            new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), ieee, Map.copyOf(fields)));
+    }
+
+    // Passive discovery cannot update a missing row. Reuse the reported identity
+    // once a person saves that candidate, never replaying it onto another endpoint.
+    private void saveCandidateDecision(DeviceLifecycleRecord record) {
+        lifecycleStore.save(record);
+        applyPersistedRecord(record);
+        fillAcceptedIdentity(record.descriptor());
+    }
+
+    // Called under the same device lock as discovery. Retry only the observation
+    // for the accepted endpoint, never attributes copied from a runtime writer.
+    private void fillAcceptedIdentity(DeviceDescriptor device) {
+        String id = device.deviceId();
+        PendingIdentity pending = pendingIdentities.remove(id);
+        if (pending == null || !Objects.equals(device.protocolAdapter(), pending.adapter())
+                || !Objects.equals(device.connectionString(), pending.connection())) return;
+        var attrs = pending.fields();
+        String vendor = stringAttr(attrs, "vendor");
+        String model = stringAttr(attrs, "model");
+        try {
+            String maker = vendor != null ? vendor : "ha_rest".equals(device.protocolAdapter())
+                ? stringAttr(attrs, "manufacturer") : null;
+            if (maker == null && model == null) return;
+            var stored = deviceRepository.find(id);
+            String oldMaker = stored.map(DeviceMetadata::manufacturer).filter(v -> !v.isBlank()).orElse(null);
+            String oldModel = stored.map(DeviceMetadata::model).filter(v -> !v.isBlank()).orElse(null);
+            // Never complete a partial identity unless the observation agrees on the known field.
+            if (oldMaker != null && !oldMaker.equalsIgnoreCase(maker)) return;
+            if (oldModel != null && !oldModel.equalsIgnoreCase(model)) return;
+            if (oldMaker != null) vendor = null;
+            if (oldModel != null) model = null;
+            if (vendor != null || model != null) {
+                deviceRepository.upsertDiscovered(id, new DeviceMetadata(
+                    vendor, model, null, Instant.now(), null, null, "system", null, 0));
+            }
+            if (oldMaker == null) fillHomeAssistantManufacturer(device, attrs);
+        } catch (RuntimeException failure) {
+            pendingIdentities.put(id, pending);
+            org.slf4j.LoggerFactory.getLogger(DeviceRegistry.class).warn(
+                "Device saved but identity enrichment failed ({}). Retry acceptance or rediscover.",
+                failure.getClass().getSimpleName());
         }
     }
 
@@ -414,8 +493,7 @@ public class DeviceRegistry {
         synchronized (lockFor(descriptor.deviceId())) {
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
                 descriptor, DeviceLifecycleState.ASSIGNED, true, networkIdentity(descriptor, Map.of()));
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            saveCandidateDecision(record);
             return descriptor;
         }
     }
@@ -480,8 +558,7 @@ public class DeviceRegistry {
                 ? DeviceLifecycleState.ASSIGNED : current;
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, target, true,
                 networkIdentity(updated, extraAttributes));
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            saveCandidateDecision(record);
             return new ConfigurationSaveResult(true, target, updated);
         }
     }
@@ -695,10 +772,14 @@ public class DeviceRegistry {
             if (action == DeviceLifecycleAction.REVIEW && !current.isPreviouslyExposed()) {
                 throw new IllegalStateException("Only previously exposed devices need to return to review");
             }
-            if (current == target) return new LifecycleChangeResult(false, target);
+            if (current == target) {
+                if (action == DeviceLifecycleAction.ACCEPT) fillAcceptedIdentity(existing);
+                return new LifecycleChangeResult(false, target);
+            }
             // "Use this device" on one already in use is satisfied: a stale review screen must not unassign and
             // disable it (W-235). Unassigning stays with DEFER and IGNORE.
             if (action == DeviceLifecycleAction.ACCEPT && current == DeviceLifecycleState.ASSIGNED) {
+                fillAcceptedIdentity(existing);
                 return new LifecycleChangeResult(false, current);
             }
 
@@ -710,8 +791,12 @@ public class DeviceRegistry {
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
                 inactive, target, configurationAsserted.contains(deviceId),
                 action == DeviceLifecycleAction.ACCEPT ? networkIdentity(existing, Map.of()) : Map.of());
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            if (action == DeviceLifecycleAction.ACCEPT) {
+                saveCandidateDecision(record);
+            } else {
+                lifecycleStore.save(record);
+                applyPersistedRecord(record);
+            }
             return new LifecycleChangeResult(true, target);
         }
     }
