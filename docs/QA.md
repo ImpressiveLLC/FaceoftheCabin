@@ -23,11 +23,12 @@
 
 Use the empty knowledge repository from `AskRoutingCoverageTest` with `AskContextBuilder.buildContext` for household and administrator roles. "I can't find my phone battery" should deliver the filter section with **Add to my Monitoring**. "What does Last seen mean?" should deliver the health section with **Source freshness unknown**. Check whole sections within 6,000 characters and exclude administrator removal instructions from household results. This tests retrieval only.
 
-**Open routing gaps at `293c9ef3`.** Retest these prompts for both roles when routing changes. The current harness does not establish answer quality.
+**W-252 retrieval regressions.** These questions missed the intended section at `293c9ef3`. Run `AskRoutingCoverageTest` with the current guide and both matching context maps. Verify each role and anonymous context. This checks which help reaches Ask, not the generated answer or permission to perform an action.
 
-- "How do I add my phone battery to Monitoring?", "How do I remove a service from My services?" and "What does Not reporting mean?" return no reviewed sections.
-- "Why is Source freshness unknown?" retrieves general Ask help.
-- "How do I reset device filters?" retrieves no household section and sends administrators to alerts.
+- "How do I add my phone battery to Monitoring?", "How do I remove a service from My services?", "What does Not reporting mean?" and "How do I reset device filters?" should retrieve device filters and grouping.
+- "Why is Source freshness unknown?" should retrieve device health.
+- Check the tested viewer and permission-denied reset variants against access guidance. Keep alert reset, commands, unrelated reports and general battery questions separate. Require whole sections, no duplicate references and at most 6,000 characters.
+- After deployment, verify the running backend has the matching map and the mounted guide includes the new service instructions. A successful build alone cannot prove the mount is current.
 
 ## W-162 Home Assistant publication gate
 

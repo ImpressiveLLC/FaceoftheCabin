@@ -605,6 +605,9 @@
         "who can",
         "allowed to",
         "permission",
+        "permission denied: how do i reset device filters",
+        "permission denied: how can i reset device filters",
+        "reset device filters as a viewer",
         "can't create",
         "cannot create",
         "read-only account",
@@ -1703,6 +1706,14 @@
     {
       "id": "device_management",
       "description": "What the device states mean, removing, finding a device",
+      "fallbackPatterns": [
+        "i add my phone battery to monitoring",
+        "i add my phone battery to my monitoring",
+        "i remove a service from my services",
+        "what does not reporting mean",
+        "what does \"not reporting\" mean",
+        "what does “not reporting” mean"
+      ],
       "keywordPatterns": [
         "use this device",
         "not now",
@@ -1727,6 +1738,7 @@
         "group devices",
         "collapse",
         "filter",
+        "i reset device filters",
         "delete its history"
       ],
       "questions": [],
@@ -1830,6 +1842,8 @@
         "blank",
         "last seen",
         "stopped reporting",
+        "source freshness unknown",
+        "source freshness still unknown",
         "check-in"
       ],
       "statusSection": true,

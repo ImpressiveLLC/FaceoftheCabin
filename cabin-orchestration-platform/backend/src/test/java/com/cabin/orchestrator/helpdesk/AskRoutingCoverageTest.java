@@ -12,6 +12,7 @@ import org.springframework.core.io.DefaultResourceLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -307,6 +308,89 @@ class AskRoutingCoverageTest {
     void aLeakAlertWithNoStatusWordsKeepsItsOwnSections() {
         List<String> admin = refs("There's a water leak alert, what do I do?", HouseholdRole.ADMINISTRATOR);
         assertThat(admin).hasSize(2).noneMatch(r -> r.endsWith(DEVICE_STATUS_SECTION));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "How do I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "Can I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I add my phone battery to my Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
+        "How can I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
+        "How can I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
+        "What does Not reporting mean?, device_management, find-a-device-filters-groups-and-layout",
+        "What does \"Not reporting\" mean?, device_management, find-a-device-filters-groups-and-layout",
+        "What does “Not reporting” mean?, device_management, find-a-device-filters-groups-and-layout",
+        "Why is source freshness still unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card",
+        "Why is Source freshness unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card"
+    })
+    void monitoringHelpDeliversTheWholeReviewedSection(String question, String category, String section) {
+        assertThat(builder.categoryIdsFor(question)).as(question).containsExactly(category);
+        String guide = "ai-assistant/user-guide/devices.md";
+        String expected = new ReviewedDocumentSource(REPO_DOCS.toString()).section(guide, section).orElseThrow().text();
+        for (HouseholdRole role : allRolesAndAnonymous()) {
+            var context = withinBudget(question, role);
+            assertThat(context).as("%s as %s", question, role)
+                .filteredOn(node -> node.entityRef().equals("doc:" + guide + "#" + section))
+                .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
+            if (role != HouseholdRole.ADMINISTRATOR) {
+                assertThat(context).extracting(KnowledgeNode::entityRef)
+                    .doesNotContain("doc:" + guide + "#remove-a-device-and-bring-it-back");
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Permission denied: how do I reset device filters?",
+        "How do I reset device filters as a viewer?",
+        "Permission denied: how can I reset device filters?",
+        "How can I reset device filters as a viewer?"
+    })
+    void filterAccessQuestionsKeepBothAccessSectionsWhole(String question) {
+        assertThat(builder.categoryIdsFor(question)).as(question).containsExactly("who_can_change");
+        String guide = "ai-assistant/user-guide/access-and-storage.md";
+        var documents = new ReviewedDocumentSource(REPO_DOCS.toString());
+        var sections = List.of("who-can-see-and-change-what", "what-each-role-can-do-by-area");
+        var expected = sections.stream().map(s -> documents.section(guide, s).orElseThrow().text()).toList();
+        for (HouseholdRole role : allRolesAndAnonymous()) {
+            assertThat(withinBudget(question, role)).as("%s as %s", question, role).extracting(KnowledgeNode::content)
+                .containsExactlyElementsOf(expected);
+        }
+    }
+
+    private static List<HouseholdRole> allRolesAndAnonymous() {
+        var roles = new ArrayList<>(List.of(HouseholdRole.values()));
+        roles.add(null);
+        return roles;
+    }
+
+    private List<KnowledgeNode> withinBudget(String question, HouseholdRole role) {
+        var context = builder.buildContext(question, role);
+        assertThat(context.stream().mapToInt(node -> node.content().length()).sum())
+            .as("%s as %s", question, role).isLessThanOrEqualTo(6000);
+        assertThat(context).extracting(KnowledgeNode::entityRef).doesNotHaveDuplicates();
+        return context;
+    }
+
+    @Test
+    void monitoringLabelsDoNotCaptureGenericBatteryQuestionsCommandsOrUnrelatedReports() {
+        for (String question : List.of("Battery?", "What is my phone battery level?",
+                "Add my phone battery to Monitoring", "Do not add my phone battery to Monitoring",
+                "Remove a service from My services", "Do not remove a service from My services",
+                "Why is my phone battery low?", "How do I replace my phone battery?",
+                "The recovery service is not reporting", "What does unknown mean?")) {
+            assertThat(builder.categoryIdsFor(question)).as(question).isEmpty();
+        }
+        assertThat(builder.categoryIdFor("Why does Ask cite a source?")).isEqualTo("ask_helpdesk_behavior");
+        assertThat(builder.categoryIdFor("How do I reset an alert?")).isEqualTo("workflow_reset_undo");
+        assertThat(builder.categoryIdsFor("Reset device filters")).doesNotContain("device_management");
+        assertThat(builder.categoryIdsFor("Do not reset device filters")).doesNotContain("device_management");
+        assertThat(builder.categoryIdFor("Who is allowed to add my phone battery to Monitoring?"))
+            .isEqualTo("who_can_change");
+        assertThat(builder.categoryIdFor("Permission denied: how do I add my phone battery to Monitoring?"))
+            .isEqualTo("who_can_change");
     }
 
     private List<String> refs(String question, HouseholdRole role) {
