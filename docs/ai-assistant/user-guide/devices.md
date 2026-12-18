@@ -72,15 +72,23 @@ Evidence: `DmRemoveView` in [App.jsx](../../../cabin-orchestration-platform/ui/s
 
 Audience: household. In **Devices > See** or **Change**, check the location. A fresh browser opens on **Active** (enabled hardware, even offline, plus services in alarm). **All** includes candidates and services. **Not reporting** lists enabled devices and services that are offline, unavailable, awaiting a first report or late for a check-in. An unknown state or missing schedule alone does not qualify.
 
-**Can't find my phone battery?** Sign in, choose **See > All**, open the assigned, enabled Home Assistant battery percentage sensor and press **Add to my Monitoring**. A battery attribute on another device does not qualify. This follows an existing reading without enrolling or enabling the phone. Undo with **Remove** in **Monitoring > See > My services**. Only device IDs are saved per signed-in account, location and browser. Guest, demo and signed-out views hide the list. Anyone using your signed-in screen can see it.
+**Can't find my phone battery?** Sign in, choose **See > All**, open the assigned, enabled Home Assistant battery percentage sensor and press **Add to my Monitoring**. A battery attribute on another device does not qualify. This follows an existing reading without enrolling or enabling the phone. Only device IDs are saved per signed-in account, location and browser. Guest, demo and signed-out views hide the list. Anyone using your signed-in screen can see it.
 
-- Press **/** to search across states and kinds. Escape restores filters. **Review previously exposed** restricts results to Saved for later and Ignored.
+- Press **/** to search across states and kinds. Escape clears the search and returns to the previous filters. **Review previously exposed** restricts results to Saved for later and Ignored.
 - **Parent devices only** hides linked services. **State** defaults to Candidates, Available and Assigned. **Kind** filters battery, wired or service rows. **Imported from** filters by platform.
 - **Group** by Equipment (Home Assistant hardware or linked parent) or Measurement (sensor class). Both fall back to Type. Lifecycle ignores State and parent filters. Other options include None, Source, Room, Status and Workflow.
 - In See, switch layouts or use **Reorder** then **Done**. **Collapse all** keeps alarms visible. Alarms stay first and ignored rows last.
 - Custom filters persist in this browser across accounts. **Reset Filters** clears search and review and restores Active, Type and default filters. It keeps the layout and My services.
 
 Evidence: [Device Manager](../../../cabin-orchestration-platform/ui/src/App.jsx), [device kinds](../../../cabin-orchestration-platform/ui/src/deviceKinds.js) and [My services](../../../cabin-orchestration-platform/ui/src/MyServices.jsx).
+
+## My services and Reset Filters
+
+Audience: household.
+
+**How do I remove a service from My services?** In **Monitoring > See > My services**, find the reading and select **Remove**. This hides it for your account and location in this browser. The device, shared tiles, alerts and history stay unchanged.
+
+**How do I reset device filters?** In **Devices > See**, select **Reset Filters**. This clears search and review, restores **Active**, groups by **Type** and resets the other filters. Your layout and My services stay unchanged.
 
 ## Rename a device or set its room and area
 

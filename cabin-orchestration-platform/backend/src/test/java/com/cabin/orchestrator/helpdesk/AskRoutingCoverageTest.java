@@ -315,10 +315,10 @@ class AskRoutingCoverageTest {
         "How do I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
         "Can I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
         "How do I add my phone battery to my Monitoring?, device_management, find-a-device-filters-groups-and-layout",
-        "How do I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
-        "How can I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
-        "How do I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
-        "How can I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I remove a service from My services?, personal_display, my-services-and-reset-filters",
+        "How can I remove a service from My services?, personal_display, my-services-and-reset-filters",
+        "How do I reset device filters?, personal_display, my-services-and-reset-filters",
+        "How can I reset device filters?, personal_display, my-services-and-reset-filters",
         "What does Not reporting mean?, device_management, find-a-device-filters-groups-and-layout",
         "What does \"Not reporting\" mean?, device_management, find-a-device-filters-groups-and-layout",
         "What does “Not reporting” mean?, device_management, find-a-device-filters-groups-and-layout",
@@ -334,6 +334,9 @@ class AskRoutingCoverageTest {
             assertThat(context).as("%s as %s", question, role)
                 .filteredOn(node -> node.entityRef().equals("doc:" + guide + "#" + section))
                 .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
+            if ("personal_display".equals(category)) {
+                assertThat(context).as(question).extracting(KnowledgeNode::content).containsExactly(expected);
+            }
             if (role != HouseholdRole.ADMINISTRATOR) {
                 assertThat(context).extracting(KnowledgeNode::entityRef)
                     .doesNotContain("doc:" + guide + "#remove-a-device-and-bring-it-back");
@@ -343,6 +346,8 @@ class AskRoutingCoverageTest {
 
     @ParameterizedTest
     @CsvSource({
+        "Permission denied. How can I reset device filters?",
+        "Permission denied. How do I reset device filters?",
         "Permission denied: how do I reset device filters?",
         "How do I reset device filters as a viewer?",
         "Permission denied: how can I reset device filters?",
@@ -385,8 +390,8 @@ class AskRoutingCoverageTest {
         }
         assertThat(builder.categoryIdFor("Why does Ask cite a source?")).isEqualTo("ask_helpdesk_behavior");
         assertThat(builder.categoryIdFor("How do I reset an alert?")).isEqualTo("workflow_reset_undo");
-        assertThat(builder.categoryIdsFor("Reset device filters")).doesNotContain("device_management");
-        assertThat(builder.categoryIdsFor("Do not reset device filters")).doesNotContain("device_management");
+        assertThat(builder.categoryIdsFor("Reset device filters")).doesNotContain("device_management", "personal_display");
+        assertThat(builder.categoryIdsFor("Do not reset device filters")).doesNotContain("device_management", "personal_display");
         assertThat(builder.categoryIdFor("Who is allowed to add my phone battery to Monitoring?"))
             .isEqualTo("who_can_change");
         assertThat(builder.categoryIdFor("Permission denied: how do I add my phone battery to Monitoring?"))
