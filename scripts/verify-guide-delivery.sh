@@ -34,27 +34,38 @@ identity() { docker inspect --format '{{.Id}} {{.State.Running}} {{.State.Starte
 BEFORE=$(identity) || die "cannot inspect $CONTAINER"
 [[ $BEFORE == *" true "* ]] || die "$CONTAINER is not running"
 
-# A link is reported as its own name with no digest, so it can never match.
-docker exec "$CONTAINER" sh -c 'cd /app/docs/ai-assistant && find user-guide contributing.md -name "*.md" ! -type d \
-  \( -type f -exec sha256sum {} \; -o -exec echo "not-a-file " {} \; \)' >"$T/raw" 2>/dev/null || true
+# The scan must succeed as well as match: a read that fails part way can leave unexpected files unseen.
+# A root that is absent is simply not scanned, so its files show as missing. Any link, whatever its
+# name, is reported without a digest and can never match.
+SCAN=ok
+docker exec "$CONTAINER" sh -c 'cd /app/docs/ai-assistant || exit 1
+  set --
+  for root in user-guide contributing.md; do
+    if [ -e "$root" ] || [ -L "$root" ]; then set -- "$@" "$root"; fi
+  done
+  [ $# -gt 0 ] || exit 0
+  find "$@" \( -type f -name "*.md" -exec sha256sum {} + \) -o \
+    \( \( -type l -o \( -name "*.md" ! -type d ! -type f \) \) -exec echo "not-a-file " {} \; \)' \
+  >"$T/raw" 2>/dev/null || SCAN=failed
 while read -r sum path; do
-  [ -n "$path" ] && printf 'ai-assistant/%s\t%s\n' "${path#\*}" "$sum"
+  if [ -n "$path" ]; then printf 'ai-assistant/%s\t%s\n' "${path#\*}" "$sum"; fi
 done <"$T/raw" >"$T/have"
 
 [ "$(identity)" = "$BEFORE" ] || die "$CONTAINER changed while it was being read"
 
-awk -F'\t' '
+awk -F'\t' -v scan="$SCAN" '
   NR == FNR { want[$1] = $2; approved++; next }
   { seen[$1] = 1
     if (!($1 in want)) { unexpected++; print "unexpected: " $1 }
     else if (want[$1] != $2) { mismatched++; print "mismatch: " $1 } }
   END {
     for (p in want) if (!(p in seen)) { missing++; print "missing: " p }
-    printf "approved=%d mismatched=%d missing=%d unexpected=%d\n", approved, mismatched, missing, unexpected
-    exit (mismatched + missing + unexpected) > 0
+    printf "scan=%s approved=%d mismatched=%d missing=%d unexpected=%d\n", scan, approved, mismatched, missing, unexpected
+    exit scan != "ok" || (mismatched + missing + unexpected) > 0
   }' "$T/want" "$T/have" | tee "$T/report" && status=0 || status=1
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   { echo "Guide delivery for \`$SHA\`:"; echo '```'; cat "$T/report"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
 fi
+[ "$SCAN" = ok ] || die "reading $CONTAINER failed: its guide files are not verified"
 [ "$status" -eq 0 ] || die "the running $CONTAINER does not read the guide of $SHA"

@@ -31,11 +31,19 @@ case "$1" in
     if [ -e "$FAKE/restarts" ]; then echo "abc true $n"; else echo "abc true 1"; fi ;;
   exec)
     [ "$2" = cabin-backend ] && [ "$3" = sh ] && [ "$4" = -c ] || exit 9
-    sh -c "${5//\/app\/docs/$FAKE/mount}" "${@:6}" ;;
+    if [ -e "$FAKE/noread" ]; then exit 1; fi
+    if [ -e "$FAKE/badhash" ]; then PATH="$FAKE/badbin:$PATH"; fi
+    PATH="$PATH" sh -c "${5//\/app\/docs/$FAKE/mount}" "${@:6}"; rc=$?
+    [ -e "$FAKE/late" ] && exit 77
+    exit $rc ;;
   *) exit 9 ;;
 esac
 EOF
 chmod +x "$W/bin/docker"
+# Hashes correctly, then reports failure, as a partly failed read would.
+mkdir -p "$W/badbin"
+printf '#!/usr/bin/env bash\n%q "$@"\nexit 1\n' "$(command -v sha256sum)" >"$W/badbin/sha256sum"
+chmod +x "$W/badbin/sha256sum"
 export FAKE="$W" PATH="$W/bin:$PATH"
 
 G=docs/ai-assistant/user-guide
@@ -44,7 +52,7 @@ commit() { # commit <message> -- everything in the author tree, pushed; prints t
   git -C "$W/author" rev-parse HEAD
 }
 fresh() {
-  rm -rf "$W/origin.git" "$W/author" "$W/deploy" "$W/mount" "$W/temp" "$W/calls" "$W/inspects" "$W/down" "$W/restarts"
+  rm -rf "$W/origin.git" "$W/author" "$W/deploy" "$W/mount" "$W/temp" "$W/calls" "$W/inspects" "$W/down" "$W/restarts" "$W/late" "$W/noread" "$W/badhash"
   git init -q --bare "$W/origin.git"
   git clone -q "$W/origin.git" "$W/author" 2>/dev/null
   mkdir -p "$W/author/$G/sub" "$W/author/scripts" "$W/temp"
@@ -63,7 +71,7 @@ pin() {
 
 echo "verify: the approved file set"
 fresh
-check "matching mount passes and counts exactly the approved files" "verify $C0 && grep -q 'approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
+check "matching mount passes and counts exactly the approved files" "verify $C0 && grep -q 'scan=ok approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
 check "the container was only inspected and read" "! grep -qvE '^(inspect |exec cabin-backend sh -c )' $W/calls"
 echo changed >"$W/mount/unrelated.md"
 check "a file Ask cannot read is not compared" "verify $C0"
@@ -79,6 +87,16 @@ fresh; touch "$W/down"
 check "a stopped container fails" "! verify $C0"
 fresh; touch "$W/restarts"
 check "a container replaced during the read fails" "! verify $C0 && grep -q 'changed while' $W/out"
+fresh; touch "$W/late"
+check "correct digests from a reader that then fails: fails" "! verify $C0 && grep -q 'scan=failed approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
+fresh; touch "$W/noread"
+check "a failed read with no output fails and names every file" "! verify $C0 && grep -q 'scan=failed approved=3 mismatched=0 missing=3 ' $W/out && grep -q 'missing: ai-assistant/contributing.md' $W/out"
+fresh; touch "$W/badhash"
+check "a failed hash inside the container fails the scan" "! verify $C0 && grep -q 'scan=failed' $W/out"
+fresh; rm -r "$W/mount/ai-assistant/user-guide"
+check "a root that is not mounted is missing files, not a failed scan" "! verify $C0 && grep -q 'scan=ok approved=3 mismatched=0 missing=2 ' $W/out"
+fresh; git -C "$W/author" rm -q docs/ai-assistant/contributing.md; C3=$(commit drop); git -C "$W/deploy" pull -q origin main; mount_checkout
+check "a root removed by the revision passes" "verify $C3 && grep -q 'scan=ok approved=2 ' $W/out"
 check "a revision the checkout does not hold fails" "! verify 0000000000000000000000000000000000000001"
 
 echo "delivery: pin then verify"
