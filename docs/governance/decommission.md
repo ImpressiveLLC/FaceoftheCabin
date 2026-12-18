@@ -25,15 +25,17 @@ Each step finishes before the next starts. Record ids, counts, sizes and hashes 
    - **Restore proof:** restore that copy into an isolated scratch location (not the live paths, not the running stack), compare it with the manifest, and where the app can start from it, start it there, offline and on no shared port, then stop it.
    - No shutdown until the manifest and the restore proof are recorded.
 4. **Tear down the named service only.**
-   - First stop it from coming back: remove or disable its restart policy, compose entry, unit, timer or cron, and any watcher that would recreate it.
-   - Then stop and remove **only the named service**: `docker compose -p <project> -f <files> stop <service>` and `rm -f <service>`, or `systemctl disable --now <unit>`. Never a project-wide `docker compose down`, and never a hand `docker rm` of anything not named in the plan.
+   - First stop it from coming back: set its restart policy to `no` and disable any unit, timer, cron entry or watcher that would recreate it. Keep its service definition in the compose file until step 4 is finished, so Compose can still address it.
+   - Then stop and remove only that service's containers, with the full Compose prefix on both commands: `docker compose -p <project> -f <files> stop <service>`, then `docker compose -p <project> -f <files> rm -s -f <service>`. For a host unit: `systemctl disable --now <unit>`. Never a project-wide `docker compose down`, never a hand `docker rm` of anything not named in the plan.
+   - Only after the containers are gone, remove the service definition from the compose file (in a PR) and the unit file.
 5. **Prove dependents are healthy.** Check the actual health of every service that depended on it or shared anything with it (health endpoint, container health, a real reading or event flowing), not just that it is running. Nothing is purged until every dependent is healthy or was changed and verified in the same work.
 6. **Purge leftovers.**
    - Re-check, at purge time, that each volume (named and anonymous), image and path is referenced by no container (running or stopped), no compose file, no rollback tag and no retained backup. Anything still referenced is kept.
    - Remove images by exact tag (never `docker system prune -a` or a blind `volume prune`), volumes by exact name, and bind-mount directories by exact path.
    - Permanent deletion is run by the owner from a dry-run-first command that lists, then removes only with an explicit apply flag. Protected paths are refused.
 7. **Verify nothing is orphaned.** Re-run the step 1 inventory: every item is gone or listed as kept with a reason. Record disk use before and after. Remove or mark retired the app's references in ontology, docs, dashboards and monitors.
-8. **Temporary holds.** Anything kept for rollback or retention (an old image tag, a volume, the pre-shutdown backup) gets an **owner and a recheck date** in the record. On that date the owner re-runs steps 1 and 6 for those items: once nothing references them and retention has expired, they are purged; otherwise the hold is renewed with a new date and reason.
+8. **Temporary holds.** Anything kept for rollback or retention (an old image tag, a volume, a container) gets an **owner and a recheck date** in the record. On that date the owner re-runs steps 1 and 6 for those items: once nothing references them and retention has expired, they are purged; otherwise the hold is renewed with a new date and reason.
+   - **The step 3 backup is never a step 6 item, even after a hold expires.** It stays protected and outside every purge scope. Whether and when it is retired is a separate retention review by its owner (Nate), recorded with its own date and reason, and done through the storage rules, not this procedure.
 9. **Record.** A decommission record in the PR or sign-off: what was removed, what was kept and why, holds with owner and recheck date, the backup manifest hash and restore-proof result, dependent health evidence, before and after disk use, and the date of each step.
 
 ## Who does what
@@ -43,5 +45,6 @@ Each step finishes before the next starts. Record ids, counts, sizes and hashes 
 | Checking the plan and the record at review and merge | Codex (merge gate) |
 | Backup, restore proof, teardown, dependent health and the dry-run listing on the host | Code, after Nate's go for host work |
 | Permanent deletion (`apply`) and renewing or ending holds | Nate, or the hold's named owner with Nate's go |
+| Retention review of the step 3 backups | Nate, separately from this procedure |
 
 Until the record exists, the item stays `in review` or `merged`, never `released`.
