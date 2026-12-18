@@ -77,6 +77,13 @@ public class TinyHelpdeskService {
                 "I don't have any information about that yet.", List.of(), false);
         }
 
+        if (contextNodes.size() == 1) {
+            var direct = guideAnswer(question, relevant.get(0));
+            if (direct.isPresent()) {
+                return new TinyHelpdeskAnswer(question, direct.get(), relevant, false, true);
+            }
+        }
+
         String prompt = buildPrompt(question, relevant);
         // Sizes only, never content: this is the record of what was actually delivered to the model.
         log.info("Ask prompt: {} facts ({} documentation sections), {} chars",
@@ -89,6 +96,28 @@ public class TinyHelpdeskService {
 
         String fallback = relevant.stream().map(KnowledgeNode::content).collect(Collectors.joining(" "));
         return new TinyHelpdeskAnswer(question, fallback, relevant, false);
+    }
+
+    // Only quote a complete, single-line FAQ in an already authorized, reviewed section.
+    // Never match a fragment of a longer question or suppress a second source.
+    private static final Set<String> FAQ_SECTIONS = Set.of(
+        "doc:ai-assistant/user-guide/devices.md#phone-battery-and-reporting",
+        "doc:ai-assistant/user-guide/devices.md#my-services-and-reset-filters",
+        "doc:ai-assistant/user-guide/devices.md#source-freshness-unknown");
+
+    private static Optional<String> guideAnswer(String question, KnowledgeNode node) {
+        if (node.source() != KnowledgeSource.REVIEWED_DOCUMENT || !FAQ_SECTIONS.contains(node.entityRef())
+                || node.content().contains(AskContextBuilder.TRUNCATION_NOTICE)) {
+            return Optional.empty();
+        }
+        String key = question.strip();
+        if (!key.endsWith("?")) key += "?";
+        String prefix = "**" + key + "** ";
+        return node.content().lines()
+            .filter(line -> line.regionMatches(true, 0, prefix, 0, prefix.length()))
+            .map(line -> line.substring(prefix.length()).replace("**", "").strip())
+            .filter(answer -> !answer.isEmpty())
+            .findFirst();
     }
 
     private List<KnowledgeNode> retrieveRelevant(String question) {

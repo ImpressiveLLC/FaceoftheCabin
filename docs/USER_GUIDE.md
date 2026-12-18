@@ -291,6 +291,8 @@ Open **Devices > See** and check the location. A fresh browser starts on **Activ
 1. Sign in and choose the location. In **Devices > See > All**, open the phone's battery percentage sensor and choose **Add to my Monitoring**. Or open **Add a service to my Monitoring** below that location's Monitoring tiles, search for the sensor and choose **Add**.
 2. Look under **Monitoring > See > My services**. To undo the choice, use **Remove** there or **Remove from my Monitoring** in the device details. This leaves the device, shared tiles, alerts and history alone.
 
+Ask can answer setup, removal, reporting, filter reset and freshness questions directly from the device guide. **From the reviewed guide** means you are reading the published instructions. For example, ask "How do I reset device filters?" Your layout and My services stay unchanged.
+
 **No Add button?** Look for an assigned, enabled Home Assistant sensor with a unit. Supported readings include battery percentage, voltage, current, atmospheric pressure, data size and data rate. A battery field on another device does not qualify. If the phone sensor is missing, check whether Home Assistant exposes it and whether it has been set up in Devices. Following a reading cannot enroll a phone or enable a sensor.
 
 **Who can see it?** This browser saves only the selected device IDs, separately for each signed-in account and location. The list does not sync. Signing out hides it until you return. Guest and demo links hide it too. Anyone using your open session can see it. Removing a selection does not restrict access to the underlying reading.

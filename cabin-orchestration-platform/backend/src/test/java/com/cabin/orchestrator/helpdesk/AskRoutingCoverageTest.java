@@ -363,6 +363,48 @@ class AskRoutingCoverageTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "How do I add my phone battery to Monitoring?, Add to my Monitoring",
+        "How do I remove a service from My services?, history stay unchanged",
+        "What does Not reporting mean?, late for a check-in",
+        "How do I reset device filters?, Your layout and My services stay unchanged",
+        "Why is Source freshness unknown?, cannot verify when the sensor took the reading"
+    })
+    void exactHouseholdAnswersUseReviewedWords(String question, String expected) {
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> {
+            throw new AssertionError("The reviewed answer needs no model");
+        }, builder);
+        for (HouseholdRole role : allRolesAndAnonymous()) {
+            var reply = service.ask(question, role);
+            assertThat(reply.answer()).contains(expected).doesNotContain("**", "Audience:", question);
+            assertThat(reply.sources()).hasSize(1);
+            assertThat(reply.answeredByModel()).isFalse();
+            assertThat(reply.answeredByGuide()).isTrue();
+        }
+    }
+
+    @Test
+    void truncatedSectionsCannotSupplyDirectAnswers() {
+        var small = new AskContextBuilder(new NoNodes(), new ReviewedDocumentSource(REPO_DOCS.toString()),
+            new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 400);
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), small);
+        var reply = service.ask("How do I add my phone battery to Monitoring?");
+        assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::content).asString()
+            .contains("**How do I add my phone battery to Monitoring?**", "[section truncated");
+        assertThat(reply.answeredByGuide()).isFalse();
+        assertThat(reply.answer()).isEqualTo("model");
+    }
+
+    @Test
+    void additionalContextAndPermissionQuestionsKeepTheirNormalRoute() {
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        for (String question : List.of("How do I reset device filters? And my layout?",
+                "Permission denied. How do I reset device filters?", "How can I reset device filters?")) {
+            assertThat(service.ask(question).answer()).as(question).isEqualTo("model");
+        }
+    }
+
     private static List<HouseholdRole> allRolesAndAnonymous() {
         var roles = new ArrayList<>(List.of(HouseholdRole.values()));
         roles.add(null);
