@@ -38,9 +38,11 @@ Evidence: `ZigbeePairingFlow`, `pairingRefusedMessage` in [App.jsx](../../../cab
 
 ## Scan for WiFi devices at Home
 
-Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. It looks for devices that are already on WiFi (smart speakers, TVs, printers, HomeKit or Matter accessories) for 4 minutes 14 seconds. No pairing mode is needed: power the device on and make sure it has joined the WiFi.
+Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. Keep Home's phone collector running. It scans only Home's WiFi for 4 minutes 14 seconds, even if you select the cabin. Connect your printer, TV, speaker or HomeKit or Matter accessory to WiFi. No pairing mode needed.
 
-What it does not do: it scans **Home's** network only, through the scan app on Home's phone collector, not the cabin's network, whichever location is selected. It needs that phone collector running (host setting). Found devices arrive as Home candidates with a generic type, and nothing is controlled or set up by the scan. The scan screen does not report a refused request, so if nothing is found while you are signed out, sign in and try again.
+The scan lists generic Home candidates without setting up or controlling them. A refused scan shows no error. If signed out, sign in and retry.
+
+For a newly scanned device, **Use this device** saves available details (description, service type and host). Run the scan again after a restart to find undecided devices. A scan follows a moved device only if its service and any host still match. There is no address editor.
 
 Evidence: `NetworkScanFlow` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DeviceController.networkScan`; `MqttBridgeService.handleNetworkScanResult` (registers each result as a Home candidate of type HOME_ASSISTANT_ENTITY, discovered from "Home network scan (mDNS)").
 
