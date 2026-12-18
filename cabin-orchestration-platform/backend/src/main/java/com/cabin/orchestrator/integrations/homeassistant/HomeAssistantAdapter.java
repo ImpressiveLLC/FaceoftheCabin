@@ -3,6 +3,7 @@ package com.cabin.orchestrator.integrations.homeassistant;
 import com.cabin.orchestrator.devices.adapter.ProtocolAdapter;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceStatus;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
@@ -13,7 +14,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.regex.Pattern;
 
 /**
  * Adapter for Home Assistant REST API — location-aware.
@@ -149,7 +154,47 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
         }
     }
 
-    public record DiscoveredEntity(String entityId, String state, Map<String, Object> attributes) {}
+    public record DiscoveredEntity(String entityId, String state, Map<String, Object> attributes,
+                                   @JsonIgnore DeviceStatus.HaEntityReport haEntityReport) {
+        public DiscoveredEntity(String entityId, String state, Map<String, Object> attributes) {
+            this(entityId, state, attributes, null);
+        }
+    }
+
+    // One order for both REST paths, assigned before I/O. Completion time cannot order overlapping polls.
+    private final AtomicLong pollSequence = new AtomicLong();
+
+    private static final Pattern REPORT_TIMESTAMP = Pattern.compile(
+        "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|[+-][0-9]{2}:[0-9]{2})");
+
+    // HA's entity report is neither the hub poll nor a timestamp for the underlying measurement.
+    // Read only the state envelope. The attribute bag is HA-controlled and feeds event comparison.
+    private static DeviceStatus.HaEntityReport entityReport(Map<?, ?> row, String expectedEntity,
+                                                              Instant polledAt, long poll) {
+        if (expectedEntity == null || expectedEntity.isBlank()) return null;
+        return new DeviceStatus.HaEntityReport(expectedEntity, reportedAt(row, expectedEntity, polledAt), poll);
+    }
+
+    private static Instant reportedAt(Map<?, ?> row, String expectedEntity, Instant polledAt) {
+        if (!(row.get("entity_id") instanceof String id) || id.isBlank() || !id.equals(expectedEntity)
+                || !(row.get("state") instanceof String state) || state.isBlank()
+                || !(row.get("last_reported") instanceof String text) || !REPORT_TIMESTAMP.matcher(text).matches()
+                || !(row.get("attributes") instanceof Map<?, ?> attrs)
+                || restored(row) || restored(attrs)) return null;
+        switch (state.strip().toLowerCase(Locale.ROOT)) {
+            case "unknown", "unavailable", "restored", "null" -> { return null; }
+        }
+        try {
+            Instant report = OffsetDateTime.parse(text).toInstant();
+            return report.isAfter(polledAt) ? null : report;
+        } catch (DateTimeParseException invalid) {
+            return null;
+        }
+    }
+
+    private static boolean restored(Map<?, ?> values) {
+        return values.containsKey("restored") && !Boolean.FALSE.equals(values.get("restored"));
+    }
 
     @Override
     public String adapterType() {
@@ -189,12 +234,14 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
             return new Poll(List.of(), Outcome.NOT_CONFIGURED);
         }
         try {
+            long poll = pollSequence.incrementAndGet();
             ResponseEntity<List> response = rest.exchange(url + "/api/states", HttpMethod.GET,
                 new HttpEntity<>(bearerHeaders(token)), List.class);
             if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
                 log.warn("HA discovery for '{}' returned {}", location, response.getStatusCode());
                 return new Poll(List.of(), Outcome.FAILED);
             }
+            Instant polledAt = Instant.now();
             List<DiscoveredEntity> found = new ArrayList<>();
             Outcome outcome = Outcome.PARSED;
             for (Object raw : response.getBody()) {
@@ -209,7 +256,7 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
                 Map<String, Object> attrs = new LinkedHashMap<>();
                 Object attrRaw = row.get("attributes");
                 if (attrRaw instanceof Map<?, ?> map) map.forEach((k, v) -> attrs.put(String.valueOf(k), v));
-                found.add(new DiscoveredEntity(entityId, state, attrs));
+                found.add(new DiscoveredEntity(entityId, state, attrs, entityReport(row, entityId, polledAt, poll)));
             }
             return new Poll(found, outcome);
         } catch (Exception e) {
@@ -349,6 +396,7 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
         }
         try {
             HttpHeaders headers = bearerHeaders(token);
+            long poll = pollSequence.incrementAndGet();
             ResponseEntity<Map> response = rest.exchange(
                 urlFor(descriptor) + "/api/states/" + descriptor.connectionString(),
                 HttpMethod.GET, new HttpEntity<>(headers), Map.class);
@@ -360,9 +408,11 @@ public class HomeAssistantAdapter implements ProtocolAdapter {
                 Map<String, Object> attributes = new LinkedHashMap<>();
                 attrs.forEach((k, v) -> attributes.put(String.valueOf(k), v));
                 ElectricalMeasurement.normalize(descriptor.connectionString(), state, attributes);
+                Instant polledAt = Instant.now();
                 return Optional.of(new DeviceStatus(
                     descriptor.deviceId(), descriptor.type(), descriptor.name(),
-                    mapHaState(state), Instant.now(), attributes, descriptor.location()));
+                    mapHaState(state), polledAt, attributes, descriptor.location(),
+                    entityReport(body, descriptor.connectionString(), polledAt, poll)));
             }
         } catch (Exception e) {
             log.warn("HA fetch failed for {}: {}", descriptor.deviceId(), e.getMessage());

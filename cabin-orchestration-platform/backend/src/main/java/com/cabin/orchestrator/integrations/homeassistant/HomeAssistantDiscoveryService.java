@@ -312,7 +312,8 @@ public class HomeAssistantDiscoveryService {
                 DeviceType.WATER_LEAK_SENSOR).contains(registered.type()) && isPresent(entity.state());
             String newState = safetyAlarm ? "ALARM" : adapter.normalizedState(entity.state());
             registry.update(new DeviceStatus(id, registered.type(), registered.name(),
-                newState, Instant.now(), merged, registered.location()));
+                newState, Instant.now(), merged, registered.location(),
+                Objects.equals(location, registered.location()) ? entity.haEntityReport() : null));
             // W-88: the Zigbee device is the parent, its Home Assistant entities are its services.
             // The hardware address is exact and survives a rename in Home Assistant; the name prefix is the
             // fallback when HA's device identifiers are unavailable.

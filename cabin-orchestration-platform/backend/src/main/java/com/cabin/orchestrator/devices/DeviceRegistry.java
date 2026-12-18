@@ -256,8 +256,11 @@ public class DeviceRegistry {
                 putLifecycleAttributes(attrs, lifecycle, merged.enabled());
                 attrs.put("source", merged.protocolAdapter());
                 attrs.put("capabilities", merged.capabilities().stream().map(Enum::name).sorted().toList());
+                // Discovery stages attributes before the status update. Keep only the previous poll order.
+                var prior = existing == null ? null : existing.reportFor(merged);
                 return new DeviceStatus(id, merged.type(), merged.name(), existing == null ? "UNKNOWN" : existing.state(),
-                    existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location());
+                    existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location(),
+                    prior == null ? null : prior.unknown());
             });
             // A no-op for a still-undecided candidate with no `device` row
             // yet (see the comment above on why passive discovery doesn't
@@ -351,7 +354,7 @@ public class DeviceRegistry {
             Map<String, Object> attrs = new LinkedHashMap<>(existing.attributes());
             attrs.remove("discoverySuggested");
             statuses.put(deviceId, new DeviceStatus(existing.deviceId(), existing.type(), existing.name(),
-                existing.state(), existing.lastSeen(), attrs, existing.location()));
+                existing.state(), existing.lastSeen(), attrs, existing.location(), existing.haEntityReport()));
         }
     }
 
@@ -729,11 +732,20 @@ public class DeviceRegistry {
                 attrs.put("enabled", current.attributes().get("enabled"));
             }
             if (status.lastSeen().isAfter(current.lastSeen())) attrs.remove(AWAITING_FIRST_REPORT);
+            // A delayed status must not reattach old HA evidence after a newer poll withdrew it.
+            // Do not change the existing lastSeen, lifecycle or state update policy.
+            var prior = current.reportFor(descriptor);
+            var report = status.reportFor(descriptor);
+            if (prior != null && (report == null || report.poll() <= prior.poll())) {
+                report = prior.unknown();
+            } else if (report != null && status.lastSeen().isBefore(current.lastSeen())) {
+                report = report.unknown();
+            }
             statuses.put(status.deviceId(), new DeviceStatus(
                 status.deviceId(), descriptor == null ? status.type() : descriptor.type(),
                 descriptor == null ? status.name() : descriptor.name(), status.state(),
                 status.lastSeen(), attrs,
-                descriptor == null ? status.location() : descriptor.location()));
+                descriptor == null ? status.location() : descriptor.location(), report));
         }
     }
 
@@ -846,7 +858,7 @@ public class DeviceRegistry {
             .filter(area -> area != null && !area.isBlank())
             .ifPresent(area -> attrs.put("area", area));
         return new DeviceStatus(status.deviceId(), status.type(), status.name(), status.state(),
-            status.lastSeen(), attrs, status.location());
+            status.lastSeen(), attrs, status.location(), status.haEntityReport());
     }
 
     /**
@@ -951,7 +963,7 @@ public class DeviceRegistry {
             descriptor.deviceId(), descriptor.type(), descriptor.name(),
             existing == null ? "UNKNOWN" : existing.state(),
             existing == null ? Instant.now() : existing.lastSeen(),
-            attrs, descriptor.location());
+            attrs, descriptor.location(), existing == null ? null : existing.reportFor(descriptor));
     }
 
     /**

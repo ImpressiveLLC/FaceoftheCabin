@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.objenesis.ObjenesisStd;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.yaml.snakeyaml.Yaml;
 
 import java.io.InputStream;
@@ -98,6 +99,21 @@ class DeviceCatalogParityTest {
 
     private static Set<String> constants() {
         return Arrays.stream(DeviceType.values()).map(Enum::name).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    @Test
+    void haReportMetadataResolvesWithoutAddingADeviceTypeOrWorkflowChoice() throws Exception {
+        Path path = findUp("docs", "ontology.yaml");
+        requirePresent(path != null, "docs/ontology.yaml missing");
+        var lookup = new OntologyLookupService();
+        ReflectionTestUtils.setField(lookup, "ontologyPath", path.toString());
+        String id = "ha_entity_report_time";
+        var summary = lookup.lookup(List.of(id)).getFirst();
+        assertTrue(summary.found());
+        assertEquals("owl:DatatypeProperty", summary.entityType());
+        assertFalse(entriesById(catalog()).containsKey(id));
+        assertTrue(lookup.listCandidateTriggers(Set.of()).stream().noneMatch(t -> id.equals(t.id())));
+        assertTrue(lookup.listCandidateActions(Set.of()).stream().noneMatch(a -> id.equals(a.id())));
     }
 
     // ---- check 1: enum to catalog
