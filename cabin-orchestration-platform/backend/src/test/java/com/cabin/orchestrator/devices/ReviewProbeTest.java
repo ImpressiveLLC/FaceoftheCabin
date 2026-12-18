@@ -120,4 +120,28 @@ class ReviewProbeTest {
             assertEquals("", store.records.get(ID).extraAttributes().getOrDefault(key, ""));
         }
     }
+
+    @Test void movedCandidateDoesNotInheritHostOrFollowItBackAfterReload() {
+        scan(OLD, "_w._tcp", "old.local");
+        scan(NEW, "_w._tcp", null);
+        registry.applyLifecycleAction(ID, DeviceLifecycleAction.ACCEPT);
+        restart();
+        assertFalse(registry.get(ID).attributes().containsKey("host"));
+        scan(OLD, "_w._tcp", "old.local");
+        assertEquals(NEW, locator());
+        assertEquals(true, flag());
+    }
+
+    @Test void scannerCannotReplaceAnExplicitlyConfiguredAdapter() {
+        scan(OLD, "_w._tcp", "old.local");
+        registry.applyLifecycleAction(ID, DeviceLifecycleAction.ACCEPT);
+        var replacement = new DeviceDescriptor(ID, "Manual", DeviceType.HOME_ASSISTANT_ENTITY,
+            Set.of(DeviceCapability.TELEMETRY), "mqtt", "fixture/manual", true, "home");
+        registry.registerConfiguredDevice(replacement);
+        scan(NEW, "_w._tcp", "other.local");
+        registry.saveConfiguration(ID, "Manual", true, Map.of("room", "Office"));
+        restart();
+        assertEquals(replacement, store.records.get(ID).descriptor());
+        assertEquals("Office", registry.get(ID).attributes().get("room"));
+    }
 }

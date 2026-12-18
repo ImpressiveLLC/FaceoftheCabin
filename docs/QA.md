@@ -1,5 +1,11 @@
 # QA / Testing
 
+## W-17 network scan identity
+
+From `cabin-orchestration-platform/backend`, run `mvn test -Dtest=DeviceRegistryTest,ReviewProbeTest,DeviceEndpointChangeReproTest,DeviceControllerTest,JdbcDeviceLifecycleStoreIntegrationTest` with Docker available. The controller test exercises PostgreSQL. Check the test counts and failures, including skipped cases.
+
+Use synthetic scan results. Confirm a device, reload before rediscovery and check description, host and service type. Raw TXT and telemetry must stay out of the saved config. A matching service with matching hosts (or both absent) can follow DHCP. A host introduced during a move, a different service, or a scan targeting a manually replaced adapter must not redirect the saved device. Check again after a room edit and cold load. See [operations](MAINTENANCE.md#w-17-network-scan-identity).
+
 ## W-252 device discovery, personal services and HA report evidence
 
 [User steps](USER_GUIDE.md#find-a-device-and-follow-a-phone-battery) cover [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953). [#954](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/954) captures internal Home Assistant (HA) entity report time. Use synthetic accounts, devices and responses only. These checks need no hub, phone, credentials or model.

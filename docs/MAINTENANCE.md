@@ -1,5 +1,11 @@
 # Maintenance & Operations Guide
 
+## W-17 network scan identity
+
+The backend saves bounded description, service type and host values in existing device config for newly accepted network scans. No schema migration, credential, new service or installation step is required. Existing rows are not backfilled. On a conflicting scan the hub keeps the configured endpoint and may expose a transient `identityReview` flag. Compare the source and configured device before changing anything. A scan name alone does not establish identity. There is no address editor in Devices.
+
+A deliberate endpoint replacement clears old scan fields using blank values in the merged config. The backend hides those blanks from status. After rollback older versions may show blank rows, and will no longer guard against conflicting scans. Preserve device history and config. Revert any dependent guide change first, then follow normal backend rollback and repeat [QA](QA.md#w-17-network-scan-identity).
+
 ## Doc 27 incoming environmental equipment
 
 The [canonical build plan](hardware/doc27-environmental-nodes.md#setup-maintenance-and-acceptance)

@@ -225,7 +225,7 @@ public class DeviceRegistry {
                 desc.deviceId(), DeviceLifecycleState.CANDIDATE);
             // The network scan id comes from a name. A new service under that name
             // cannot silently replace an accepted endpoint through an unrelated save.
-            if (!firstSeen && isNetworkScan(existingDescriptor)
+            if (!firstSeen && (isNetworkScan(existingDescriptor) || isNetworkScan(desc))
                     && (lifecycle != DeviceLifecycleState.CANDIDATE || configurationAsserted.contains(desc.deviceId()))
                     && conflictsWithNetworkIdentity(existingDescriptor, desc, discoveryAttributes)) {
                 statuses.computeIfPresent(desc.deviceId(), (id, prior) -> {
@@ -251,6 +251,15 @@ public class DeviceRegistry {
 
             statuses.compute(desc.deviceId(), (id, existing) -> {
                 Map<String, Object> attrs = new LinkedHashMap<>(existing == null ? Map.of() : existing.attributes());
+                // A candidate may have been replaced before it was accepted. Do not
+                // combine details from two endpoints that advertise the same name.
+                if (!configured && !firstSeen && isNetworkScan(desc)
+                        && (!Objects.equals(desc.connectionString(), existingDescriptor.connectionString())
+                            || differentScanField(attrs, discoveryAttributes, "serviceType")
+                            || differentScanField(attrs, discoveryAttributes, "host"))) {
+                    NETWORK_IDENTITY.forEach(attrs::remove);
+                    attrs.remove("txt");
+                }
                 if (discoveryAttributes != null) {
                     discoveryAttributes.forEach((key, value) -> {
                         if (value == null) attrs.remove(key);
@@ -625,9 +634,14 @@ public class DeviceRegistry {
         return device.deviceId().startsWith("netscan-") && "http_poll".equals(device.protocolAdapter());
     }
 
+    private static boolean differentScanField(Map<String, Object> known, Map<String, Object> seen, String key) {
+        return seen != null && seen.get(key) instanceof String value
+            && known.get(key) instanceof String previous && !previous.equalsIgnoreCase(value);
+    }
+
     private boolean conflictsWithNetworkIdentity(DeviceDescriptor prior, DeviceDescriptor next,
                                                  Map<String, Object> discovery) {
-        if (!isNetworkScan(next)) return true;
+        if (!isNetworkScan(prior) || !isNetworkScan(next)) return true;
         DeviceStatus status = statuses.get(prior.deviceId());
         boolean moved = !Objects.equals(prior.connectionString(), next.connectionString());
         if (moved && status != null && Boolean.TRUE.equals(status.attributes().get("identityReview"))) return true;
