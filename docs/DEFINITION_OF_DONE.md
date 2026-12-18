@@ -20,7 +20,7 @@
 
 ## Increment closeout
 
-Nate, 2026-12-18. Each owner (Codex, Cowork or Code) pauses at the end of each increment. Review applicable sections 1–10 before READY, then reconcile the actual release before moving to the next feature. PMO checks the evidence for its own and delegated work. Keep check-ins, verification and recovery running.
+Nate, 2026-12-18. Each owner (Codex, Cowork or Code) pauses at the end of each increment. Use sections 1–10 and the [governance record](governance/definition-of-done.md) together before READY, then reconcile the actual release before moving to the next feature. PMO checks the evidence for its own and delegated work. Keep check-ins, verification and recovery running.
 
 - [ ] Record the requirement, PR and exact revision, regression checks, observed outcome and any gaps. Distinguish merged, deployed, live-verified and user-accepted.
 - [ ] Update user help, technical references, ontology, QA and release notes where behavior changes. State what changed, who sees it, any action needed and limitations.
@@ -28,11 +28,11 @@ Nate, 2026-12-18. Each owner (Codex, Cowork or Code) pauses at the end of each i
 - [ ] Trace fresh clone, upgrade and rollback through install instructions, defaults, config templates, migrations, vault references and generated assets. Test affected paths. Identify anything only inspected or still untested.
 - [ ] Link the receipt in the PR and coordination hub. Use one shared receipt for related changes. For each area give evidence, a reason it is unaffected, or an open item with owner and next check. Resolve applicable gaps before advancing. Never mark pending verification complete.
 
-For minor internal or CI maintenance, the Git change and check results can be the release note. Update the runbook whenever install, operation, failure handling or recovery changes.
+Record release notes in the PR body and link any later corrections from the closeout comment. For minor internal or CI maintenance, the Git change and check results can be the release note. Update the runbook whenever install, operation, failure handling or recovery changes.
 
 ### Reusable closeout record
 
-Use one PR comment or sign-off. Update it after deployment and link it from the board. Group unaffected areas with a short reason. If the head changes, recheck affected evidence against the new revision.
+Use one PR comment or sign-off per increment, including work in linked repositories such as AcmeOptix. Update it after deployment and link it from the board. Group unaffected areas with a short reason. If the head changes, recheck affected evidence against the new revision.
 
 | Check | Evidence to record |
 |---|---|
@@ -41,7 +41,9 @@ Use one PR comment or sign-off. Update it after deployment and link it from the 
 | Delivery | Deployment and live checks by affected component, audience and result. Record human acceptance separately. |
 | Decision | READY for review, HOLD with gap, owner and next check, or CLOSED with evidence |
 
-The verifier checks the linked artifacts against the revision and calls out discrepancies. A passing job for one component cannot close another component. On a handoff, the next owner reads back open checks and timing.
+If anything was retired, link the [W-251 decommission record](governance/decommission.md) from Delivery.
+
+The verifier reports only observed results and checks the linked artifacts against the revision. Where a byte comparison exists, verify the deployed bytes against the reviewed artifact and name any allowed transformations. Correct mistakes in place and post a follow-up so earlier readers see the correction. A passing job for one component cannot close another component. On a handoff, the next owner reads back open checks and timing.
 
 ## 1. Git is reconciled — one source of truth, no drift
 
