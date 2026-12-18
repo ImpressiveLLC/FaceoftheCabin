@@ -344,6 +344,26 @@ public class DeviceRegistry {
         }
     }
 
+    // Passive discovery cannot update a missing row. Reuse the reported identity
+    // once a person saves that candidate, never replaying it onto another endpoint.
+    private void saveCandidateDecision(DeviceLifecycleRecord record) {
+        DeviceDescriptor next = record.descriptor();
+        String id = next.deviceId();
+        DeviceDescriptor prior = descriptors.get(id);
+        DeviceStatus candidate = statuses.get(id);
+        boolean sameCandidate = prior != null && candidate != null
+            && lifecycleState(id) == DeviceLifecycleState.CANDIDATE
+            && Objects.equals(prior.protocolAdapter(), next.protocolAdapter())
+            && Objects.equals(prior.connectionString(), next.connectionString())
+            && !isNetworkScan(prior);
+        lifecycleStore.save(record);
+        applyPersistedRecord(record);
+        if (sameCandidate) {
+            upsertMetadataIfPresent(id, candidate.attributes());
+            fillHomeAssistantManufacturer(next, candidate.attributes());
+        }
+    }
+
     /** Manufacturer/model ride whatever key each caller already populates ("vendor"/"model"). */
     private void upsertMetadataIfPresent(String deviceId, Map<String, Object> attrs) {
         String manufacturer = stringAttr(attrs, "vendor");
@@ -414,8 +434,7 @@ public class DeviceRegistry {
         synchronized (lockFor(descriptor.deviceId())) {
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
                 descriptor, DeviceLifecycleState.ASSIGNED, true, networkIdentity(descriptor, Map.of()));
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            saveCandidateDecision(record);
             return descriptor;
         }
     }
@@ -480,8 +499,7 @@ public class DeviceRegistry {
                 ? DeviceLifecycleState.ASSIGNED : current;
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, target, true,
                 networkIdentity(updated, extraAttributes));
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            saveCandidateDecision(record);
             return new ConfigurationSaveResult(true, target, updated);
         }
     }
@@ -710,8 +728,12 @@ public class DeviceRegistry {
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
                 inactive, target, configurationAsserted.contains(deviceId),
                 action == DeviceLifecycleAction.ACCEPT ? networkIdentity(existing, Map.of()) : Map.of());
-            lifecycleStore.save(record);
-            applyPersistedRecord(record);
+            if (action == DeviceLifecycleAction.ACCEPT) {
+                saveCandidateDecision(record);
+            } else {
+                lifecycleStore.save(record);
+                applyPersistedRecord(record);
+            }
             return new LifecycleChangeResult(true, target);
         }
     }
