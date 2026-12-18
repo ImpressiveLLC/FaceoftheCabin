@@ -97,4 +97,26 @@ class MetadataReviewProbeTest {
         registry.saveConfiguration("fixture", "Renamed", true);
         assertEquals("Newer", maker());
     }
+    @Test void anEnablingSaveThatFailedToEnrichCanBeRetriedByAccept() {
+        seen("mqtt", MAKER); failOnce = true;
+        registry.saveConfiguration("fixture", "Hall", true);
+        act(DeviceLifecycleAction.ACCEPT);
+        assertEquals("Fixture Works", maker());
+    }
+    @Test void aLaterRepublishFillsAfterAFailure() {
+        seen("mqtt", MAKER); failOnce = true;
+        registry.saveConfiguration("fixture", "Hall", true);
+        seen("mqtt", MAKER);
+        assertEquals("Fixture Works", maker());
+    }
+    @Test void aStoredMakerIsNotPairedWithAnotherMakersModel() {
+        seen("mqtt", Map.of()); registry.saveConfiguration("fixture", "Renamed", false);
+        rows.put("fixture", row("Stored", null));
+        seen("mqtt", Map.of());
+        rows.put("fixture", row("Stored", null));
+        registry.update(new DeviceStatus("fixture", DeviceType.MOTION_SENSOR, "Renamed", "ONLINE",
+            java.time.Instant.now(), new LinkedHashMap<>(Map.of("vendor", "Other", "model", "X-9")), "cabin"));
+        act(DeviceLifecycleAction.ACCEPT);
+        assertNull(rows.get("fixture").model());
+    }
 }

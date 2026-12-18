@@ -371,16 +371,22 @@ public class DeviceRegistry {
         String vendor = stringAttr(attrs, "vendor");
         String model = stringAttr(attrs, "model");
         try {
+            String maker = vendor != null ? vendor : "ha_rest".equals(device.protocolAdapter())
+                ? stringAttr(attrs, "manufacturer") : null;
+            if (maker == null && model == null) return;
+            var stored = deviceRepository.find(id);
+            String oldMaker = stored.map(DeviceMetadata::manufacturer).filter(v -> !v.isBlank()).orElse(null);
+            String oldModel = stored.map(DeviceMetadata::model).filter(v -> !v.isBlank()).orElse(null);
+            // Never complete a partial identity unless the observation agrees on the known field.
+            if (oldMaker != null && !oldMaker.equalsIgnoreCase(maker)) return;
+            if (oldModel != null && !oldModel.equalsIgnoreCase(model)) return;
+            if (oldMaker != null) vendor = null;
+            if (oldModel != null) model = null;
             if (vendor != null || model != null) {
-                var stored = deviceRepository.find(id);
-                if (stored.map(DeviceMetadata::manufacturer).filter(v -> !v.isBlank()).isPresent()) vendor = null;
-                if (stored.map(DeviceMetadata::model).filter(v -> !v.isBlank()).isPresent()) model = null;
-                if (vendor != null || model != null) {
-                    deviceRepository.upsertDiscovered(id, new DeviceMetadata(
-                        vendor, model, null, Instant.now(), null, null, "system", null, 0));
-                }
+                deviceRepository.upsertDiscovered(id, new DeviceMetadata(
+                    vendor, model, null, Instant.now(), null, null, "system", null, 0));
             }
-            fillHomeAssistantManufacturer(device, attrs);
+            if (oldMaker == null) fillHomeAssistantManufacturer(device, attrs);
         } catch (RuntimeException failure) {
             org.slf4j.LoggerFactory.getLogger(DeviceRegistry.class).warn(
                 "Device saved but identity enrichment failed ({}). Retry acceptance or rediscover.",
@@ -744,6 +750,7 @@ public class DeviceRegistry {
             // "Use this device" on one already in use is satisfied: a stale review screen must not unassign and
             // disable it (W-235). Unassigning stays with DEFER and IGNORE.
             if (action == DeviceLifecycleAction.ACCEPT && current == DeviceLifecycleState.ASSIGNED) {
+                fillAcceptedIdentity(existing, statuses.get(deviceId));
                 return new LifecycleChangeResult(false, current);
             }
 
