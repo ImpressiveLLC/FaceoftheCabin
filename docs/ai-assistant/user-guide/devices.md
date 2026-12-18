@@ -24,7 +24,7 @@ Audience: household. Every device is in one of five states. The State filter and
 | Saved for later | Someone chose **Not now**. Kept for a later decision, hidden from the normal list and from Monitoring, and not checked or commanded. Find it with **Review previously exposed**. |
 | Ignored | Someone chose **Ignore**, or removed the device. Hidden the same way, with its data kept. |
 
-**A new device showed up, what do I do?** Choose All in See and open it. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name; nothing changes until you confirm. Importing from there keeps the device's type and capabilities, even when the lookup shows suggested ones. To change them, import first, then use **Re-check device info** in Change and tick Type or Capabilities. A decision is saved; an undecided candidate found by pairing or scanning is not, so after a hub restart it appears again only when its integration next reports it.
+**A new device showed up, what do I do?** Choose All in See and open it. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name; nothing changes until you confirm. Import keeps the device's type and capabilities. To change them, import first, then use **Re-check device info** in Change. Only supported changes to Type or Capabilities are selectable. A label alone cannot identify a product. Decisions survive restart. Undecided scan or pairing candidates reappear when reported again.
 
 Evidence: `DeviceLifecycleState`, `DeviceLifecycleAction` (ACCEPT to AVAILABLE, DEFER to DEFERRED, IGNORE to IGNORED, REVIEW to CANDIDATE), `DeviceRegistry.applyLifecycleAction` (every decision leaves the device disabled) and `saveConfiguration` (a saved change moves Available to Assigned; enabling a candidate assigns it), `DeviceHealthMonitor.getCheckinDetails`; `LIFECYCLE_LABELS` and `DmDeviceDetail` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx).
 
@@ -38,9 +38,11 @@ Evidence: `ZigbeePairingFlow`, `pairingRefusedMessage` in [App.jsx](../../../cab
 
 ## Scan for WiFi devices at Home
 
-Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. It looks for devices that are already on WiFi (smart speakers, TVs, printers, HomeKit or Matter accessories) for 4 minutes 14 seconds. No pairing mode is needed: power the device on and make sure it has joined the WiFi.
+Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. Keep Home's phone collector running. It scans only Home's WiFi for 4 minutes 14 seconds, even if you select the cabin. Connect your printer, TV, speaker or HomeKit or Matter accessory to WiFi. No pairing mode needed.
 
-What it does not do: it scans **Home's** network only, through the scan app on Home's phone collector, not the cabin's network, whichever location is selected. It needs that phone collector running (host setting). Found devices arrive as Home candidates with a generic type, and nothing is controlled or set up by the scan. The scan screen does not report a refused request, so if nothing is found while you are signed out, sign in and try again.
+The scan lists generic Home candidates without setting up or controlling them. A refused scan shows no error. If signed out, sign in and retry.
+
+For a newly scanned device, **Use this device** saves available details (description, service type and host). Run the scan again after a restart to find undecided devices. A scan follows a moved device only if its service and any host still match. There is no address editor.
 
 Evidence: `NetworkScanFlow` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DeviceController.networkScan`; `MqttBridgeService.handleNetworkScanResult` (registers each result as a Home candidate of type HOME_ASSISTANT_ENTITY, discovered from "Home network scan (mDNS)").
 
