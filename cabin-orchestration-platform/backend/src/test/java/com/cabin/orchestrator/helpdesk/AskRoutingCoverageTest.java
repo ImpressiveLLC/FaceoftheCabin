@@ -438,6 +438,16 @@ class AskRoutingCoverageTest {
             .isEqualTo("who_can_change");
     }
 
+    @Test
+    void scannedDeviceAfterRestartReachesTheAdminScanGuide() {
+        String question = "After a restart my scanned printer lost its description. Why?";
+        assertThat(builder.buildContext(question, HouseholdRole.ADMINISTRATOR))
+            .anyMatch(node -> node.entityRef().endsWith("#scan-for-wifi-devices-at-home")
+                && node.content().contains("Run the scan again")
+                && node.content().contains("Use this device"));
+        assertThat(refs(question, HouseholdRole.ADULT_HOUSEHOLD_MEMBER)).isEmpty();
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }
