@@ -140,7 +140,7 @@ run = "\n".join(s.get("run", "") for s in job["steps"])
 code = "\n".join(l for l in run.splitlines() if not l.strip().startswith("#"))
 def ok(name, value): print(("ok " if value else "BAD ") + name)
 ok("paths", set(on["push"]["paths"]) == {"docs/ai-assistant/user-guide/**", "docs/ai-assistant/contributing.md",
-   "scripts/verify-guide-delivery.sh", ".github/workflows/deploy-guide-docs.yml"} and on["push"]["branches"] == ["main"])
+   "scripts/verify-guide-delivery.sh", "scripts/read-guide.js", ".github/workflows/deploy-guide-docs.yml"} and on["push"]["branches"] == ["main"])
 ok("runner", job["runs-on"] == ["self-hosted", "cabin-m920q"])
 ok("serialized", w["concurrency"] == {"group": "cabin-guide-docs", "cancel-in-progress": False})
 ok("nobuild", not any(t in code for t in ("docker", "compose", "restart", "git reset", "git pull")))
