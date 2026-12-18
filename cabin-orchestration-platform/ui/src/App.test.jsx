@@ -6690,6 +6690,18 @@ describe("HelpdeskPanel", () => {
     expect(screen.queryByText(/Auto-generated/)).toBeNull();
   });
 
+  it("identifies a direct guide answer without the outage warning", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer: "Use Reset Filters.", answeredByModel: false, answeredByGuide: true }),
+    }));
+    renderPanel();
+    fireEvent.change(screen.getByPlaceholderText("Ask a question…"), { target: { value: "How do I reset device filters?" } });
+    fireEvent.click(screen.getByRole("button", { name: /Ask/ }));
+    expect(await screen.findByText("From the reviewed guide")).toBeTruthy();
+    expect(screen.queryByText(/wasn't reachable/)).toBeNull();
+  });
+
   it("shows the fallback note when Ollama wasn't reachable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,

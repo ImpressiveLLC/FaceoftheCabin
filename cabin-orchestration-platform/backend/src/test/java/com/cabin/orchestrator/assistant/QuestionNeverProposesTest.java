@@ -319,7 +319,7 @@ class QuestionNeverProposesTest {
             }
         }
         List<String> answerFields = Arrays.stream(TinyHelpdeskAnswer.class.getRecordComponents()).map(c -> c.getName()).toList();
-        assertEquals(List.of("question", "answer", "sources", "answeredByModel"), answerFields,
+        assertEquals(List.of("question", "answer", "sources", "answeredByModel", "answeredByGuide"), answerFields,
             "the Ask answer is text and citations only: no proposal, plan hash, step or entity id");
     }
 

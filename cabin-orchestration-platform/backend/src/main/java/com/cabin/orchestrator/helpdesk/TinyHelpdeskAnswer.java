@@ -14,5 +14,10 @@ public record TinyHelpdeskAnswer(
     String question,
     String answer,
     List<KnowledgeNode> sources,
-    boolean answeredByModel
-) {}
+    boolean answeredByModel,
+    boolean answeredByGuide
+) {
+    public TinyHelpdeskAnswer(String question, String answer, List<KnowledgeNode> sources, boolean answeredByModel) {
+        this(question, answer, sources, answeredByModel, false);
+    }
+}

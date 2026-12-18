@@ -1674,6 +1674,7 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
         text: data.answer,
         sources: data.sources || [],
         answeredByModel: data.answeredByModel,
+        answeredByGuide: data.answeredByGuide,
         asked: typed,
       }]);
     } catch (err) {
@@ -1705,7 +1706,8 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
               {m.text}
               {m.role === "assistant" && m.answeredByModel === false && (
                 <div className="helpdesk-fallback-note">
-                  The assistant wasn't reachable — showing the raw facts found instead.
+                  {m.answeredByGuide ? "From the reviewed guide"
+                    : "The assistant wasn't reachable — showing the raw facts found instead."}
                 </div>
               )}
               {m.role === "assistant" && m.sources?.length > 0 && (
