@@ -3714,7 +3714,7 @@ describe("DeviceDiscoveryOverlay", () => {
   it("replace mode sends type and capabilities only once a person checks them", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
     const onApplied = vi.fn();
-    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="replace" onClose={() => {}} onApplied={onApplied} />);
+    render(<DeviceDiscoveryOverlay device={{ ...candidateDevice, type: "MOTION_SENSOR" }} mode="replace" onClose={() => {}} onApplied={onApplied} />);
     await screen.findByText(realMatch.summary);
 
     const type = screen.getByRole("checkbox", { name: /type/i });

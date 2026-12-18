@@ -5496,6 +5496,20 @@ export function DeviceDiscoveryOverlay(props) {
   return <DiscoverySession key={JSON.stringify([device.location, device.deviceId, mode])} {...props} />;
 }
 
+// Discovery matches carry typed suggestions. Only changed, editable settings can be applied.
+function replacementChanges(device, match) {
+  const changes = {};
+  if (!match || !["AVAILABLE", "ASSIGNED"].includes(deviceLifecycleState(device))) return changes;
+  if (match.suggestedName?.trim() && match.suggestedName !== device.name) changes.name = match.suggestedName;
+  if (match.suggestedType && match.suggestedType !== device.type) changes.type = match.suggestedType;
+  const current = new Set(device.attributes?.capabilities || []);
+  const suggested = match.suggestedCapabilities;
+  if (suggested?.length && (new Set(suggested).size !== current.size || suggested.some(cap => !current.has(cap)))) {
+    changes.capabilities = suggested;
+  }
+  return changes;
+}
+
 function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth }) {
   const apiBase = device.location === "home" ? LOCATIONS.home.apiBase : LOCATIONS.cabin.apiBase;
   const doFetch = auth?.authedFetch || fetch;
@@ -5577,18 +5591,21 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
 
   const match = result?.matches?.[matchIdx];
   const toggleField = (field) => setSelectedFields(f => ({ ...f, [field]: !f[field] }));
-  const nothingSelected = !Object.values(selectedFields).some(Boolean);
+  const replacing = mode === "replace";
+  const changes = replacing ? replacementChanges(device, match) : {};
+  const selectedChanges = Object.fromEntries(Object.entries(changes).filter(([key]) => selectedFields[key]));
+  const nothingSelected = replacing ? !Object.keys(selectedChanges).length : !Object.values(selectedFields).some(Boolean);
 
   const apply = async () => {
-    if (!match || result.runId !== receipt.current || result.deviceId !== device.deviceId) return;
+    if (!match || nothingSelected || result.runId !== receipt.current || result.deviceId !== device.deviceId) return;
     setApplying(true);
     setApplyError(null);
     try {
-      const fields = {};
-      if (selectedFields.name && match.suggestedName) fields.name = match.suggestedName;
-      if (selectedFields.type && match.suggestedType) fields.type = match.suggestedType;
-      if (selectedFields.capabilities && (match.suggestedCapabilities || []).length) fields.capabilities = match.suggestedCapabilities;
-      if (mode === "new") fields.enabled = !!selectedFields.enabled;
+      const fields = { ...selectedChanges };
+      if (mode === "new") {
+        if (selectedFields.name && match.suggestedName) fields.name = match.suggestedName;
+        fields.enabled = !!selectedFields.enabled;
+      }
 
       const response = await doFetch(`${apiBase}/api/devices/${device.deviceId}/discovery/apply`, {
         method: "POST",
@@ -5644,7 +5661,13 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
             {result.matches.length > 1 && (
               <div className="discovery-match-tabs">
                 {result.matches.map((m, i) => (
-                  <button key={i} className={`btn-ghost ${i === matchIdx ? "btn-ghost-active" : ""}`} onClick={() => setMatchIdx(i)}>
+                  <button key={i} className={`btn-ghost ${i === matchIdx ? "btn-ghost-active" : ""}`} onClick={() => {
+                    if (replacing && i !== matchIdx) {
+                      setSelectedFields({});
+                      setApplyError(null);
+                    }
+                    setMatchIdx(i);
+                  }}>
                     Match {i + 1} ({m.confidence})
                   </button>
                 ))}
@@ -5654,12 +5677,16 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
             <span className={`candidate-badge lifecycle-${match.confidence}`}>{match.confidence} confidence</span>
             <p className="discovery-summary">{match.summary}</p>
 
-            {mode === "replace" && <p className="config-hint">Check a field to replace its current value with what was found below. Nothing changes until you click Replace.</p>}
+            {mode === "replace" && <p className="config-hint">
+              {Object.keys(changes).length
+                ? "Check a field to replace its current value with what was found below. Nothing changes until you click Replace."
+                : "This match has no settings you can replace."}
+            </p>}
 
             <div className="discovery-fields">
               {match.suggestedName && (
                 <label className="discovery-field-row">
-                  <input type="checkbox" checked={!!selectedFields.name} onChange={() => toggleField("name")} />
+                  <input type="checkbox" disabled={replacing && !changes.name} checked={replacing ? !!selectedChanges.name : !!selectedFields.name} onChange={() => toggleField("name")} />
                   <span className="discovery-field-label">Name</span>
                   {mode === "replace" && <span className="discovery-field-current">{device.name} →</span>}
                   <span className="discovery-field-value">{match.suggestedName}</span>
@@ -5667,7 +5694,7 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
               )}
               {mode === "replace" && match.suggestedType && (
                 <label className="discovery-field-row">
-                  <input type="checkbox" checked={!!selectedFields.type} onChange={() => toggleField("type")} />
+                  <input type="checkbox" disabled={replacing && !changes.type} checked={!!selectedChanges.type} onChange={() => toggleField("type")} />
                   <span className="discovery-field-label">Type</span>
                   <span className="discovery-field-current">{device.type} →</span>
                   <span className="discovery-field-value">{match.suggestedType}</span>
@@ -5675,7 +5702,7 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
               )}
               {mode === "replace" && (match.suggestedCapabilities || []).length > 0 && (
                 <label className="discovery-field-row">
-                  <input type="checkbox" checked={!!selectedFields.capabilities} onChange={() => toggleField("capabilities")} />
+                  <input type="checkbox" disabled={replacing && !changes.capabilities} checked={!!selectedChanges.capabilities} onChange={() => toggleField("capabilities")} />
                   <span className="discovery-field-label">Capabilities</span>
                   <span className="discovery-field-value">{match.suggestedCapabilities.join(", ")}</span>
                 </label>

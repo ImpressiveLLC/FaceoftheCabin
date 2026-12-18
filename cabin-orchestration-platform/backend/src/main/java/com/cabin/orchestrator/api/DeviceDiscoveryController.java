@@ -250,8 +250,12 @@ public class DeviceDiscoveryController {
     private Map<String, Object> applyWhileLocked(String deviceId, Map<String, Object> body) {
         Object runId = body.get("runId");
         String mode = String.valueOf(body.get("mode"));
+        Object rawFields = body.getOrDefault("fields", Map.of());
+        if ("replace".equals(mode) && !(rawFields instanceof Map<?, ?>)) {
+            return Map.of("error", "Expected replacement fields as an object");
+        }
         @SuppressWarnings("unchecked")
-        Map<String, Object> fields = (Map<String, Object>) body.getOrDefault("fields", Map.of());
+        Map<String, Object> fields = (Map<String, Object>) rawFields;
 
         Optional<DeviceDescriptor> existingOpt = registry.descriptor(deviceId);
         if (existingOpt.isEmpty()) return Map.of("error", "not found");
@@ -274,6 +278,10 @@ public class DeviceDiscoveryController {
                 case "replace" -> applyReplace(deviceId, existing, fields);
                 default -> throw new IllegalArgumentException("mode must be 'new' or 'replace'");
             };
+            // A replacement that no longer changes anything leaves the lookup available for review.
+            if (runId != null && "replace".equals(mode) && !saved.changed()) {
+                return Map.of("error", "Select a setting that differs from the current device.");
+            }
             boolean recorded = runId == null || recordApplication((String) runId);
             Map<String, Object> answer = new LinkedHashMap<>();
             answer.put("deviceId", deviceId);
@@ -332,6 +340,14 @@ public class DeviceDiscoveryController {
 
     private DeviceRegistry.ConfigurationSaveResult applyReplace(String deviceId, DeviceDescriptor existing,
                                                                   Map<String, Object> fields) {
+        if (!Set.of("name", "type", "capabilities", "location").containsAll(fields.keySet())) {
+            throw new IllegalArgumentException("Unsupported replacement field");
+        }
+        for (String key : List.of("name", "location")) {
+            if (fields.containsKey(key) && (!(fields.get(key) instanceof String value) || value.isBlank())) {
+                throw new IllegalArgumentException("Invalid replacement " + key);
+            }
+        }
         DeviceDescriptor proposed = new DeviceDescriptor(
             existing.deviceId(),
             fields.containsKey("name") ? String.valueOf(fields.get("name")) : existing.name(),
@@ -343,17 +359,13 @@ public class DeviceDiscoveryController {
     }
 
     private Set<DeviceCapability> parseCapabilities(Object raw) {
-        if (!(raw instanceof List<?> list)) return Set.of();
+        if (!(raw instanceof List<?> list) || list.isEmpty()) {
+            throw new IllegalArgumentException("Select at least one supported capability");
+        }
+        // Reject the entire change instead of silently removing capabilities on a partial parse.
         EnumSet<DeviceCapability> caps = EnumSet.noneOf(DeviceCapability.class);
         for (Object item : list) {
-            try {
-                caps.add(DeviceCapability.valueOf(String.valueOf(item)));
-            } catch (IllegalArgumentException ignored) {
-                // An unrecognized capability name from the discovery service
-                // is silently dropped rather than failing the whole apply --
-                // matches DeviceRegistry's own tolerance elsewhere (e.g.
-                // JdbcDeviceLifecycleStore.capabilities()).
-            }
+            caps.add(DeviceCapability.valueOf(String.valueOf(item)));
         }
         return caps;
     }
