@@ -11,6 +11,9 @@ on:
       - 'scripts/deploy-discovery.sh'
       - 'scripts/test_deploy_discovery.sh'
       - 'scripts/fake_docker_discovery.py'
+      - 'scripts/verify-guide-delivery.sh'
+      - 'scripts/test_guide_delivery.sh'
+      - '.github/workflows/deploy-guide-docs.yml'
       - '.github/workflows/deploy-cabin-backend.yml'
       - '.github/workflows/deploy-family-hub.yml'
       - '.github/workflows/deploy-pin-tests.yml'
@@ -32,3 +35,5 @@ jobs:
       - name: Discovery release helper tests (fake docker)
         timeout-minutes: 10
         run: bash scripts/test_deploy_discovery.sh
+      - name: Guide delivery tests (fake docker)
+        run: bash scripts/test_guide_delivery.sh
