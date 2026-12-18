@@ -31,19 +31,18 @@ def known_vendor_note(vendor: str | None) -> str | None:
     return KNOWN_VENDORS.get(vendor.strip().lower())
 
 
+def _reported_identity(request: DiscoverRequest) -> str:
+    product = " ".join(filter(None, (request.vendor.strip(), request.model.strip())))
+    return " -- ".join(filter(None, (product, request.description.strip())))
+
+
 def local_identity_summary(request: DiscoverRequest) -> str:
-    """A short, human-readable identity string built purely from what was
-    already reported -- used both as a starting point for the AI/search
-    prompt and as the entire result when that step is unavailable."""
-    parts = [p for p in (request.vendor, request.model) if p]
-    identity = " ".join(parts)
-    if request.description:
-        identity = f"{identity} -- {request.description}".strip(" -")
-    return identity or "an unidentified device"
+    """Display labels provide local context only, never evidence of identity."""
+    return _reported_identity(request) or request.displayName.strip() or "an unidentified device"
 
 
 def has_local_identity(request: DiscoverRequest) -> bool:
-    return bool(request.vendor or request.model or request.description)
+    return bool(_reported_identity(request))
 
 
 def classify_local_confidence(request: DiscoverRequest) -> str:
@@ -54,6 +53,6 @@ def classify_local_confidence(request: DiscoverRequest) -> str:
     the same as a device we know nothing about at all, which understated
     how much the discovering integration already told us.
     """
-    if request.vendor and request.model and known_vendor_note(request.vendor):
+    if request.model.strip() and known_vendor_note(request.vendor):
         return "medium"
     return "low"

@@ -15,6 +15,7 @@ class DiscoverRequest(BaseModel):
     vendor: str = ""
     model: str = ""
     description: str = ""
+    displayName: str = ""  # Local summary only, never a search term or proposed rename.
     protocolAdapter: str = ""
     connectionString: str = ""
     deviceType: str = ""
