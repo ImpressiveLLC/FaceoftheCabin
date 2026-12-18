@@ -229,6 +229,44 @@ class DeviceControllerTest {
     }
 
     @Test
+    void replacingNetworkEndpointClearsDiscoveryDetailsButPreservesUserConfiguration() {
+        String id = "netscan-jdbc-fixture";
+        var jdbc = sharedJdbc();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var store = new com.cabin.orchestrator.devices.JdbcDeviceLifecycleStore(jdbc, mapper);
+        var metadata = new com.cabin.orchestrator.devices.JdbcDeviceRepository(jdbc);
+        var registry = new DeviceRegistry(List.of(), store, metadata);
+        var device = new DeviceDescriptor(id, "Printer", DeviceType.HOME_ASSISTANT_ENTITY,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "192.0.2.1:631", false, "home");
+        registry.registerCandidate(device, Map.of("description", "Printer", "serviceType", "_ipp._tcp",
+            "host", "printer.invalid", "txt", "transient"));
+        registry.applyLifecycleAction(id, DeviceLifecycleAction.ACCEPT);
+        registry.saveConfiguration(id, null, false, Map.of("room", "Office", "customSetting", true));
+        var controller = newController(registry);
+        controller.setArea(id, Map.of("area", "Upstairs"));
+        var saved = store.loadAll().get(id).extraAttributes();
+        assertEquals("printer.invalid", saved.get("host"));
+        assertEquals("_ipp._tcp", saved.get("serviceType"));
+        assertEquals("Printer", saved.get("description"));
+        assertFalse(saved.containsKey("txt"));
+
+        controller.updateDevice(id, new DeviceDescriptor(id, device.name(), device.type(), device.capabilities(),
+            device.protocolAdapter(), "192.0.2.2:631", false, "home"));
+        var fresh = new com.cabin.orchestrator.devices.JdbcDeviceLifecycleStore(jdbc, mapper);
+        var reloaded = new DeviceRegistry(List.of(), fresh, metadata);
+        assertEquals("192.0.2.2:631", fresh.loadAll().get(id).descriptor().connectionString());
+        for (var instance : List.of(registry, reloaded)) {
+            var attrs = instance.get(id).attributes();
+            assertEquals("Office", attrs.get("room"));
+            assertEquals(true, attrs.get("customSetting"));
+            for (String key : List.of("host", "description", "serviceType", "txt")) {
+                assertFalse(attrs.containsKey(key), key);
+            }
+        }
+        assertEquals("Upstairs", metadata.find(id).orElseThrow().area());
+    }
+
+    @Test
     void setAreaPersistsAndReturnsTheNewValue() {
         DeviceRegistry registry = registryWithRealPersistedDevice("z2m-area-test");
         DeviceController controller = newController(registry);
