@@ -216,6 +216,12 @@ public class DeviceRegistry {
         }
     }
 
+    /** A bridge replay cannot reclaim a Zigbee id moved to another adapter. */
+    public boolean movedOffZigbeeBridge(String id) {
+        var current = descriptors.get(id);
+        return id.startsWith("z2m-") && current != null && !"mqtt".equals(current.protocolAdapter());
+    }
+
     /**
      * Register a device seen by an integration without pretending a person has
      * configured it. Discovery metadata travels with the status so every UI can
@@ -225,6 +231,7 @@ public class DeviceRegistry {
         synchronized (lockFor(desc.deviceId())) {
             DeviceDescriptor existingDescriptor = descriptors.get(desc.deviceId());
             boolean firstSeen = existingDescriptor == null;
+            if ("mqtt".equals(desc.protocolAdapter()) && movedOffZigbeeBridge(desc.deviceId())) return false;
 
             DeviceLifecycleState lifecycle = lifecycleStates.getOrDefault(
                 desc.deviceId(), DeviceLifecycleState.CANDIDATE);

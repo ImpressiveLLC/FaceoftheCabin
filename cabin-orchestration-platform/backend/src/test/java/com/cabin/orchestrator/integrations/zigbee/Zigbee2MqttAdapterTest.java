@@ -485,6 +485,23 @@ class Zigbee2MqttAdapterTest {
     }
 
     @Test
+    void bridgeReplayCannotConfirmFieldsOnAMovedDevice() throws Exception {
+        var evidence = new RecordingReportingRelationshipRepository();
+        var adapter = new Zigbee2MqttAdapter(registry, new EventPublisher(), signalQualityRegistry, evidence);
+        String id = "z2m-temp_kitchen";
+        var moved = new DeviceDescriptor(id, "Moved", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", true, "cabin");
+        registry.registerConfiguredDevice(moved);
+        adapter.messageArrived("zigbee2mqtt/bridge/devices", new MqttMessage("""
+            [{"friendly_name":"temp_kitchen","type":"EndDevice","definition":{
+              "model":"M1","vendor":"Acme","exposes":[
+                {"type":"numeric","name":"temperature","property":"temperature"}]}}]
+            """.getBytes()));
+        assertTrue(evidence.findByDevice(id).isEmpty());
+        assertEquals(moved, registry.descriptor(id).orElseThrow());
+    }
+
+    @Test
     void vendorReportedFieldsArePersistedAsVendorSpecReportingRelationships() throws Exception {
         RecordingReportingRelationshipRepository reportingRepository = new RecordingReportingRelationshipRepository();
         Zigbee2MqttAdapter adapterWithPersistence = new Zigbee2MqttAdapter(

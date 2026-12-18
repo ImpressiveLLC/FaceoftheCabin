@@ -231,4 +231,17 @@ class ColdDiscoveryLookupTest {
         checkFieldRemoval(id, new DeviceDescriptor(id, "Replacement", DeviceType.TEMPERATURE_SENSOR,
             Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", false, "cabin"));
     }
+
+    @Test void bridgeCannotRetakeAManuallyReplacedAdapter() {
+        String id = "z2m-bridge-replay";
+        var registry = accept(id, PAIR);
+        var replacement = new DeviceDescriptor(id, "Replacement", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", true, "cabin");
+        registry.registerConfiguredDevice(replacement);
+        registry.registerCandidate(device(id, "fixture/" + id), PAIR);
+        assertEquals(replacement, registry.descriptor(id).orElseThrow());
+        assertFalse(registry.get(id).attributes().containsKey("vendor"));
+        assertTrue(registry.acceptedLookupPair(id).isEmpty());
+        assertTrue(restart().acceptedLookupPair(id).isEmpty());
+    }
 }
