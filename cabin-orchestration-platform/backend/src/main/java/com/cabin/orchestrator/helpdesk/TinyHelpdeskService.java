@@ -106,7 +106,8 @@ public class TinyHelpdeskService {
         "doc:ai-assistant/user-guide/devices.md#source-freshness-unknown");
 
     private static Optional<String> guideAnswer(String question, KnowledgeNode node) {
-        if (node.source() != KnowledgeSource.REVIEWED_DOCUMENT || !FAQ_SECTIONS.contains(node.entityRef())) {
+        if (node.source() != KnowledgeSource.REVIEWED_DOCUMENT || !FAQ_SECTIONS.contains(node.entityRef())
+                || node.content().contains(AskContextBuilder.TRUNCATION_NOTICE)) {
             return Optional.empty();
         }
         String key = question.strip();

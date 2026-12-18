@@ -50,6 +50,7 @@ public class AskContextBuilder {
 
     /** Below this remaining budget a section is skipped rather than truncated to a stub. */
     private static final int MIN_USEFUL_SECTION_CHARS = 300;
+    static final String TRUNCATION_NOTICE = "\n[section truncated to fit the context budget -- see ";
     private static final String DOCUMENT_REF_PREFIX = "doc:";
     /**
      * Endings a keyword may take and still count as that keyword: plural, past, progressive, adverb,
@@ -241,7 +242,7 @@ public class AskContextBuilder {
                         category.id(), key, remaining);
                     continue;
                 }
-                String notice = "\n[section truncated to fit the context budget -- see " + key + "]";
+                String notice = TRUNCATION_NOTICE + key + "]";
                 int contentLimit = remaining - notice.length();
                 if (remaining < MIN_USEFUL_SECTION_CHARS || contentLimit <= 0) {
                     log.warn("AskContextBuilder: category '{}' section {}#{} skipped, {} of {} chars of budget left",

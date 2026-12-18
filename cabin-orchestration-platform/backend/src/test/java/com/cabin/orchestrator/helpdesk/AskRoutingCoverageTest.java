@@ -385,6 +385,18 @@ class AskRoutingCoverageTest {
     }
 
     @Test
+    void truncatedSectionsCannotSupplyDirectAnswers() {
+        var small = new AskContextBuilder(new NoNodes(), new ReviewedDocumentSource(REPO_DOCS.toString()),
+            new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 400);
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), small);
+        var reply = service.ask("How do I add my phone battery to Monitoring?");
+        assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::content).asString()
+            .contains("**How do I add my phone battery to Monitoring?**", "[section truncated");
+        assertThat(reply.answeredByGuide()).isFalse();
+        assertThat(reply.answer()).isEqualTo("model");
+    }
+
+    @Test
     void additionalContextAndPermissionQuestionsKeepTheirNormalRoute() {
         var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
         for (String question : List.of("How do I reset device filters? And my layout?",
