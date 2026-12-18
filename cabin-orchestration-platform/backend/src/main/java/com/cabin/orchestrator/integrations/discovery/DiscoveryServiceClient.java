@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Talks to the cabin-discovery service (self-discovery/onboarding
@@ -92,11 +93,19 @@ public class DiscoveryServiceClient {
     public DeviceDiscoveryResult runDiscovery(String runId, DeviceDescriptor descriptor,
                                                Map<String, Object> discoveryAttributes) {
         Instant requestedAt = Instant.now();
+        String vendor = text(discoveryAttributes.get("vendor"));
+        String model = text(discoveryAttributes.get("model"));
+        String description = text(discoveryAttributes.get("description"));
+        String identity = (vendor + " " + model).strip();
+        if (!description.isEmpty()) identity = identity.isEmpty() ? description : identity + " -- " + description;
+        // Local context only. Never substitute a household label into a searchable field.
+        String displayName = identity.isEmpty() ? text(descriptor.name()) : "";
         try {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("vendor", discoveryAttributes.getOrDefault("vendor", ""));
             body.put("model", discoveryAttributes.getOrDefault("model", ""));
             body.put("description", discoveryAttributes.getOrDefault("description", ""));
+            if (!displayName.isEmpty()) body.put("displayName", displayName);
             body.put("protocolAdapter", descriptor.protocolAdapter());
             body.put("connectionString", descriptor.connectionString());
             body.put("deviceType", descriptor.type().name());
@@ -104,31 +113,27 @@ public class DiscoveryServiceClient {
             body.put("discoveryAttributes", discoveryAttributes);
 
             DiscoverResponse response = rest.postForObject(discoveryUrl + "/discover", body, DiscoverResponse.class);
-            if (response == null || response.matches == null || response.matches.isEmpty()) {
-                return localOnlyFallback(runId, descriptor, discoveryAttributes, requestedAt);
+            if (response != null && response.matches != null && !response.matches.isEmpty()) {
+                return new DeviceDiscoveryResult(runId, descriptor.deviceId(), requestedAt, null, response.matches);
             }
-            return new DeviceDiscoveryResult(runId, descriptor.deviceId(), requestedAt, null, response.matches);
         } catch (Exception e) {
             log.warn("cabin-discovery unavailable for {}, falling back to local-only: {}",
                 descriptor.deviceId(), e.getMessage());
-            return localOnlyFallback(runId, descriptor, discoveryAttributes, requestedAt);
         }
+        return localOnlyFallback(runId, descriptor, requestedAt, identity.isEmpty() ? displayName : identity);
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : value.toString().strip();
     }
 
     private DeviceDiscoveryResult localOnlyFallback(String runId, DeviceDescriptor descriptor,
-                                                      Map<String, Object> discoveryAttributes, Instant requestedAt) {
-        String vendor = String.valueOf(discoveryAttributes.getOrDefault("vendor", "")).trim();
-        String model = String.valueOf(discoveryAttributes.getOrDefault("model", "")).trim();
-        String description = String.valueOf(discoveryAttributes.getOrDefault("description", "")).trim();
-        String summary = (vendor.isBlank() && model.isBlank() && description.isBlank())
-            ? "The discovery service didn't respond, and this device's discovery metadata doesn't include "
-                + "a vendor, model, or description to identify it from."
-            : (vendor + " " + model + (description.isBlank() ? "" : " -- " + description)).trim();
+                                                      Instant requestedAt, String summary) {
+        if (summary.isEmpty()) summary = "An unidentified device";
         DeviceDiscoveryResult.Match match = new DeviceDiscoveryResult.Match(
-            summary, "low", descriptor.name(), descriptor.type(), descriptor.capabilities(), List.of(), null,
+            summary, "low", null, null, Set.of(), List.of(), null,
             new DeviceDiscoveryResult.InstallGuide("linkonly",
-                "The discovery service didn't respond, so this reflects only what " + descriptor.protocolAdapter()
-                    + " discovery already reported -- nothing external was looked up."),
+                "The discovery service returned no usable result. Showing local information only."),
             List.of());
         return new DeviceDiscoveryResult(runId, descriptor.deviceId(), requestedAt, null, List.of(match));
     }

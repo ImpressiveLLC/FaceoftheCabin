@@ -475,9 +475,14 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                 String friendlyName = device.path("friendly_name").asText(null);
                 if (friendlyName == null || friendlyName.equals("Coordinator")) continue;
                 processed++;
-                bridge.knownFriendlyNames.add(friendlyName);
                 String ieee = device.path("ieee_address").asText("").toLowerCase(Locale.ROOT);
                 String deviceId = reconcileDeviceId(bridge, friendlyName, ieee);
+                if (registry.movedOffZigbeeBridge(deviceId)) {
+                    bridge.knownFriendlyNames.remove(friendlyName);
+                    bridge.stateReadNameByDeviceId.remove(deviceId);
+                    continue;
+                }
+                bridge.knownFriendlyNames.add(friendlyName);
                 bridge.idByFriendlyName.put(friendlyName, deviceId);
                 listedIds.add(deviceId);
                 if (ieee.matches("0x[0-9a-f]{16}")) bridge.idByIeee.put(ieee, deviceId);
@@ -542,6 +547,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                     discovery.put("expectedCheckinMinutes", null);
                 }
                 boolean firstSeen = registry.registerCandidate(desc, discovery);
+                if (registry.movedOffZigbeeBridge(deviceId)) continue;
                 if (firstSeen) log.info("Z2M discovered new device: {} ({})", friendlyName, type);
                 else log.debug("Z2M refreshed device: {} ({})", friendlyName, type);
                 // D7 persistence (issue #31): vendor_spec is the highest-trust

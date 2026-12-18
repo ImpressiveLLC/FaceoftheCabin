@@ -3691,6 +3691,26 @@ describe("DeviceDiscoveryOverlay", () => {
     expect(fetch.mock.calls.filter(([url]) => String(url).endsWith("/discovery/apply"))).toHaveLength(1);
   });
 
+  it.each([["empty response", "Discovered"], ["outage", "Reported model"]])(
+    "imports a disabled candidate without a name suggestion after %s", async (_, summary) => {
+      const device = { ...candidateDevice, enabled: false, attributes: { deviceLifecycle: "CANDIDATE" } };
+      const fallback = { summary, confidence: "low", suggestedName: null, suggestedType: null,
+        suggestedCapabilities: [], sources: [], installGuide: { mode: "linkonly", content: "Local information" } };
+      mockDiscoveryFetch({ runId: "run-1", deviceId: device.deviceId, pending: false, matches: [fallback] });
+      const onApplied = vi.fn();
+      render(<DeviceDiscoveryOverlay device={device} mode="new" onClose={vi.fn()} onApplied={onApplied} />);
+
+      const button = await screen.findByRole("button", { name: "Import this device" });
+      expect(screen.getByRole("checkbox", { name: /enable immediately/i }).checked).toBe(false);
+      expect(button.disabled).toBe(false);
+      fireEvent.click(button);
+      await waitFor(() => expect(onApplied).toHaveBeenCalledOnce());
+      const writes = fetch.mock.calls.filter(([url]) => String(url).endsWith("/discovery/apply"));
+      expect(writes).toHaveLength(1);
+      expect(JSON.parse(writes[0][1].body)).toEqual({ runId: "run-1", mode: "new", fields: { enabled: false } });
+    }
+  );
+
   it("new mode does not offer type or capabilities, says how to change them, and does not send them (W-178)", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [{ ...realMatch, suggestedType: "WATER_LEAK_SENSOR" }] });
     const onApplied = vi.fn();
@@ -3714,7 +3734,7 @@ describe("DeviceDiscoveryOverlay", () => {
   it("replace mode sends type and capabilities only once a person checks them", async () => {
     mockDiscoveryFetch({ runId: "run-1", deviceId: "z2m-x", pending: false, matches: [realMatch] });
     const onApplied = vi.fn();
-    render(<DeviceDiscoveryOverlay device={candidateDevice} mode="replace" onClose={() => {}} onApplied={onApplied} />);
+    render(<DeviceDiscoveryOverlay device={{ ...candidateDevice, type: "MOTION_SENSOR" }} mode="replace" onClose={() => {}} onApplied={onApplied} />);
     await screen.findByText(realMatch.summary);
 
     const type = screen.getByRole("checkbox", { name: /type/i });

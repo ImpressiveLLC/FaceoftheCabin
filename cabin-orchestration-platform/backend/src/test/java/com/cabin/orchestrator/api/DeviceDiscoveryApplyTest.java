@@ -102,6 +102,21 @@ class DeviceDiscoveryApplyTest {
     }
 
     @Test
+    void acceptingWithoutSuggestionsKeepsTheDisabledDescriptorAndRecordsTheRun() {
+        candidate(DeviceType.TEMPERATURE_SENSOR);
+        DeviceDescriptor before = registry.descriptor("test-1").orElseThrow();
+        when(store.markApplied(eq("run-1"), any())).thenReturn(true);
+
+        var result = applyNew(Map.of("enabled", false));
+
+        assertEquals(Map.of("deviceId", "test-1", "changed", false,
+            "deviceLifecycle", DeviceLifecycleState.AVAILABLE), result);
+        assertEquals(DeviceLifecycleState.AVAILABLE, registry.lifecycleState("test-1"));
+        assertEquals(before, registry.descriptor("test-1").orElseThrow());
+        verify(store).markApplied(eq("run-1"), any());
+    }
+
+    @Test
     void manualImportWithoutChangesLeavesDisabledCandidateAvailable() {
         candidate(DeviceType.TEMPERATURE_SENSOR);
 
