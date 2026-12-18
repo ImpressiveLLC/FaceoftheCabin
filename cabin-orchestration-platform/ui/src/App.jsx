@@ -5594,7 +5594,8 @@ function DiscoverySession({ device, mode, onClose, onApplied, onRefresh, auth })
   const replacing = mode === "replace";
   const changes = replacing ? replacementChanges(device, match) : {};
   const selectedChanges = Object.fromEntries(Object.entries(changes).filter(([key]) => selectedFields[key]));
-  const nothingSelected = replacing ? !Object.keys(selectedChanges).length : !Object.values(selectedFields).some(Boolean);
+  // Import accepts the candidate even when its name and disabled state stay unchanged.
+  const nothingSelected = replacing && !Object.keys(selectedChanges).length;
 
   const apply = async () => {
     if (!match || nothingSelected || result.runId !== receipt.current || result.deviceId !== device.deviceId) return;
