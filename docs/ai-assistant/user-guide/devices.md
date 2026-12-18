@@ -42,11 +42,13 @@ Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan
 
 Generic Home candidates only. No setup or control. Refusal is silent. If signed out, sign in and retry.
 
-**After a restart my scanned printer lost its description. Why?** Undecided results are temporary. Run the scan again and choose **Use this device**. If already accepted, saved description, service type and host should survive restart. Check that it is the same device.
+**After a restart my scanned printer lost its description. Why?** Undecided results are temporary. Run the scan again. In Home, open the printer under **See > All** and choose **Use this device**. If already accepted, saved description, service type and host should survive restart. Check that it is the same device.
 
-Moves require matching service and host if present. No address editor.
+**My undecided printer disappeared after a restart?** A restart clears unsaved scan results. Run the scan again.
 
-Evidence: `NetworkScanFlow` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DeviceController.networkScan`; `MqttBridgeService.handleNetworkScanResult` (registers each result as a Home candidate of type HOME_ASSISTANT_ENTITY, discovered from "Home network scan (mDNS)").
+For accepted devices, moves require matching service and host if present. No address editor.
+
+Evidence: `NetworkScanFlow`, `DeviceController.networkScan`, `MqttBridgeService.handleNetworkScanResult`, `DeviceRegistry.registerCandidate`.
 
 ## Register a device manually
 

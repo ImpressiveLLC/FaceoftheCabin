@@ -467,6 +467,14 @@ class AskRoutingCoverageTest {
             .answeredByGuide()).isFalse();
     }
 
+    @Test
+    void undecidedPrinterAnswerDoesNotBlameAHostChange() {
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var reply = service.ask("My undecided printer disappeared after a restart", HouseholdRole.ADMINISTRATOR);
+        assertThat(reply.answeredByGuide()).isTrue();
+        assertThat(reply.answer()).contains("restart", "Run the scan again").doesNotContain("host");
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }
