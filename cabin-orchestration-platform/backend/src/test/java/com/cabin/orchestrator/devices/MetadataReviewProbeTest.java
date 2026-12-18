@@ -138,4 +138,39 @@ class MetadataReviewProbeTest {
         act(DeviceLifecycleAction.ACCEPT);
         assertNull(maker());
     }
+
+    @Test void sameTopicWithDifferentIeeeDiscardsPendingProduct() {
+        seen("mqtt", Map.of("vendor", "Old", "model", "Old-1", "ieeeAddress", "0x01"));
+        seen("mqtt", Map.of("ieeeAddress", "0x02"));
+        act(DeviceLifecycleAction.ACCEPT);
+        assertNull(maker());
+        assertNull(rows.get("fixture").model());
+    }
+
+    @Test void blankRediscoveryAfterDeferPreservesProduct() {
+        seen("mqtt", MAKER);
+        act(DeviceLifecycleAction.DEFER);
+        seen("mqtt", Map.of("vendor", " "));
+        act(DeviceLifecycleAction.ACCEPT);
+        assertEquals("Fixture Works", maker());
+    }
+
+    @Test void blankRediscoveryAfterFailurePreservesRetry() {
+        seen("mqtt", MAKER);
+        failOnce = true;
+        act(DeviceLifecycleAction.ACCEPT);
+        seen("mqtt", Map.of());
+        act(DeviceLifecycleAction.ACCEPT);
+        assertEquals("Fixture Works", maker());
+    }
+
+    @Test void failedRepublishPreservesRetry() {
+        seen("mqtt", MAKER);
+        failOnce = true;
+        act(DeviceLifecycleAction.ACCEPT);
+        failOnce = true;
+        assertThrows(IllegalStateException.class, () -> seen("mqtt", MAKER));
+        act(DeviceLifecycleAction.ACCEPT);
+        assertEquals("Fixture Works", maker());
+    }
 }

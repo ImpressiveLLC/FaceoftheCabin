@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class DeviceRegistry {
 
     // A discovery-only snapshot, never populated from a runtime report.
-    private record PendingIdentity(String adapter, String connection, Map<String, Object> fields) {}
+    private record PendingIdentity(String adapter, String connection, String ieee, Map<String, Object> fields) {}
     private final Map<String, PendingIdentity> pendingIdentities = new ConcurrentHashMap<>();
     private final Map<String, DeviceStatus> statuses = new ConcurrentHashMap<>();
     private final Map<String, DeviceDescriptor> descriptors = new ConcurrentHashMap<>();
@@ -292,19 +292,7 @@ public class DeviceRegistry {
                     existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location(),
                     prior == null ? null : prior.unknown());
             });
-            if (!isNetworkScan(desc) && lifecycle == DeviceLifecycleState.CANDIDATE) {
-                Map<String, Object> fields = new LinkedHashMap<>();
-                for (String key : List.of("vendor", "model", "manufacturer")) {
-                    if (discoveryAttributes != null && discoveryAttributes.get(key) instanceof String value
-                            && !value.isBlank() && value.length() <= 256 && value.chars().noneMatch(Character::isISOControl)) {
-                        fields.put(key, value);
-                    }
-                }
-                if (!fields.isEmpty()) pendingIdentities.put(desc.deviceId(),
-                    new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), Map.copyOf(fields)));
-            } else {
-                pendingIdentities.remove(desc.deviceId());
-            }
+            rememberIdentity(desc, discoveryAttributes, lifecycle);
             // A no-op for a still-undecided candidate with no `device` row
             // yet (see the comment above on why passive discovery doesn't
             // persist) -- upsert() only updates an existing row. Manufacturer/
@@ -358,6 +346,38 @@ public class DeviceRegistry {
             upsertMetadataIfPresent(desc.deviceId(), attributes);
             fillHomeAssistantManufacturer(desc, attributes);
         }
+    }
+
+    // A friendly MQTT topic may be reused. A blank observation is not a
+    // replacement, but a different IEEE address invalidates even a deferred retry.
+    private void rememberIdentity(DeviceDescriptor desc, Map<String, Object> attrs, DeviceLifecycleState lifecycle) {
+        String id = desc.deviceId();
+        if (isNetworkScan(desc)) {
+            pendingIdentities.remove(id);
+            return;
+        }
+        var prior = pendingIdentities.get(id);
+        String ieee = attrs == null ? null : stringAttr(attrs, "ieeeAddress");
+        if (prior != null && (!Objects.equals(desc.protocolAdapter(), prior.adapter())
+                || !Objects.equals(desc.connectionString(), prior.connection())
+                || (ieee != null && prior.ieee() != null && !ieee.equalsIgnoreCase(prior.ieee())))) {
+            pendingIdentities.remove(id);
+            prior = null;
+        }
+        if (attrs == null || (prior == null && lifecycle != DeviceLifecycleState.CANDIDATE)) return;
+        Map<String, Object> fields = new LinkedHashMap<>();
+        for (String key : List.of("vendor", "model", "manufacturer")) {
+            String value = stringAttr(attrs, key);
+            if (value != null && value.length() <= 256 && value.chars().noneMatch(Character::isISOControl)) {
+                fields.put(key, value);
+            }
+        }
+        if (prior != null) {
+            if (ieee == null) ieee = prior.ieee();
+            if (fields.isEmpty()) fields.putAll(prior.fields());
+        }
+        if (!fields.isEmpty()) pendingIdentities.put(id,
+            new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), ieee, Map.copyOf(fields)));
     }
 
     // Passive discovery cannot update a missing row. Reuse the reported identity
