@@ -101,6 +101,7 @@ public class TinyHelpdeskService {
     // Only quote a complete, single-line FAQ in an already authorized, reviewed section.
     // Never match a fragment of a longer question or suppress a second source.
     private static final Set<String> FAQ_SECTIONS = Set.of(
+        ReviewedDocumentSource.SCAN_SECTION,
         "doc:ai-assistant/user-guide/devices.md#phone-battery-and-reporting",
         "doc:ai-assistant/user-guide/devices.md#my-services-and-reset-filters",
         "doc:ai-assistant/user-guide/devices.md#source-freshness-unknown");
@@ -110,14 +111,7 @@ public class TinyHelpdeskService {
                 || node.content().contains(AskContextBuilder.TRUNCATION_NOTICE)) {
             return Optional.empty();
         }
-        String key = question.strip();
-        if (!key.endsWith("?")) key += "?";
-        String prefix = "**" + key + "** ";
-        return node.content().lines()
-            .filter(line -> line.regionMatches(true, 0, prefix, 0, prefix.length()))
-            .map(line -> line.substring(prefix.length()).replace("**", "").strip())
-            .filter(answer -> !answer.isEmpty())
-            .findFirst();
+        return ReviewedDocumentSource.exactAnswer(question, node.content());
     }
 
     private List<KnowledgeNode> retrieveRelevant(String question) {

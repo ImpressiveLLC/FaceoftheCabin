@@ -38,13 +38,17 @@ Evidence: `ZigbeePairingFlow`, `pairingRefusedMessage` in [App.jsx](../../../cab
 
 ## Scan for WiFi devices at Home
 
-Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. Keep Home's phone collector running. It scans only Home's WiFi for 4 minutes 14 seconds, even if you select the cabin. Connect your printer, TV, speaker or HomeKit or Matter accessory to WiFi. No pairing mode needed.
+Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan**. Home's phone collector must run. It scans only Home WiFi for 4 minutes 14 seconds, even from Cabin. Connect printers, TVs, speakers, HomeKit or Matter devices to WiFi. No pairing needed.
 
-The scan lists generic Home candidates without setting up or controlling them. A refused scan shows no error. If signed out, sign in and retry.
+Generic Home candidates only. No setup or control. Refusal is silent. If signed out, sign in and retry.
 
-For a newly scanned device, **Use this device** saves available details (description, service type and host). Run the scan again after a restart to find undecided devices. A scan follows a moved device only if its service and any host still match. There is no address editor.
+**After a restart my scanned printer lost its description. Why?** Undecided results are temporary. Run the scan again. In Home, open the printer under **See > All** and choose **Use this device**. If already accepted, saved description, service type and host should survive restart. Check that it is the same device.
 
-Evidence: `NetworkScanFlow` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DeviceController.networkScan`; `MqttBridgeService.handleNetworkScanResult` (registers each result as a Home candidate of type HOME_ASSISTANT_ENTITY, discovered from "Home network scan (mDNS)").
+**My undecided printer disappeared after a restart?** A restart clears unsaved scan results. Run the scan again.
+
+For accepted devices, moves require matching service and host if present. No address editor.
+
+Evidence: `NetworkScanFlow`, `DeviceController.networkScan`, `MqttBridgeService.handleNetworkScanResult`, `DeviceRegistry.registerCandidate`.
 
 ## Register a device manually
 

@@ -282,7 +282,7 @@ open it and it then asks you to log in, that's expected too as of
 
 As an administrator, open **Devices > See > All** and select the device. **Use this device** saves it as Available. If you import after a lookup, leave the enable option off to keep the device inactive. You can keep the existing name even if the lookup service is unavailable.
 
-For a new Home WiFi scan, confirm before restarting or run the scan again afterward. The hub keeps reported description, host and service type when available. A matching name alone cannot prove a replacement is the same device.
+For a new Home WiFi scan, confirm before restarting or run the scan again afterward. After acceptance, the hub keeps the reported description, host and service type when available. A matching name alone cannot prove a replacement is the same device.
 
 Open **Change > Re-check device info** to review suggestions. Select only the settings you want to change. A disabled choice may be unsupported or already match. If a saved Zigbee product cannot be identified, wait for the bridge to report it again. A label alone stays local and does not trigger a web search.
 

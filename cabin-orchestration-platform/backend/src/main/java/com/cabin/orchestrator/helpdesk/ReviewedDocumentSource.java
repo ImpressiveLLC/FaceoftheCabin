@@ -37,6 +37,18 @@ import java.util.regex.Pattern;
  */
 @Component
 public class ReviewedDocumentSource {
+    static final String SCAN_SECTION = "doc:ai-assistant/user-guide/devices.md#scan-for-wifi-devices-at-home";
+
+    static Optional<String> exactAnswer(String question, String content) {
+        String key = question.strip();
+        if (!key.endsWith("?")) key += "?";
+        String prefix = "**" + key + "** ";
+        return content.lines()
+            .filter(line -> line.regionMatches(true, 0, prefix, 0, prefix.length()))
+            .map(line -> line.substring(prefix.length()).replace("**", "").strip())
+            .filter(answer -> !answer.isEmpty())
+            .findFirst();
+    }
 
     private static final Logger log = LoggerFactory.getLogger(ReviewedDocumentSource.class);
 

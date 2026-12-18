@@ -116,6 +116,21 @@ public class AskContextBuilder {
             documents.addAll(added);
             remaining -= added.stream().mapToInt(d -> d.content().length()).sum();
         }
+        // Only a whole reviewed scan question can disambiguate onboarding from
+        // device management. Leave scoring, permissions and all other ties intact.
+        if (role == HouseholdRole.ADMINISTRATOR && nodes.isEmpty()
+                && selected.stream().anyMatch(c -> "device_add".equals(c.category().id()))
+                && selected.stream().allMatch(c -> "device_add".equals(c.category().id())
+                    || "device_management".equals(c.category().id()))) {
+            for (var document : documents) {
+                if (ReviewedDocumentSource.SCAN_SECTION.equals(document.entityRef())
+                        && !document.content().contains(TRUNCATION_NOTICE)
+                        && ReviewedDocumentSource.exactAnswer(question, document.content()).isPresent()) {
+                    documents = List.of(document);
+                    break;
+                }
+            }
+        }
         log.info("AskContextBuilder: categories {} -> {} KnowledgeNodes, {} document sections ({} chars){}",
             selected.stream().map(c -> c.category().id()).toList(), nodes.size(), documents.size(),
             documents.stream().mapToInt(d -> d.content().length()).sum(),
