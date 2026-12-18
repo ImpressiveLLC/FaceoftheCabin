@@ -19,6 +19,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DeviceRegistry {
 
+    // A discovery-only snapshot, never populated from a runtime report.
+    private record PendingIdentity(String adapter, String connection, Map<String, Object> fields) {}
+    private final Map<String, PendingIdentity> pendingIdentities = new ConcurrentHashMap<>();
     private final Map<String, DeviceStatus> statuses = new ConcurrentHashMap<>();
     private final Map<String, DeviceDescriptor> descriptors = new ConcurrentHashMap<>();
     private final Map<String, ProtocolAdapter> adapters = new ConcurrentHashMap<>();
@@ -289,6 +292,19 @@ public class DeviceRegistry {
                     existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location(),
                     prior == null ? null : prior.unknown());
             });
+            if (!isNetworkScan(desc) && lifecycle == DeviceLifecycleState.CANDIDATE) {
+                Map<String, Object> fields = new LinkedHashMap<>();
+                for (String key : List.of("vendor", "model", "manufacturer")) {
+                    if (discoveryAttributes != null && discoveryAttributes.get(key) instanceof String value
+                            && !value.isBlank() && value.length() <= 256 && value.chars().noneMatch(Character::isISOControl)) {
+                        fields.put(key, value);
+                    }
+                }
+                if (!fields.isEmpty()) pendingIdentities.put(desc.deviceId(),
+                    new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), Map.copyOf(fields)));
+            } else {
+                pendingIdentities.remove(desc.deviceId());
+            }
             // A no-op for a still-undecided candidate with no `device` row
             // yet (see the comment above on why passive discovery doesn't
             // persist) -- upsert() only updates an existing row. Manufacturer/
@@ -347,27 +363,19 @@ public class DeviceRegistry {
     // Passive discovery cannot update a missing row. Reuse the reported identity
     // once a person saves that candidate, never replaying it onto another endpoint.
     private void saveCandidateDecision(DeviceLifecycleRecord record) {
-        DeviceDescriptor next = record.descriptor();
-        String id = next.deviceId();
-        DeviceDescriptor prior = descriptors.get(id);
-        DeviceStatus candidate = statuses.get(id);
-        boolean sameCandidate = prior != null && candidate != null
-            && (lifecycleState(id) == DeviceLifecycleState.CANDIDATE
-                || record.lifecycleState() == DeviceLifecycleState.AVAILABLE)
-            && Objects.equals(prior.protocolAdapter(), next.protocolAdapter())
-            && Objects.equals(prior.connectionString(), next.connectionString())
-            && !isNetworkScan(prior);
         lifecycleStore.save(record);
         applyPersistedRecord(record);
-        if (sameCandidate) fillAcceptedIdentity(next, candidate);
+        fillAcceptedIdentity(record.descriptor());
     }
 
-    // Called under the same device lock as discovery. An old status snapshot may
-    // fill a gap, never replace newer metadata. The lifecycle save already succeeded.
-    private void fillAcceptedIdentity(DeviceDescriptor device, DeviceStatus status) {
-        if (status == null || isNetworkScan(device)) return;
+    // Called under the same device lock as discovery. Retry only the observation
+    // for the accepted endpoint, never attributes copied from a runtime writer.
+    private void fillAcceptedIdentity(DeviceDescriptor device) {
         String id = device.deviceId();
-        var attrs = status.attributes();
+        PendingIdentity pending = pendingIdentities.remove(id);
+        if (pending == null || !Objects.equals(device.protocolAdapter(), pending.adapter())
+                || !Objects.equals(device.connectionString(), pending.connection())) return;
+        var attrs = pending.fields();
         String vendor = stringAttr(attrs, "vendor");
         String model = stringAttr(attrs, "model");
         try {
@@ -388,6 +396,7 @@ public class DeviceRegistry {
             }
             if (oldMaker == null) fillHomeAssistantManufacturer(device, attrs);
         } catch (RuntimeException failure) {
+            pendingIdentities.put(id, pending);
             org.slf4j.LoggerFactory.getLogger(DeviceRegistry.class).warn(
                 "Device saved but identity enrichment failed ({}). Retry acceptance or rediscover.",
                 failure.getClass().getSimpleName());
@@ -744,13 +753,13 @@ public class DeviceRegistry {
                 throw new IllegalStateException("Only previously exposed devices need to return to review");
             }
             if (current == target) {
-                if (action == DeviceLifecycleAction.ACCEPT) fillAcceptedIdentity(existing, statuses.get(deviceId));
+                if (action == DeviceLifecycleAction.ACCEPT) fillAcceptedIdentity(existing);
                 return new LifecycleChangeResult(false, target);
             }
             // "Use this device" on one already in use is satisfied: a stale review screen must not unassign and
             // disable it (W-235). Unassigning stays with DEFER and IGNORE.
             if (action == DeviceLifecycleAction.ACCEPT && current == DeviceLifecycleState.ASSIGNED) {
-                fillAcceptedIdentity(existing, statuses.get(deviceId));
+                fillAcceptedIdentity(existing);
                 return new LifecycleChangeResult(false, current);
             }
 

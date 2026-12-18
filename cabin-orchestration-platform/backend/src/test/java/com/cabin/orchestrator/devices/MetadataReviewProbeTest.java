@@ -119,4 +119,23 @@ class MetadataReviewProbeTest {
         act(DeviceLifecycleAction.ACCEPT);
         assertNull(rows.get("fixture").model());
     }
+
+    @Test void replacementCannotRetryTheOldEndpointsIdentity() {
+        seen("mqtt", MAKER);
+        DeviceStatus old = registry.get("fixture");
+        registry.registerConfiguredDevice(new DeviceDescriptor("fixture", "New", DeviceType.MOTION_SENSOR,
+            Set.of(DeviceCapability.PRESENCE), "mqtt", "other/topic", true, "cabin"));
+        registry.update(old);
+        act(DeviceLifecycleAction.ACCEPT);
+        assertNull(maker());
+        assertNull(rows.get("fixture").model());
+    }
+
+    @Test void runtimeValuesCannotCreateDiscoveryMetadata() {
+        seen("mqtt", Map.of());
+        registry.update(new DeviceStatus("fixture", DeviceType.MOTION_SENSOR, "Fixture", "ONLINE",
+            java.time.Instant.now(), MAKER, "cabin"));
+        act(DeviceLifecycleAction.ACCEPT);
+        assertNull(maker());
+    }
 }
