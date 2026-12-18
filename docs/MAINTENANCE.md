@@ -6,6 +6,12 @@ The backend saves bounded description, service type and host values in existing 
 
 A deliberate endpoint replacement clears old scan fields using blank values in the merged config. The backend hides those blanks from status. After rollback older versions may show blank rows, and will no longer guard against conflicting scans. Preserve device history and config. Revert any dependent guide change first, then follow normal backend rollback and repeat [QA](QA.md#w-17-network-scan-identity).
 
+### Product identity and re-check
+
+Acceptance can fill manufacturer and model from discovery. Cold lookup needs a complete Zigbee pair observed together and bound to the accepted endpoint. Legacy or unproven rows wait for rediscovery. Never backfill from labels or combine partial identities. Missing suggestions can be expected. Check the integration source and endpoint before re-checking. A display label alone supplies local context only.
+
+Deploy the matching discovery service, backend and UI. Existing config storage is reused. No new secret, install parameter, training run or data migration is needed. For rollback revert guide changes first, then restore matching components. Keep registry data. Older clients may offer unsupported fields and older backends lack the replacement guards. Repeat the [re-check tests](QA.md#re-check-after-restart).
+
 ## Doc 27 incoming environmental equipment
 
 The [canonical build plan](hardware/doc27-environmental-nodes.md#setup-maintenance-and-acceptance)
