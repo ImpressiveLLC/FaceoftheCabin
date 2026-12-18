@@ -278,6 +278,27 @@ open it and it then asks you to log in, that's expected too as of
 
 ---
 
+## Find a device and follow a phone battery
+
+Open **Devices > See** and check the location. A fresh browser starts on **Active**, which keeps enabled equipment visible even when offline, along with services in alarm.
+
+- **Missing a device?** Choose **All** to include services, disabled devices and candidates. Expand a long group with **Show all** or search by name. Search pauses ordinary filters. For a device you put aside or removed, turn on **Review previously exposed**.
+- **Missing updates?** Choose **Not reporting** for enabled devices and services that are offline, unavailable, waiting for a first report or late for a check-in. An unknown state or no schedule alone does not mean failure. Reloading returns this view to **Active**.
+- **Too many rows?** Group by **Equipment** to see related services together or **Measurement** to compare similar readings. This browser remembers custom filters across sign-ins. **Reset Filters** clears search and review and restores Active and Type grouping. It leaves your layout and personal services alone.
+
+### Follow a reading on this browser
+
+1. Sign in and choose the location. In **Devices > See > All**, open the phone's battery percentage sensor and choose **Add to my Monitoring**. Or open **Add a service to my Monitoring** below that location's Monitoring tiles, search for the sensor and choose **Add**.
+2. Look under **Monitoring > See > My services**. To undo the choice, use **Remove** there or **Remove from my Monitoring** in the device details. This leaves the device, shared tiles, alerts and history alone.
+
+**No Add button?** Look for an assigned, enabled Home Assistant sensor with a unit. Supported readings include battery percentage, voltage, current, atmospheric pressure, data size and data rate. A battery field on another device does not qualify. If the phone sensor is missing, check whether Home Assistant exposes it and whether it has been set up in Devices. Following a reading cannot enroll a phone or enable a sensor.
+
+**Who can see it?** This browser saves only the selected device IDs, separately for each signed-in account and location. The list does not sync. Signing out hides it until you return. Guest and demo links hide it too. Anyone using your open session can see it. Removing a selection does not restrict access to the underlying reading.
+
+**How do I start over?** Remove selections individually. Clearing site data also erases other local preferences and can sign you out. If saving fails, check that the browser allows site storage. If the option is missing even for an eligible sensor, use a secure connection in a current browser.
+
+**Is the number current?** A check-in tells you the hub heard from Home Assistant. Even a recent **Last seen** can accompany a cached value. **Source freshness unknown** means the app cannot date the measurement. Treat **Last known** or a reading shown during **Refresh failed** as historical. The app retries automatically. **Unavailable** means no usable reading. A real **0%** still displays as zero.
+
 ## Sensor History: seeing a spike inside one day
 
 Monitoring > Sensor History has a **Resolution** control: 1 day (the default), 1 hour,

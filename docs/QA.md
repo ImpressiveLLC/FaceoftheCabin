@@ -1,5 +1,34 @@
 # QA / Testing
 
+## W-252 device discovery, personal services and HA report evidence
+
+[User steps](USER_GUIDE.md#find-a-device-and-follow-a-phone-battery) cover [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953). [#954](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/954) captures internal Home Assistant (HA) entity report time. Use synthetic accounts, devices and responses only. These checks need no hub, phone, credentials or model.
+
+**Offline regression** requires installed UI dependencies, Chromium and cached Maven artifacts.
+
+- In `cabin-orchestration-platform/ui`, run `npm test -- DeviceManagerFilters MyServices KpiFreshness pollGate monitoringPreferences` and `npm run test:layout -- device-services.spec.js`. The browser fixture follows and removes a battery service at 390 and 1280 px.
+- In `cabin-orchestration-platform/backend`, with the repository docs present, run `mvn -o -B "-Dtest=Ask*Test,ContextMapWiringTest,GuideAudienceLinesTest,ReviewedDocumentSourceTest,HomeAssistantReportEvidenceTest,DeviceCatalogParityTest" test`. Check for skips. Inspect `target/c1-s1-delivery-report.json` for whole sections, audience leaks and budget overruns and `target/c2-coverage-report.json` for missing deliveries.
+
+**Acceptance checks** combine automated tests and synthetic spot checks.
+
+| Exercise | Expected result |
+|---|---|
+| Switch between See and Change, search, clear, review previous devices, then reset | Active retains offline hardware and alarming services. All reveals candidates and services. Search pauses filters within the location, while review stays restricted. Not reporting includes enabled services with missed reports and excludes unknown or unscheduled alone. Reloading Not reporting returns to Active. Reset Filters restores Active and Type without clearing layout or personal services. |
+| Group, expand and reorder a filtered list | Same-name equipment stays separate by identity. Measurement uses device class. Missing grouping data falls back to type. Hidden rows survive. |
+| Follow an assigned, enabled HA battery percentage sensor, reload, switch account and location, then remove | Only the original account, location and browser show the choice. No personal list on guest, demo or signed-out views. A battery attribute alone offers no Add. No enrollment or shared write. A blocked save reports failure. Verify the choice survives reload with storage available. |
+| Return zero, invalid values, late status and a failed refresh, then recover | Zero remains 0%, invalid is Unavailable, late is Last known. A refresh warning remains until recovery. An on-time check-in cannot establish sample age. |
+| Replay bulk discovery and individual HA reads with unchanged values | Only top-level `last_reported` supplies internal time. Never substitute `last_changed`, `last_updated` or the hub poll. Invalid, missing, future, restored or unavailable results give unknown. Delayed responses cannot restore older evidence. Omitted entities may retain historical status. Nested attributes keep their prior behavior. A report-time-only change adds no public status field, event or workflow trigger. |
+
+**Ask retrieval.** The read-only docs mount must contain the revised [device guide](ai-assistant/user-guide/devices.md). `ReviewedDocumentSource` reads mapped headings on demand and checks file time and size. The general user guide is outside that allowlist. No training, embedding job or knowledge-node import is needed. Keep headings and audience lines aligned with [the context map](ai-assistant/rag/context-fixtures-r2.json) and its backend resource copy.
+
+Use the empty knowledge repository from `AskRoutingCoverageTest` with `AskContextBuilder.buildContext` for household and administrator roles. "I can't find my phone battery" should deliver the filter section with **Add to my Monitoring**. "What does Last seen mean?" should deliver the health section with **Source freshness unknown**. Check whole sections within 6,000 characters and exclude administrator removal instructions from household results. This tests retrieval only.
+
+**Open routing gaps at `293c9ef3`.** Retest these prompts for both roles when routing changes. The current harness does not establish answer quality.
+
+- "How do I add my phone battery to Monitoring?", "How do I remove a service from My services?" and "What does Not reporting mean?" return no reviewed sections.
+- "Why is Source freshness unknown?" retrieves general Ask help.
+- "How do I reset device filters?" retrieves no household section and sends administrators to alerts.
+
 ## W-162 Home Assistant publication gate
 
 Contract, limits and pre-deploy conditions: [implementation note](governance/proposals/2026-12-05-w162-implementation.md).

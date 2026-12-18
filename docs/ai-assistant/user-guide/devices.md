@@ -1,6 +1,6 @@
 # Devices: add, review, change and remove
 
-Audience: household members and administrators; each section names its own audience. Source-reviewed at `main` on 2026-10-31 against the app's screens and the backend code named in each Evidence line. Nothing below was run on the hub (`NOT_RUN`), so it describes what the code does, not what a particular hub shows today. Anything that depends on how the hub is set up is marked "host setting".
+Audience: household members and administrators; each section names its own audience. Originally reviewed on 2026-10-31. Device filters, personal services and Home Assistant report times were checked against `293c9ef3` on 2026-12-18. Nothing below was run on the hub (`NOT_RUN`), so it describes what the code does, not what a particular hub shows today. Anything that depends on how the hub is set up is marked "host setting".
 
 ## Where devices are managed
 
@@ -24,7 +24,7 @@ Audience: household. Every device is in one of five states. The State filter and
 | Saved for later | Someone chose **Not now**. Kept for a later decision, hidden from the normal list and from Monitoring, and not checked or commanded. Find it with **Review previously exposed**. |
 | Ignored | Someone chose **Ignore**, or removed the device. Hidden the same way, with its data kept. |
 
-**A new device showed up, what do I do?** Open it in See. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name; nothing changes until you confirm. Importing from there keeps the device's type and capabilities, even when the lookup shows suggested ones. To change them, import first, then use **Re-check device info** in Change and tick Type or Capabilities. A decision is saved; an undecided candidate found by pairing or scanning is not, so after a hub restart it appears again only when its integration next reports it.
+**A new device showed up, what do I do?** Choose All in See and open it. The "New device candidate" card offers **Use this device** (moves it to Available), **Not now** (Saved for later), **Ignore**, and **Review details without deciding** (opens Change without making a decision). **Recognize this device** looks the device up and proposes a name; nothing changes until you confirm. Importing from there keeps the device's type and capabilities, even when the lookup shows suggested ones. To change them, import first, then use **Re-check device info** in Change and tick Type or Capabilities. A decision is saved; an undecided candidate found by pairing or scanning is not, so after a hub restart it appears again only when its integration next reports it.
 
 Evidence: `DeviceLifecycleState`, `DeviceLifecycleAction` (ACCEPT to AVAILABLE, DEFER to DEFERRED, IGNORE to IGNORED, REVIEW to CANDIDATE), `DeviceRegistry.applyLifecycleAction` (every decision leaves the device disabled) and `saveConfiguration` (a saved change moves Available to Assigned; enabling a candidate assigns it), `DeviceHealthMonitor.getCheckinDetails`; `LIFECYCLE_LABELS` and `DmDeviceDetail` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx).
 
@@ -70,20 +70,17 @@ Evidence: `DmRemoveView` in [App.jsx](../../../cabin-orchestration-platform/ui/s
 
 ## Find a device: filters, groups and layout
 
-Audience: household. The toolbar in See and Change controls what is listed. Filter choices are remembered in this browser only.
+Audience: household. In **Devices > See** or **Change**, check the location. A fresh browser opens on **Active** (enabled hardware, even offline, plus services in alarm). **All** includes candidates and services. **Not reporting** lists enabled devices and services that are offline, unavailable, awaiting a first report or late for a check-in. An unknown state or missing schedule alone does not qualify.
 
-- **Parent devices only** hides a device's services (the Home Assistant entities listed underneath a Zigbee device) and shows only the top-level devices.
-- **State** chooses which of Candidates, Available, Assigned, Saved for later and Ignored are listed. The default is Candidates, Available and Assigned. Saved for later and Ignored devices are fetched only while **Review previously exposed** is ticked.
-- **Kind** narrows to Battery devices, Wired / mains devices or Services / data.
-- **Imported from** appears only when a SmartThings or Ring device exists, and shows one platform's devices.
-- **Review previously exposed** lists removed and "Not now" devices, and while ticked it ignores the other filters.
-- **Reset Filters** puts Group (Type), Parent devices only, State, Kind, Imported from and Review previously exposed back to their defaults.
-- **Group** sorts the list into sections by None, Type, Source, Room, Status, Lifecycle or Workflow. Grouping by Lifecycle always shows every state. **Collapse all** / **Expand all** fold every section. A section holding a device in alarm cannot be collapsed, on purpose.
-- In See, **Layout: Side-by-side** / **Layout: Stacked** switches the section layout, and **Reorder** lets you drag devices (press **Done** when finished). Alarm devices stay pinned at the top and Ignored ones at the bottom.
+**Can't find my phone battery?** Sign in, choose **See > All**, open the assigned, enabled Home Assistant battery percentage sensor and press **Add to my Monitoring**. A battery attribute on another device does not qualify. This follows an existing reading without enrolling or enabling the phone. Undo with **Remove** in **Monitoring > See > My services**. Only device IDs are saved per signed-in account, location and browser. Guest, demo and signed-out views hide the list. Anyone using your signed-in screen can see it.
 
-**I can't find a device I added.** Check the State filter first, and tick **Review previously exposed** for a "Not now" or removed device; then Parent devices only, Kind and Imported from, and the selected location. "No devices match this view." means a filter is hiding them; **Reset Filters** clears it.
+- Press **/** to search across states and kinds. Escape restores filters. **Review previously exposed** restricts results to Saved for later and Ignored.
+- **Parent devices only** hides linked services. **State** defaults to Candidates, Available and Assigned. **Kind** filters battery, wired or service rows. **Imported from** filters by platform.
+- **Group** by Equipment (Home Assistant hardware or linked parent) or Measurement (sensor class). Both fall back to Type. Lifecycle ignores State and parent filters. Other options include None, Source, Room, Status and Workflow.
+- In See, switch layouts or use **Reorder** then **Done**. **Collapse all** keeps alarms visible. Alarms stay first and ignored rows last.
+- Custom filters persist in this browser across accounts. **Reset Filters** clears search and review and restores Active, Type and default filters. It keeps the layout and My services.
 
-Evidence: Device Manager toolbar, `LIFECYCLE_FILTER_OPTIONS`, `DEFAULT_LIFECYCLE_FILTER`, `filterDeviceManagerDevices`, `importedFromOptions`, `groupDevices` in [App.jsx](../../../cabin-orchestration-platform/ui/src/App.jsx); `DEVICE_KIND_OPTIONS` in [deviceKinds.js](../../../cabin-orchestration-platform/ui/src/deviceKinds.js).
+Evidence: [Device Manager](../../../cabin-orchestration-platform/ui/src/App.jsx), [device kinds](../../../cabin-orchestration-platform/ui/src/deviceKinds.js) and [My services](../../../cabin-orchestration-platform/ui/src/MyServices.jsx).
 
 ## Rename a device or set its room and area
 
@@ -143,7 +140,7 @@ Evidence: `OnTheWayButton`, `mechRoomTemperature` and the My Places "On the Way"
 
 ## Why a device says not responding, late or has a blank card
 
-Audience: household. The badge on a device comes from its check-ins, not from a live test. Open the device in See: **Last seen** shows its last report, and "Why is this status shown?" gives the reason and how long the app waits.
+Audience: household. The badge on a device comes from its check-ins, not from a live test. Open the device in See: **Last seen** shows the last contact (for Home Assistant, the hub poll), and "Why is this status shown?" gives the reason and how long the app waits.
 
 | Badge | Meaning |
 |---|---|
@@ -161,7 +158,9 @@ Usual intervals: mains-powered Zigbee devices 10 minutes, battery Zigbee sensors
 
 **Where the interval comes from.** Zigbee2MQTT discovery gives a battery device its own 26-hour interval. Every other device gets the built-in default for its kind. Adding or editing a device does not look the interval up online. A signed-in person can set **Expected report interval** on the device's edit screen; it decides how long a reading may be called current, not when the device is called late, and for leak, valve, lock, CO and smoke devices it cannot be longer than their usual interval. A built-in default never counts as proof that a reading is current. **Recognize this device** is optional and proposes details such as a name and type; it does not return a check-in interval.
 
-**What Last seen means for a Home Assistant device.** It is when the app last read the entity from Home Assistant, normally about every minute, not when the sensor last measured. A Home Assistant device can look on schedule while its source has stopped reporting. Check the integration in Home Assistant when a value looks frozen.
+**Why is my Home Assistant reading frozen even with a recent Last seen?** The hub normally polls about once a minute. Home Assistant can report the same cached value. Home Assistant records when an entity reports, even if the value stays the same. The hub keeps that time internal when available. Neither time dates the measurement. Check the source integration in Home Assistant.
+
+In **My services**, **Source freshness unknown** means the sample age is unverified. Treat **Last known** as historical when the device is not online or a check-in is late or missed. **Refresh failed** means readings and statuses may be out of date until the automatic retry succeeds. **Unavailable** is different from a valid 0%.
 
 For a blank card, a card listed twice or power shown as unknown, see [A Zigbee plug or sensor is listed twice](maintenance.md#a-zigbee-plug-or-sensor-is-listed-twice-charts-twice-or-shows-power-as-unknown-w-88-2026-10-21).
 
