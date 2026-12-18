@@ -352,15 +352,39 @@ public class DeviceRegistry {
         DeviceDescriptor prior = descriptors.get(id);
         DeviceStatus candidate = statuses.get(id);
         boolean sameCandidate = prior != null && candidate != null
-            && lifecycleState(id) == DeviceLifecycleState.CANDIDATE
+            && (lifecycleState(id) == DeviceLifecycleState.CANDIDATE
+                || record.lifecycleState() == DeviceLifecycleState.AVAILABLE)
             && Objects.equals(prior.protocolAdapter(), next.protocolAdapter())
             && Objects.equals(prior.connectionString(), next.connectionString())
             && !isNetworkScan(prior);
         lifecycleStore.save(record);
         applyPersistedRecord(record);
-        if (sameCandidate) {
-            upsertMetadataIfPresent(id, candidate.attributes());
-            fillHomeAssistantManufacturer(next, candidate.attributes());
+        if (sameCandidate) fillAcceptedIdentity(next, candidate);
+    }
+
+    // Called under the same device lock as discovery. An old status snapshot may
+    // fill a gap, never replace newer metadata. The lifecycle save already succeeded.
+    private void fillAcceptedIdentity(DeviceDescriptor device, DeviceStatus status) {
+        if (status == null || isNetworkScan(device)) return;
+        String id = device.deviceId();
+        var attrs = status.attributes();
+        String vendor = stringAttr(attrs, "vendor");
+        String model = stringAttr(attrs, "model");
+        try {
+            if (vendor != null || model != null) {
+                var stored = deviceRepository.find(id);
+                if (stored.map(DeviceMetadata::manufacturer).filter(v -> !v.isBlank()).isPresent()) vendor = null;
+                if (stored.map(DeviceMetadata::model).filter(v -> !v.isBlank()).isPresent()) model = null;
+                if (vendor != null || model != null) {
+                    deviceRepository.upsertDiscovered(id, new DeviceMetadata(
+                        vendor, model, null, Instant.now(), null, null, "system", null, 0));
+                }
+            }
+            fillHomeAssistantManufacturer(device, attrs);
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(DeviceRegistry.class).warn(
+                "Device saved but identity enrichment failed ({}). Retry acceptance or rediscover.",
+                failure.getClass().getSimpleName());
         }
     }
 
@@ -713,7 +737,10 @@ public class DeviceRegistry {
             if (action == DeviceLifecycleAction.REVIEW && !current.isPreviouslyExposed()) {
                 throw new IllegalStateException("Only previously exposed devices need to return to review");
             }
-            if (current == target) return new LifecycleChangeResult(false, target);
+            if (current == target) {
+                if (action == DeviceLifecycleAction.ACCEPT) fillAcceptedIdentity(existing, statuses.get(deviceId));
+                return new LifecycleChangeResult(false, target);
+            }
             // "Use this device" on one already in use is satisfied: a stale review screen must not unassign and
             // disable it (W-235). Unassigning stays with DEFER and IGNORE.
             if (action == DeviceLifecycleAction.ACCEPT && current == DeviceLifecycleState.ASSIGNED) {
