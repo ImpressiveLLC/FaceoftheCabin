@@ -17,6 +17,8 @@ shadow mode deferred. POC2 specification below remains pending implementation.
 This file gives Codex full context for every session — on any machine,
 at any location.
 
+Before READY and after release, follow [Increment closeout](docs/DEFINITION_OF_DONE.md#increment-closeout). On resuming work, check the last linked record for unfinished verification before taking the next feature.
+
 **Canonical repo:** `https://github.com/ImpressiveLLC/FaceoftheCabin`
 (Previously `smrekarfamilia-sudo/FaceoftheCabin` — always use the ImpressiveLLC URL.)
 

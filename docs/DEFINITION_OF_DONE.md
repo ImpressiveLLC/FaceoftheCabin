@@ -30,6 +30,19 @@ Nate, 2026-12-18. Each owner (Codex, Cowork or Code) pauses at the end of each i
 
 For minor internal or CI maintenance, the Git change and check results can be the release note. Update the runbook whenever install, operation, failure handling or recovery changes.
 
+### Reusable closeout record
+
+Use one PR comment or sign-off. Update it after deployment and link it from the board. Group unaffected areas with a short reason. If the head changes, recheck affected evidence against the new revision.
+
+| Check | Evidence to record |
+|---|---|
+| Scope | Requirement, PR, reviewed head, merge revision, owner and verifier |
+| Readiness | Regression and CI results, documentation and release note links, ontology and Ask impact, installation and recovery checks |
+| Delivery | Deployment and live checks by affected component, audience and result. Record human acceptance separately. |
+| Decision | READY for review, HOLD with gap, owner and next check, or CLOSED with evidence |
+
+The verifier checks the linked artifacts against the revision and calls out discrepancies. A passing job for one component cannot close another component. On a handoff, the next owner reads back open checks and timing.
+
 ## 1. Git is reconciled — one source of truth, no drift
 
 - [ ] Every local clone that gets worked in is either current with
