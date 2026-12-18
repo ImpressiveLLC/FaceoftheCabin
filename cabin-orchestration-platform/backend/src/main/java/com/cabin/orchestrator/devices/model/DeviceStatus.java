@@ -20,7 +20,12 @@ public record DeviceStatus(
     // Internal HA entity report evidence only. Never a measurement timestamp or a check-in.
     @JsonIgnore HaEntityReport haEntityReport
 ) {
-    public record HaEntityReport(String entityId, Instant reportedAt) {}
+    // A null timestamp still carries the request order so a delayed response cannot fill the gap.
+    public record HaEntityReport(String entityId, Instant reportedAt, long poll) {
+        public HaEntityReport unknown() {
+            return reportedAt == null ? this : new HaEntityReport(entityId, null, poll);
+        }
+    }
 
     // A status may have been assembled before a reconfiguration. A shared device ID alone
     // cannot establish that the report belongs to the current HA entity.

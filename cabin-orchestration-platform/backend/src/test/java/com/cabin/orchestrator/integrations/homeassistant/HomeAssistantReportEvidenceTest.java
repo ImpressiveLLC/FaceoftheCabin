@@ -9,6 +9,8 @@ import com.cabin.orchestrator.events.CabinEvent;
 import com.cabin.orchestrator.kafka.EventPublisher;
 import com.cabin.orchestrator.presence.PresenceService;
 import com.cabin.orchestrator.presence.PresenceSignalRegistry;
+import com.cabin.orchestrator.workflow.JdbcWorkflowRuleStore;
+import com.cabin.orchestrator.workflow.WorkflowRuleService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -150,9 +154,11 @@ class HomeAssistantReportEvidenceTest {
             assertNotNull(poll(bulk, valid).haLastReportedAt());
             var observed = poll(bulk, bad);
             assertNull(observed.haLastReportedAt());
-            assertFalse(observed.attributes().containsKey("haLastReportedAt"));
-            assertFalse(observed.attributes().containsKey("haEntityReport"));
-            assertFalse(observed.attributes().containsKey("last_reported"));
+            if (fault.equals("spoof")) {
+                assertEquals(REPORT, observed.attributes().get("haLastReportedAt"));
+                assertEquals(Map.of(), observed.attributes().get("haEntityReport"));
+                assertEquals(REPORT, observed.attributes().get("last_reported"));
+            }
             assertEquals(Instant.parse(REPORT), poll(bulk, valid).haLastReportedAt());
         }
     }
@@ -204,9 +210,67 @@ class HomeAssistantReportEvidenceTest {
         for (boolean bulk : List.of(false, true)) {
             var observed = poll(bulk, body);
             assertEquals(Instant.parse(REPORT), observed.haLastReportedAt());
-            assertFalse(observed.attributes().containsKey("haLastReported"));
-            assertFalse(observed.attributes().containsKey("last_reported"));
+            assertEquals("fake", observed.attributes().get("haLastReported"));
+            assertEquals("2020-01-01T00:00:00Z", observed.attributes().get("last_reported"));
+            var json = new ObjectMapper().findAndRegisterModules().valueToTree(observed);
+            assertEquals("fake", json.path("attributes").path("haLastReported").asText());
+            assertFalse(json.has("haEntityReport"));
         }
+    }
+
+    @Test void nestedAttributeChangesRetainExistingWorkflowInputButCannotSupplyEvidence() {
+        var body = entity("invalid").replace("\"battery\"", "\"battery\",\"last_reported\":\"raw A\"");
+        poll(true, body);
+        var status = poll(true, body.replace("raw A", "raw B"));
+        assertNull(status.haLastReportedAt());
+        assertEquals("raw B", status.attributes().get("last_reported"));
+        assertEquals(1, published.size());
+        assertEquals("raw B", published.getFirst().payload().get("last_reported"));
+        var rules = mock(JdbcWorkflowRuleStore.class);
+        new WorkflowRuleService(rules, null, registry, null, null).evaluate(published.getFirst());
+        verify(rules).findByTrigger("trigger_ha_entity_state_changed", ID);
+        verifyNoMoreInteractions(rules);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void requestStartedBeforeANewerUnknownCannotRestoreEvidenceEvenIfItFinishesLast(boolean bulk) {
+        var server = MockRestServiceServer.bindTo((RestTemplate) ReflectionTestUtils.getField(adapter, "rest")).build();
+        server.expect(requestTo(bulk ? URL : URL + "/" + ENTITY)).andRespond(request -> {
+            assertNull(poll(true, entity("invalid")).haLastReportedAt());
+            String old = entity(REPORT);
+            return withSuccess(bulk ? "[" + old + "]" : old, MediaType.APPLICATION_JSON).createResponse(request);
+        });
+        if (bulk) discovery.discoverLocation("cabin");
+        else registry.update(registry.activeFetch(ID).orElseThrow());
+        server.verify();
+        assertNull(registry.get(ID).haLastReportedAt());
+        assertTrue(published.isEmpty());
+        assertEquals(Instant.parse(REPORT), poll(true, entity(REPORT)).haLastReportedAt());
+    }
+
+    @Test void anOmittedEntityLeavesOnlyThePriorHistoricalStatus() {
+        var initial = poll(true, entity(REPORT));
+        var server = response(true, "");
+        discovery.discoverLocation("cabin");
+        server.verify();
+        assertEquals(initial.lastSeen(), registry.get(ID).lastSeen());
+        assertEquals(initial.haLastReportedAt(), registry.get(ID).haLastReportedAt());
+        assertTrue(published.isEmpty());
+    }
+
+    @Test void delayedResponsesCannotRollBackThePollOrderOrDateMixedState() {
+        var first = poll(false, entity(REPORT));
+        var second = poll(false, entity("2025-01-01T00:00:00Z"));
+        var newest = poll(true, entity("2026-01-01T00:00:00Z"));
+        assertNotNull(newest.haLastReportedAt());
+        for (var delayed : List.of(first, second)) {
+            // A late application can have a more recent hub timestamp than the winning request.
+            registry.update(new DeviceStatus(ID, delayed.type(), delayed.name(), delayed.state(), Instant.now(),
+                delayed.attributes(), delayed.location(), delayed.haEntityReport()));
+            assertNull(registry.get(ID).haLastReportedAt());
+        }
+        assertEquals(Instant.parse(REPORT), poll(true, entity(REPORT)).haLastReportedAt());
     }
 
     @Test void lastSeenIsHubPollTimeAndReportOnlyChangesDoNotPublish() throws Exception {

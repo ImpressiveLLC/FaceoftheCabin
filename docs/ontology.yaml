@@ -138,10 +138,10 @@
 #   notes:            implementation notes, constraints, known issues
 # ─────────────────────────────────────────────────────────────────────────────
 
-version: "0.8.0"
+version: "0.9.0"
 status: draft
 maintainer: FaceoftheCabin platform team
-last_updated: "2026-12-05"
+last_updated: "2026-12-17"
 # Note: this top-level version/last_updated pair had drifted stale
 # (frozen at 0.3.0/2026-07-28) even though per-entity schema_version
 # tags already referenced 0.4.0/0.4.1 work done since — not reconciled
@@ -945,6 +945,44 @@ elements:
       UNKNOWN is a transient state, not a stable one. If a device stays
       UNKNOWN for >5 minutes after backend start, treat as a connectivity
       issue. See QA check: devices-z2m.
+
+  - id: ha_entity_report_time
+    entity_type: owl:DatatypeProperty
+    layer: integration
+    primitive: true
+    schema_version: "0.4.0"
+    migration_status: complete
+    lifecycle_status: candidate
+    data_class: raw
+    data_type: xsd:string
+    constraint:
+      format: date-time
+      description: ISO 8601 with seconds and an explicit offset or Z, no later than the hub response time.
+    ui_display_name: "Home Assistant entity report time"
+    source: Home Assistant REST state.last_reported
+    rendering:
+      semantic: When Home Assistant recorded a report for this entity
+      systems: Internal report time for one HA entity at one location
+      technical: DeviceStatus.haLastReportedAt()
+      compliance: No proof of measurement age or physical device contact
+    definition: >
+      The time Home Assistant recorded a report for an entity, even when its value stayed the same.
+    transformation: >
+      Read only top-level last_reported on each /api/states row or /api/states/{entity_id} response.
+      Match location and entity ID and parse to an Instant. Missing, invalid, future, unavailable,
+      unknown or restored evidence yields no timestamp. No fallback to attributes, last_changed,
+      last_updated or DeviceStatus.lastSeen.
+    relationships:
+      - target: device_checkin_status
+        type: distinct_from
+        cardinality: "N:N"
+      - target: environmental_measurement_service
+        type: distinct_from
+        cardinality: "N:N"
+    notes: >
+      W-252, D27 R-OC-1 and R-OC-10. Internal, in-memory provenance only. A poll that returns
+      no entity can leave a historical report in memory. No freshness rule, workflow input,
+      measurement enrollment or control follows from this property.
 
   - id: device_checkin_status
     entity_type: owl:DatatypeProperty
