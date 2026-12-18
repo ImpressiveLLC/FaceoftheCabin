@@ -18,8 +18,8 @@ git config --global user.name test
 git config --global init.defaultBranch main
 git config --global core.autocrlf false
 
-# Stand-in docker: records every call. `inspect` answers for the container; `exec` runs the command
-# against $W/mount in place of /app/docs.
+# Stand-in docker: records every call. `inspect` answers for the container; `exec` runs the real reader
+# with this machine's Node against $W/mount in place of /app/docs.
 mkdir -p "$W/bin"
 cat >"$W/bin/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -30,20 +30,29 @@ case "$1" in
     [ -e "$FAKE/down" ] && { echo "abc false 1"; exit 0; }
     if [ -e "$FAKE/restarts" ]; then echo "abc true $n"; else echo "abc true 1"; fi ;;
   exec)
-    [ "$2" = cabin-backend ] && [ "$3" = sh ] && [ "$4" = -c ] || exit 9
+    [ "$2" = -i ] && [ "$3" = cabin-backend ] && [ "$4" = node ] && [ "$5" = - ] && [ "$6" = /app/docs/ai-assistant ] || exit 9
     if [ -e "$FAKE/noread" ]; then exit 1; fi
-    if [ -e "$FAKE/badhash" ]; then PATH="$FAKE/badbin:$PATH"; fi
-    PATH="$PATH" sh -c "${5//\/app\/docs/$FAKE/mount}" "${@:6}"; rc=$?
+    if [ -e "$FAKE/nonode" ]; then exit 127; fi
+    if [ -e "$FAKE/silent" ]; then exit 0; fi
+    if [ -e "$FAKE/truncated" ]; then node - "$FAKE/mount/ai-assistant" | grep -v '^done'; exit 0; fi
+    fault=$(cat "$FAKE/fault" 2>/dev/null || true)
+    FAULT=$fault node ${fault:+-r "$FAKE/fault.js"} - "$FAKE/mount/ai-assistant"; rc=$?
     [ -e "$FAKE/late" ] && exit 77
     exit $rc ;;
   *) exit 9 ;;
 esac
 EOF
 chmod +x "$W/bin/docker"
-# Hashes correctly, then reports failure, as a partly failed read would.
-mkdir -p "$W/badbin"
-printf '#!/usr/bin/env bash\n%q "$@"\nexit 1\n' "$(command -v sha256sum)" >"$W/badbin/sha256sum"
-chmod +x "$W/badbin/sha256sum"
+# Makes one kind of read fail for one name, the same way on every platform.
+cat >"$W/fault.js" <<'EOF'
+const fs = require('fs');
+const [call, name] = process.env.FAULT.split(':');
+const real = fs[call];
+fs[call] = (p, ...rest) => {
+  if (String(p).replace(/\\/g, '/').endsWith('/' + name)) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+  return real(p, ...rest);
+};
+EOF
 export FAKE="$W" PATH="$W/bin:$PATH"
 
 G=docs/ai-assistant/user-guide
@@ -52,7 +61,7 @@ commit() { # commit <message> -- everything in the author tree, pushed; prints t
   git -C "$W/author" rev-parse HEAD
 }
 fresh() {
-  rm -rf "$W/origin.git" "$W/author" "$W/deploy" "$W/mount" "$W/temp" "$W/calls" "$W/inspects" "$W/down" "$W/restarts" "$W/late" "$W/noread" "$W/badhash"
+  rm -rf "$W/origin.git" "$W/author" "$W/deploy" "$W/mount" "$W/temp" "$W/calls" "$W/inspects" "$W/down" "$W/restarts" "$W/late" "$W/noread" "$W/nonode" "$W/silent" "$W/truncated" "$W/fault"
   git init -q --bare "$W/origin.git"
   git clone -q "$W/origin.git" "$W/author" 2>/dev/null
   mkdir -p "$W/author/$G/sub" "$W/author/scripts" "$W/temp"
@@ -72,7 +81,7 @@ pin() {
 echo "verify: the approved file set"
 fresh
 check "matching mount passes and counts exactly the approved files" "verify $C0 && grep -q 'scan=ok approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
-check "the container was only inspected and read" "! grep -qvE '^(inspect |exec cabin-backend sh -c )' $W/calls"
+check "the container was only inspected and read" "! grep -qvE '^(inspect |exec -i cabin-backend node - )' $W/calls"
 echo changed >"$W/mount/unrelated.md"
 check "a file Ask cannot read is not compared" "verify $C0"
 fresh; echo stale >"$W/mount/ai-assistant/user-guide/devices.md"
@@ -91,8 +100,21 @@ fresh; touch "$W/late"
 check "correct digests from a reader that then fails: fails" "! verify $C0 && grep -q 'scan=failed approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
 fresh; touch "$W/noread"
 check "a failed read with no output fails and names every file" "! verify $C0 && grep -q 'scan=failed approved=3 mismatched=0 missing=3 ' $W/out && grep -q 'missing: ai-assistant/contributing.md' $W/out"
-fresh; touch "$W/badhash"
-check "a failed hash inside the container fails the scan" "! verify $C0 && grep -q 'scan=failed' $W/out"
+for f in readFileSync:devices.md readdirSync:sub lstatSync:contributing.md; do
+  fresh; echo "$f" >"$W/fault"
+  check "a denied ${f%:*} fails the scan" "! verify $C0 && grep -q 'scan=failed' $W/out"
+done
+fresh; touch "$W/silent"
+check "a read that succeeds and prints nothing is a failed scan, not an empty guide" "! verify $C0 && grep -q 'reader reported no result' $W/out && grep -q 'scan=failed approved=3 ' $W/out"
+fresh; touch "$W/truncated"
+check "a read without its final line fails even when every digest matches" "! verify $C0 && grep -q 'scan=failed approved=3 mismatched=0 missing=0 unexpected=0' $W/out"
+fresh; touch "$W/nonode"
+check "no Node in the container fails and says so" "! verify $C0 && grep -q 'no node in cabin-backend' $W/out"
+fresh; mv "$W/mount/ai-assistant/user-guide" "$W/temp/moved"
+check "a root the commit has and the container lacks is named" "! verify $C0 && grep -q 'root absent in cabin-backend: user-guide' $W/out"
+fresh; if ln -s sub "$W/mount/ai-assistant/user-guide/linked" 2>/dev/null && [ -L "$W/mount/ai-assistant/user-guide/linked" ]; then
+  check "a linked directory is reported and not followed" "! verify $C0 && grep -q 'unexpected: ai-assistant/user-guide/linked$' $W/out && grep -q 'unexpected=1' $W/out"
+fi
 fresh; rm -r "$W/mount/ai-assistant/user-guide"
 check "a root that is not mounted is missing files, not a failed scan" "! verify $C0 && grep -q 'scan=ok approved=3 mismatched=0 missing=2 ' $W/out"
 fresh; git -C "$W/author" rm -q docs/ai-assistant/contributing.md; C3=$(commit drop); git -C "$W/deploy" pull -q origin main; mount_checkout
