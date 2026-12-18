@@ -286,12 +286,16 @@ public class HomeAssistantDiscoveryService {
                 attrs.put("sourceReportedFields", List.of());
                 attrs.put("measurementStatus", UNSUPPORTED_CLASS);
             }
-            registry.registerCandidate(descriptor, attrs);
+            // Keep the original HA attribute map for publishIfChanged. Evidence lives only on status.
+            Map<String, Object> registryAttrs = new LinkedHashMap<>(attrs);
+            HomeAssistantAdapter.removeReportAliases(registryAttrs);
+            registry.registerCandidate(descriptor, registryAttrs);
             DeviceStatus current = registry.get(id);
             if (current == null) continue; // device was removed concurrently
             DeviceDescriptor registered = registry.descriptor(id).orElse(descriptor);
             Map<String, Object> merged = new LinkedHashMap<>(current.attributes());
-            merged.putAll(attrs);
+            HomeAssistantAdapter.removeReportAliases(merged);
+            merged.putAll(registryAttrs);
             ElectricalMeasurement.normalize(entity.entityId(), entity.state(), merged);
             // An unavailable reading or a changed unit or class must not leave the last value shown.
             for (String field : List.of("pm2_5", "pm1", "pm4", "pm10", "voc_index", "nox_index")) {
@@ -312,7 +316,8 @@ public class HomeAssistantDiscoveryService {
                 DeviceType.WATER_LEAK_SENSOR).contains(registered.type()) && isPresent(entity.state());
             String newState = safetyAlarm ? "ALARM" : adapter.normalizedState(entity.state());
             registry.update(new DeviceStatus(id, registered.type(), registered.name(),
-                newState, Instant.now(), merged, registered.location()));
+                newState, Instant.now(), merged, registered.location(),
+                Objects.equals(location, registered.location()) ? entity.haEntityReport() : null));
             // W-88: the Zigbee device is the parent, its Home Assistant entities are its services.
             // The hardware address is exact and survives a rename in Home Assistant; the name prefix is the
             // fallback when HA's device identifiers are unavailable.

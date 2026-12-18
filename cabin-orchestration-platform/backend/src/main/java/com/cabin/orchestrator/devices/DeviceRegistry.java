@@ -729,11 +729,14 @@ public class DeviceRegistry {
                 attrs.put("enabled", current.attributes().get("enabled"));
             }
             if (status.lastSeen().isAfter(current.lastSeen())) attrs.remove(AWAITING_FIRST_REPORT);
+            // A delayed status must not reattach old HA evidence after a newer poll withdrew it.
+            // Do not change the existing lastSeen, lifecycle or state update policy.
+            var report = status.lastSeen().isBefore(current.lastSeen()) ? null : status.reportFor(descriptor);
             statuses.put(status.deviceId(), new DeviceStatus(
                 status.deviceId(), descriptor == null ? status.type() : descriptor.type(),
                 descriptor == null ? status.name() : descriptor.name(), status.state(),
                 status.lastSeen(), attrs,
-                descriptor == null ? status.location() : descriptor.location()));
+                descriptor == null ? status.location() : descriptor.location(), report));
         }
     }
 
@@ -846,7 +849,7 @@ public class DeviceRegistry {
             .filter(area -> area != null && !area.isBlank())
             .ifPresent(area -> attrs.put("area", area));
         return new DeviceStatus(status.deviceId(), status.type(), status.name(), status.state(),
-            status.lastSeen(), attrs, status.location());
+            status.lastSeen(), attrs, status.location(), status.haEntityReport());
     }
 
     /**
@@ -951,7 +954,7 @@ public class DeviceRegistry {
             descriptor.deviceId(), descriptor.type(), descriptor.name(),
             existing == null ? "UNKNOWN" : existing.state(),
             existing == null ? Instant.now() : existing.lastSeen(),
-            attrs, descriptor.location());
+            attrs, descriptor.location(), existing == null ? null : existing.reportFor(descriptor));
     }
 
     /**

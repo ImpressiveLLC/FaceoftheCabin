@@ -268,7 +268,8 @@ public class DeviceHealthMonitor {
 
         DeviceStatus fresh = live.get();
         registry.update(new DeviceStatus(
-            id, fresh.type(), fresh.name(), fresh.state(), now, fresh.attributes(), fresh.location()));
+            id, fresh.type(), fresh.name(), fresh.state(), now, fresh.attributes(), fresh.location(),
+            fresh.haEntityReport()));
         return true;
     }
 
