@@ -13,6 +13,9 @@ on:
       - 'scripts/fake_docker_discovery.py'
       - 'scripts/verify-guide-delivery.sh'
       - 'scripts/test_guide_delivery.sh'
+      - 'scripts/read-guide.js'
+      - 'scripts/test_guide_delivery_container.sh'
+      - 'cabin-orchestration-platform/backend/Dockerfile'
       - '.github/workflows/deploy-guide-docs.yml'
       - '.github/workflows/deploy-cabin-backend.yml'
       - '.github/workflows/deploy-family-hub.yml'
@@ -37,3 +40,6 @@ jobs:
         run: bash scripts/test_deploy_discovery.sh
       - name: Guide delivery tests (fake docker)
         run: bash scripts/test_guide_delivery.sh
+      - name: Guide delivery in the runtime image (real docker, synthetic files)
+        timeout-minutes: 10
+        run: bash scripts/test_guide_delivery_container.sh

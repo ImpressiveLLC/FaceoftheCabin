@@ -10,6 +10,7 @@ on:
       - "docs/ai-assistant/user-guide/**"
       - "docs/ai-assistant/contributing.md"
       - "scripts/verify-guide-delivery.sh"
+      - "scripts/read-guide.js"
       - ".github/workflows/deploy-guide-docs.yml"
   workflow_dispatch: {}
 

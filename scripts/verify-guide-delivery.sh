@@ -4,8 +4,8 @@
 # Usage: verify-guide-delivery.sh <deploy checkout> <full commit SHA>
 #
 # The set is what ReviewedDocumentSource may read: ai-assistant/user-guide/**/*.md and
-# ai-assistant/contributing.md. It reads the container only (inspect, find, sha256sum). Output holds
-# paths and counts, never file content.
+# ai-assistant/contributing.md. It reads the container only (inspect, and read-guide.js run by the
+# container's Node). Output holds paths and counts, never file content.
 set -euo pipefail
 
 die() { echo "::error::$*" >&2; exit 1; }
@@ -34,22 +34,36 @@ identity() { docker inspect --format '{{.Id}} {{.State.Running}} {{.State.Starte
 BEFORE=$(identity) || die "cannot inspect $CONTAINER"
 [[ $BEFORE == *" true "* ]] || die "$CONTAINER is not running"
 
-# The scan must succeed as well as match: a read that fails part way can leave unexpected files unseen.
-# A root that is absent is simply not scanned, so its files show as missing. Any link, whatever its
-# name, is reported without a digest and can never match.
+# The scan must succeed as well as match: a read that fails part way can leave unexpected files unseen,
+# and a reader that prints nothing must not pass for an empty guide. Links are reported without a digest,
+# so they can never match.
 SCAN=ok
-docker exec "$CONTAINER" sh -c 'cd /app/docs/ai-assistant || exit 1
-  set --
-  for root in user-guide contributing.md; do
-    if [ -e "$root" ] || [ -L "$root" ]; then set -- "$@" "$root"; fi
-  done
-  [ $# -gt 0 ] || exit 0
-  find "$@" \( -type f -name "*.md" -exec sha256sum {} + \) -o \
-    \( \( -type l -o \( -name "*.md" ! -type d ! -type f \) \) -exec echo "not-a-file " {} \; \)' \
-  >"$T/raw" 2>/dev/null || SCAN=failed
-while read -r sum path; do
-  if [ -n "$path" ]; then printf 'ai-assistant/%s\t%s\n' "${path#\*}" "$sum"; fi
-done <"$T/raw" >"$T/have"
+READER="$(cd "$(dirname "$0")" && pwd)/read-guide.js"
+[ -f "$READER" ] || die "missing $READER"
+RC=0
+docker exec -i "$CONTAINER" node - /app/docs/ai-assistant <"$READER" >"$T/raw" 2>"$T/err" || RC=$?
+if [ "$RC" -ne 0 ]; then
+  SCAN=failed
+  [ "$RC" -ne 127 ] || echo "no node in $CONTAINER: the guide cannot be read" >&2
+  grep '^guide read failed: ' "$T/err" >&2 || true
+fi
+: >"$T/have"; : >"$T/absent"; DONE=
+while IFS=$'\t' read -r kind name value; do
+  case $kind in
+    file) printf 'ai-assistant/%s\t%s\n' "$name" "$value" >>"$T/have" ;;
+    link|other) printf 'ai-assistant/%s\tnot-a-file\n' "$name" >>"$T/have" ;;
+    root) [ "$value" != absent ] || echo "$name" >>"$T/absent" ;;
+    done) DONE=1 ;;
+  esac
+done <"$T/raw"
+if [ -z "$DONE" ]; then
+  SCAN=failed
+  echo "the reader reported no result" >&2
+fi
+# An absent root is fine only when the commit has nothing under it.
+while read -r root; do
+  if grep -q "^ai-assistant/$root[/$(printf '\t')]" "$T/want"; then echo "root absent in $CONTAINER: $root"; fi
+done <"$T/absent"
 
 [ "$(identity)" = "$BEFORE" ] || die "$CONTAINER changed while it was being read"
 
