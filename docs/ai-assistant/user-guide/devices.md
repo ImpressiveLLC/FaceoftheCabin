@@ -82,6 +82,20 @@ Audience: household. In **Devices > See** or **Change**, check the location. A f
 
 Evidence: [Device Manager](../../../cabin-orchestration-platform/ui/src/App.jsx), [device kinds](../../../cabin-orchestration-platform/ui/src/deviceKinds.js) and [My services](../../../cabin-orchestration-platform/ui/src/MyServices.jsx).
 
+## Phone battery and reporting
+
+Audience: household.
+
+**How do I add my phone battery to Monitoring?** Sign in and select your location. In **Devices > See > All**, open the assigned, enabled Home Assistant phone battery percentage sensor and select **Add to my Monitoring**. A battery attribute on another device does not qualify.
+
+**What does Not reporting mean?** This filter shows enabled devices and services that are offline, unavailable, waiting for a first report or late for a check-in. An unknown state or missing schedule alone does not qualify.
+
+## Source freshness unknown
+
+Audience: household.
+
+**Why is Source freshness unknown?** The app cannot verify when the sensor took the reading. A successful Home Assistant poll tells you when the app checked, not when the sensor measured. Treat the value as last known.
+
 ## My services and Reset Filters
 
 Audience: household.

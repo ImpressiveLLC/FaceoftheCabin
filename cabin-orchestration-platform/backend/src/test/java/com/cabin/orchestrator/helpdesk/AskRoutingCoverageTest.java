@@ -312,18 +312,18 @@ class AskRoutingCoverageTest {
 
     @ParameterizedTest
     @CsvSource({
-        "How do I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
-        "Can I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
-        "How do I add my phone battery to my Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I add my phone battery to Monitoring?, monitoring_readings, phone-battery-and-reporting",
+        "Can I add my phone battery to Monitoring?, monitoring_readings, phone-battery-and-reporting",
+        "How do I add my phone battery to my Monitoring?, monitoring_readings, phone-battery-and-reporting",
         "How do I remove a service from My services?, personal_display, my-services-and-reset-filters",
         "How can I remove a service from My services?, personal_display, my-services-and-reset-filters",
         "How do I reset device filters?, personal_display, my-services-and-reset-filters",
         "How can I reset device filters?, personal_display, my-services-and-reset-filters",
-        "What does Not reporting mean?, device_management, find-a-device-filters-groups-and-layout",
-        "What does \"Not reporting\" mean?, device_management, find-a-device-filters-groups-and-layout",
-        "What does “Not reporting” mean?, device_management, find-a-device-filters-groups-and-layout",
-        "Why is source freshness still unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card",
-        "Why is Source freshness unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card"
+        "What does Not reporting mean?, monitoring_readings, phone-battery-and-reporting",
+        "What does \"Not reporting\" mean?, monitoring_readings, phone-battery-and-reporting",
+        "What does “Not reporting” mean?, monitoring_readings, phone-battery-and-reporting",
+        "Why is source freshness still unknown?, reading_freshness, source-freshness-unknown",
+        "Why is Source freshness unknown?, reading_freshness, source-freshness-unknown"
     })
     void monitoringHelpDeliversTheWholeReviewedSection(String question, String category, String section) {
         assertThat(builder.categoryIdsFor(question)).as(question).containsExactly(category);
@@ -334,9 +334,7 @@ class AskRoutingCoverageTest {
             assertThat(context).as("%s as %s", question, role)
                 .filteredOn(node -> node.entityRef().equals("doc:" + guide + "#" + section))
                 .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
-            if ("personal_display".equals(category)) {
-                assertThat(context).as(question).extracting(KnowledgeNode::content).containsExactly(expected);
-            }
+            assertThat(context).as(question).extracting(KnowledgeNode::content).containsExactly(expected);
             if (role != HouseholdRole.ADMINISTRATOR) {
                 assertThat(context).extracting(KnowledgeNode::entityRef)
                     .doesNotContain("doc:" + guide + "#remove-a-device-and-bring-it-back");

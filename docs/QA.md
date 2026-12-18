@@ -25,9 +25,9 @@ Use the empty knowledge repository from `AskRoutingCoverageTest` with `AskContex
 
 **W-252 retrieval regressions.** These questions missed the intended section at `293c9ef3`. Run `AskRoutingCoverageTest` with the current guide and both matching context maps. Verify each role and anonymous context. This checks which help reaches Ask, not the generated answer or permission to perform an action.
 
-- "How do I add my phone battery to Monitoring?" and "What does Not reporting mean?" should retrieve device filters and grouping.
+- "How do I add my phone battery to Monitoring?" and "What does Not reporting mean?" should retrieve only Phone battery and reporting. Check the live path through Devices > See > All to Add to my Monitoring and all four reporting conditions.
 - "How do I remove a service from My services?" and "How do I reset device filters?" should retrieve only My services and Reset Filters. Check the live answers separately. Remove hides the reading without deleting the device. Reset Filters restores defaults. Escape only clears search.
-- "Why is Source freshness unknown?" should retrieve device health.
+- "Why is Source freshness unknown?" should retrieve only Source freshness unknown. A poll does not establish sample age. Run all five questions in production after rollout. Record raw fallback, refusal or wrong advice as a failure even with correct citations.
 - Check the tested viewer and permission-denied reset variants against access guidance. Keep alert reset, commands, unrelated reports and general battery questions separate. Require whole sections, no duplicate references and at most 6,000 characters.
 - After deployment, verify the running backend has the matching map and the mounted guide includes the new service instructions. A successful build alone cannot prove the mount is current.
 
