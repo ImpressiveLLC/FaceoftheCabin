@@ -1722,8 +1722,8 @@
       ]
     },
     {
-      "id": "device_management",
-      "description": "What the device states mean, removing, finding a device",
+      "id": "monitoring_readings",
+      "description": "phone battery and reporting",
       "fallbackPatterns": [
         "i add my phone battery to monitoring",
         "i add my phone battery to my monitoring",
@@ -1731,6 +1731,37 @@
         "what does \"not reporting\" mean",
         "what does “not reporting” mean"
       ],
+      "keywordPatterns": [],
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "phone-battery-and-reporting",
+          "audience": "household"
+        }
+      ]
+    },
+    {
+      "id": "reading_freshness",
+      "description": "source freshness unknown",
+      "keywordPatterns": ["source freshness unknown", "source freshness still unknown"],
+      "statusSection": true,
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "source-freshness-unknown",
+          "audience": "household"
+        }
+      ]
+    },
+    {
+      "id": "device_management",
+      "description": "What the device states mean, removing, finding a device",
       "keywordPatterns": [
         "use this device",
         "not now",
@@ -1858,8 +1889,6 @@
         "blank",
         "last seen",
         "stopped reporting",
-        "source freshness unknown",
-        "source freshness still unknown",
         "check-in"
       ],
       "statusSection": true,
