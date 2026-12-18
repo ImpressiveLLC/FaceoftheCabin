@@ -34,6 +34,58 @@ class DeviceRegistryTest {
         registry = new DeviceRegistry(List.of(), store);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"accept", "enable", "put"})
+    void networkIdentitySurvivesAcceptanceBeforeRediscovery(String path) {
+        String id = "netscan-test";
+        var identity = Map.<String, Object>of("description", "Test printer", "serviceType", "_ipp._tcp", "host", "printer.invalid");
+        var discovery = new LinkedHashMap<>(identity);
+        discovery.put("txt", "temporary");
+        discovery.put("temperature", 18);
+        var candidate = descriptor(id, "Test printer", DeviceType.HOME_ASSISTANT_ENTITY,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "192.0.2.1:631", false, "home");
+        registry.registerCandidate(candidate, discovery);
+        assertTrue(store.loadAll().isEmpty());
+        var expected = new LinkedHashMap<>(identity);
+        switch (path) {
+            case "accept" -> registry.applyLifecycleAction(id, DeviceLifecycleAction.ACCEPT);
+            case "enable" -> {
+                registry.saveConfiguration(id, "Printer", true, Map.of("room", "Office"));
+                expected.put("room", "Office");
+            }
+            case "put" -> registry.registerConfiguredDevice(descriptor(id, "Printer", candidate.type(),
+                candidate.capabilities(), candidate.protocolAdapter(), candidate.connectionString(), true, "home"));
+            default -> fail(path);
+        }
+        assertEquals(expected, store.loadAll().get(id).extraAttributes());
+        var cold = new DeviceRegistry(List.of(), store);
+        assertEquals(path.equals("accept") ? DeviceLifecycleState.AVAILABLE : DeviceLifecycleState.ASSIGNED,
+            cold.lifecycleState(id));
+        assertAll(identity.entrySet().stream().map(entry -> () ->
+            assertEquals(entry.getValue(), cold.get(id).attributes().get(entry.getKey()), entry.getKey())));
+    }
+
+    @Test
+    void replacingEndpointDoesNotCopyCandidateIdentity() {
+        var candidate = descriptor("netscan-old", "Original", DeviceType.HOME_ASSISTANT_ENTITY,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "192.0.2.1:631", false, "home");
+        registry.registerCandidate(candidate, Map.of("host", "old.invalid", "description", "Original"));
+        registry.registerConfiguredDevice(descriptor(candidate.deviceId(), "Replacement", candidate.type(),
+            candidate.capabilities(), candidate.protocolAdapter(), "192.0.2.2:631", true, "home"));
+        assertFalse(registry.get(candidate.deviceId()).attributes().containsKey("host"));
+        assertFalse(registry.get(candidate.deviceId()).attributes().containsKey("description"));
+    }
+
+    @Test
+    void acceptanceExcludesInvalidNetworkIdentityFields() {
+        var candidate = descriptor("netscan-invalid", "Test", DeviceType.HOME_ASSISTANT_ENTITY,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "192.0.2.1:631", false, "home");
+        registry.registerCandidate(candidate, Map.of("host", "test\n.invalid", "description", "x".repeat(257),
+            "serviceType", List.of("unexpected"), "txt", "transient"));
+        registry.applyLifecycleAction(candidate.deviceId(), DeviceLifecycleAction.ACCEPT);
+        assertTrue(store.loadAll().get(candidate.deviceId()).extraAttributes().isEmpty());
+    }
+
     @Test
     void repeatedCandidateDiscoveryRefreshesSourceOwnedFields() {
         registry.registerCandidate(descriptor(

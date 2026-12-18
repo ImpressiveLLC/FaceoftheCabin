@@ -223,6 +223,23 @@ public class DeviceRegistry {
 
             DeviceLifecycleState lifecycle = lifecycleStates.getOrDefault(
                 desc.deviceId(), DeviceLifecycleState.CANDIDATE);
+            // The network scan id comes from a name. A new service under that name
+            // cannot silently replace an accepted endpoint through an unrelated save.
+            if (!firstSeen && (isNetworkScan(existingDescriptor) || isNetworkScan(desc))
+                    && (lifecycle != DeviceLifecycleState.CANDIDATE || configurationAsserted.contains(desc.deviceId()))
+                    && conflictsWithNetworkIdentity(existingDescriptor, desc, discoveryAttributes)) {
+                statuses.computeIfPresent(desc.deviceId(), (id, prior) -> {
+                    Map<String, Object> attrs = new LinkedHashMap<>(prior.attributes());
+                    attrs.put("identityReview", true);
+                    return new DeviceStatus(id, prior.type(), prior.name(), prior.state(), prior.lastSeen(),
+                        attrs, prior.location(), prior.haEntityReport());
+                });
+                return false;
+            }
+            DeviceStatus previous = statuses.get(desc.deviceId());
+            boolean unverifiedScan = !firstSeen && isNetworkScan(existingDescriptor)
+                && lifecycle != DeviceLifecycleState.CANDIDATE
+                && (previous == null || !previous.attributes().containsKey("serviceType"));
             // Human-authored fields become sticky independently from lifecycle:
             // a renamed candidate remains a candidate until an explicit action,
             // but discovery must not erase the saved name meanwhile.
@@ -234,6 +251,15 @@ public class DeviceRegistry {
 
             statuses.compute(desc.deviceId(), (id, existing) -> {
                 Map<String, Object> attrs = new LinkedHashMap<>(existing == null ? Map.of() : existing.attributes());
+                // A candidate may have been replaced before it was accepted. Do not
+                // combine details from two endpoints that advertise the same name.
+                if (!configured && !firstSeen && isNetworkScan(desc)
+                        && (!Objects.equals(desc.connectionString(), existingDescriptor.connectionString())
+                            || differentScanField(attrs, discoveryAttributes, "serviceType")
+                            || differentScanField(attrs, discoveryAttributes, "host"))) {
+                    NETWORK_IDENTITY.forEach(attrs::remove);
+                    attrs.remove("txt");
+                }
                 if (discoveryAttributes != null) {
                     discoveryAttributes.forEach((key, value) -> {
                         if (value == null) attrs.remove(key);
@@ -253,6 +279,7 @@ public class DeviceRegistry {
                 if (firstSeen && lifecycle == DeviceLifecycleState.CANDIDATE) {
                     attrs.put("discoverySuggested", true);
                 }
+                if (unverifiedScan) attrs.put("identityReview", true);
                 putLifecycleAttributes(attrs, lifecycle, merged.enabled());
                 attrs.put("source", merged.protocolAdapter());
                 attrs.put("capabilities", merged.capabilities().stream().map(Enum::name).sorted().toList());
@@ -386,7 +413,7 @@ public class DeviceRegistry {
     public DeviceDescriptor registerConfiguredDevice(DeviceDescriptor descriptor) {
         synchronized (lockFor(descriptor.deviceId())) {
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
-                descriptor, DeviceLifecycleState.ASSIGNED, true);
+                descriptor, DeviceLifecycleState.ASSIGNED, true, networkIdentity(descriptor, Map.of()));
             lifecycleStore.save(record);
             applyPersistedRecord(record);
             return descriptor;
@@ -451,7 +478,8 @@ public class DeviceRegistry {
             DeviceLifecycleState target = current == DeviceLifecycleState.AVAILABLE
                 || (current == DeviceLifecycleState.CANDIDATE && !existing.enabled() && enabled)
                 ? DeviceLifecycleState.ASSIGNED : current;
-            DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, target, true, extraAttributes);
+            DeviceLifecycleRecord record = new DeviceLifecycleRecord(updated, target, true,
+                networkIdentity(updated, extraAttributes));
             lifecycleStore.save(record);
             applyPersistedRecord(record);
             return new ConfigurationSaveResult(true, target, updated);
@@ -600,6 +628,63 @@ public class DeviceRegistry {
         }
     }
 
+    private static final List<String> NETWORK_IDENTITY = List.of("description", "serviceType", "host");
+
+    private static boolean isNetworkScan(DeviceDescriptor device) {
+        return device.deviceId().startsWith("netscan-") && "http_poll".equals(device.protocolAdapter());
+    }
+
+    private static boolean differentScanField(Map<String, Object> known, Map<String, Object> seen, String key) {
+        return seen != null && seen.get(key) instanceof String value
+            && known.get(key) instanceof String previous && !previous.equalsIgnoreCase(value);
+    }
+
+    private boolean conflictsWithNetworkIdentity(DeviceDescriptor prior, DeviceDescriptor next,
+                                                 Map<String, Object> discovery) {
+        if (!isNetworkScan(prior) || !isNetworkScan(next)) return true;
+        DeviceStatus status = statuses.get(prior.deviceId());
+        boolean moved = !Objects.equals(prior.connectionString(), next.connectionString());
+        if (moved && status != null && Boolean.TRUE.equals(status.attributes().get("identityReview"))) return true;
+        for (String key : List.of("serviceType", "host")) {
+            Object known = status == null ? null : status.attributes().get(key);
+            Object seen = discovery == null ? null : discovery.get(key);
+            if (known instanceof String oldValue && !oldValue.isBlank()) {
+                if (seen == null && !moved) continue;
+                if (!(seen instanceof String value) || !oldValue.equalsIgnoreCase(value)) return true;
+            } else if (moved && (key.equals("serviceType") || seen != null)) {
+                return true; // A move needs a known service and matching hosts, or neither host.
+            }
+        }
+        return false;
+    }
+
+    // Only retain mDNS identity. Runtime readings and raw TXT records stay transient.
+    private Map<String, Object> networkIdentity(DeviceDescriptor device, Map<String, Object> extras) {
+        String id = device.deviceId();
+        DeviceDescriptor prior = descriptors.get(id);
+        if (prior != null && isNetworkScan(prior) && (!isNetworkScan(device)
+                || !Objects.equals(device.connectionString(), prior.connectionString()))) {
+            // The lifecycle store merges JSON keys. Overwrite old values on explicit replacement.
+            Map<String, Object> cleared = new LinkedHashMap<>(extras);
+            for (String key : NETWORK_IDENTITY) cleared.put(key, "");
+            return cleared;
+        }
+        if (!isNetworkScan(device)) return extras;
+        if (prior == null || lifecycleState(id) == DeviceLifecycleState.ASSIGNED
+                || !device.protocolAdapter().equals(prior.protocolAdapter())
+                || !Objects.equals(device.connectionString(), prior.connectionString())) return extras;
+        DeviceStatus status = statuses.get(id);
+        if (status == null || Boolean.TRUE.equals(status.attributes().get("identityReview"))) return extras;
+        Map<String, Object> identity = new LinkedHashMap<>(extras);
+        for (String key : NETWORK_IDENTITY) {
+            if (status.attributes().get(key) instanceof String value && !value.isBlank()
+                    && value.length() <= 256 && value.chars().noneMatch(Character::isISOControl)) {
+                identity.put(key, value);
+            }
+        }
+        return identity;
+    }
+
     /** Apply a persisted, explicit person-authored lifecycle decision. */
     public LifecycleChangeResult applyLifecycleAction(String deviceId, DeviceLifecycleAction action) {
         synchronized (lockFor(deviceId)) {
@@ -623,7 +708,8 @@ public class DeviceRegistry {
                 existing.deviceId(), existing.name(), existing.type(), existing.capabilities(),
                 existing.protocolAdapter(), existing.connectionString(), false, existing.location());
             DeviceLifecycleRecord record = new DeviceLifecycleRecord(
-                inactive, target, configurationAsserted.contains(deviceId));
+                inactive, target, configurationAsserted.contains(deviceId),
+                action == DeviceLifecycleAction.ACCEPT ? networkIdentity(existing, Map.of()) : Map.of());
             lifecycleStore.save(record);
             applyPersistedRecord(record);
             return new LifecycleChangeResult(true, target);
@@ -722,6 +808,13 @@ public class DeviceRegistry {
             // A runtime update may have been assembled just before a concurrent
             // config save. Keep the lifecycle keys and configured descriptor
             // authoritative when the write finally obtains this device's lock.
+            if (descriptor != null && isNetworkScan(descriptor)) {
+                // Runtime observations never decide which network identity was approved.
+                for (String key : List.of("identityReview", "description", "host", "serviceType")) {
+                    if (current.attributes().containsKey(key)) attrs.put(key, current.attributes().get(key));
+                    else attrs.remove(key);
+                }
+            }
             if (current.attributes().containsKey("candidate")) {
                 attrs.put("candidate", current.attributes().get("candidate"));
             }
@@ -954,6 +1047,15 @@ public class DeviceRegistry {
         attrs.put("source", descriptor.protocolAdapter());
         attrs.put("capabilities", descriptor.capabilities().stream().map(Enum::name).sorted().toList());
         attrs.putAll(extraAttributes);
+        if (descriptor.deviceId().startsWith("netscan-")) {
+            for (String key : NETWORK_IDENTITY) {
+                if ("".equals(extraAttributes.get(key))) attrs.remove(key);
+            }
+            if ("".equals(extraAttributes.get("serviceType"))) {
+                attrs.remove("identityReview");
+                attrs.remove("txt");
+            }
+        }
         // A row built with no live status has not been heard from since this start: its lastSeen is the start
         // time, not a report. update() drops the mark at the first later one.
         if (existing == null) attrs.put(AWAITING_FIRST_REPORT, true);
