@@ -116,6 +116,19 @@ public class AskContextBuilder {
             documents.addAll(added);
             remaining -= added.stream().mapToInt(d -> d.content().length()).sum();
         }
+        // The add-device category bundles four unrelated procedures. Narrow only an
+        // exact reviewed scan FAQ after audience filtering, never a tie or mixed context.
+        if (role == HouseholdRole.ADMINISTRATOR && selected.size() == 1
+                && "device_add".equals(selected.get(0).category().id()) && nodes.isEmpty()) {
+            for (var document : documents) {
+                if (ReviewedDocumentSource.SCAN_SECTION.equals(document.entityRef())
+                        && !document.content().contains(TRUNCATION_NOTICE)
+                        && ReviewedDocumentSource.exactAnswer(question, document.content()).isPresent()) {
+                    documents = List.of(document);
+                    break;
+                }
+            }
+        }
         log.info("AskContextBuilder: categories {} -> {} KnowledgeNodes, {} document sections ({} chars){}",
             selected.stream().map(c -> c.category().id()).toList(), nodes.size(), documents.size(),
             documents.stream().mapToInt(d -> d.content().length()).sum(),

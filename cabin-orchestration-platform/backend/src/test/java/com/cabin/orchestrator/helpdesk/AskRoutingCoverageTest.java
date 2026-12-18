@@ -448,6 +448,25 @@ class AskRoutingCoverageTest {
         assertThat(refs(question, HouseholdRole.ADULT_HOUSEHOLD_MEMBER)).isEmpty();
     }
 
+    @Test
+    void restartAnswerExplainsBothStatesWithoutGuessingTheCause() {
+        String question = "After a restart my scanned printer lost its description. Why?";
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var reply = service.ask(question, HouseholdRole.ADMINISTRATOR);
+        assertThat(reply.answeredByGuide()).isTrue();
+        assertThat(reply.answer()).contains("Use this device", "Run the scan again", "already accepted");
+        assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::entityRef)
+            .asString().endsWith("#scan-for-wifi-devices-at-home");
+        for (var role : allRolesAndAnonymous()) {
+            if (role == HouseholdRole.ADMINISTRATOR) continue;
+            var excluded = service.ask(question, role);
+            assertThat(excluded.answeredByGuide()).isFalse();
+            assertThat(excluded.sources()).isEmpty();
+        }
+        assertThat(service.ask(question + " Can I also import from Ring?", HouseholdRole.ADMINISTRATOR)
+            .answeredByGuide()).isFalse();
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }

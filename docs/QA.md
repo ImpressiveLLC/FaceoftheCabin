@@ -6,6 +6,10 @@ From `cabin-orchestration-platform/backend`, run `mvn test -Dtest=DeviceRegistry
 
 Use synthetic scan results. Confirm a device, reload before rediscovery and check description, host and service type. Raw TXT and telemetry must stay out of the saved config. A matching service with matching hosts (or both absent) can follow DHCP. A host introduced during a move, a different service, or a scan targeting a manually replaced adapter must not redirect the saved device. Check again after a room edit and cold load. See [operations](MAINTENANCE.md#w-17-network-scan-identity).
 
+### Ask after a scan
+
+Run `mvn test -Dtest=AskRoutingCoverageTest,AskHouseholdAddDeviceTest`. In a fresh administrator Ask panel, ask “After a restart my scanned printer lost its description. Why?” Check for reviewed guidance to scan again if undecided, what should persist after acceptance, and one WiFi scan citation. A speculative host change is a failure even with a correct citation. Compound questions retain ordinary retrieval. Check non-admin exclusion offline.
+
 ### Re-check after restart
 
 With Docker running, run `mvn test -Dtest=ColdDiscoveryLookupTest,DiscoveryServiceClientTest,DeviceDiscoveryReplacementTest,DiscoveryReplayMetadataTest,MetadataReviewProbeTest` from the backend. Use the synthetic fixtures to accept a Zigbee pair, cold-load it and compare the catalog and manual lookup. A live or parent identity wins, even when incomplete. Change the topic or reuse it with a different IEEE address before acceptance. Never mix identities. Confirm the display name alone stays out of search queries and suggested renames. Run the discovery-service pytest suite offline and `npm test` in ui. Check disabled fields, stale selections, no-op receipts and valid replacement.
