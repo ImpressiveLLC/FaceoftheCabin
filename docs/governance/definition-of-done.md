@@ -4,6 +4,8 @@
 
 Two levels. An item can be **Iteration-done** (safe to merge) without being **Product-done** (released to its users). A sign-off names which level it approves.
 
+Use the [canonical increment closeout](../DEFINITION_OF_DONE.md#increment-closeout) at both checkpoints. Carry its evidence forward in the PR and link it from the coordination hub.
+
 ## DoD-Iteration — required before any merge
 
 Every PR, planned or ad-hoc.

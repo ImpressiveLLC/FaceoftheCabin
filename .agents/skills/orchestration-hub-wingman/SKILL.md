@@ -196,6 +196,10 @@ Procedure, templates and the first profile: `references/stand-in-role.md`. Metho
 | `docs/governance/rte/context-registry.md` | where anything lives, who talks to whom |
 | `docs/governance/rte/schedule.md` | committed RTE rules and critical path |
 
+## Increment closeout
+
+Apply the [canonical closeout](../../../docs/DEFINITION_OF_DONE.md#increment-closeout) before READY and after release. Pause new feature intake on the affected lane until the owner and PMO reconcile the receipt. Keep verification, recovery and check-ins active.
+
 ## Executable requirements and context recovery (Nate, 2026-12-08)
 
 For behavior planning, implementation, review and handoff, use [Executable requirements as durable knowledge](references/executable-requirements.md). Recover source requirements and prior evidence before asking; require a meaningful failure-detecting check, CI execution and requirement-to-evidence traceability. Ontology/registry variation belongs in fixtures and boundary contracts, not hardcoded current inventory. Local, hosted, deployed and human-accepted results stay distinct. This does not broaden execution authority or require tests for prose-only edits.
