@@ -6,6 +6,10 @@ Source review only, 2026-11-18. Baseline commit: `b9eea9cd649dd716672fc574c39aaf
 
 Audience: administrator. Evidence baseline b9eea9cd; [heartbeat script](../../../scripts/host/cabin-recovery-heartbeat), defaults at lines 31-70, checklist at 419-523, summary at 525-598, cycle at 602-639, manual command at 695-714, stop classification at 717-747.
 
+**How do I turn the backend's recovery check on or off, and how long before the banner says the recovery service is not reporting?** Set CABIN_RECOVERY_ENABLED to true or false in the backend environment and recreate the backend container. The default is false. The M920q deployment sets it to true. This controls whether the backend reads state.json and raises recovery alerts. It does not start or stop the host service. Turning it off hides those alerts. A running service is overdue when its report age exceeds cabin.recovery.staleAfterSeconds (default 300 seconds). An unreadable file can trigger the same critical alert immediately. A missing file or deliberate stop has a separate alert.
+
+Source: `RecoveryHeartbeatService.activeAlerts` and `infra/docker-compose.m920q.yml`. The host service has separate heartbeat settings.
+
 An operator can run `sudo cabin-recovery-heartbeat check` to print the current checklist without sending a notification. It probes services and may prepare its local state directory; it is not a guarantee of zero filesystem writes. Exit status is zero only for an all-clear summary. Adding `--notify` sends the summary and updates report/state, so it requires an explicit notification test decision.
 
 | Result | Meaning from source |
