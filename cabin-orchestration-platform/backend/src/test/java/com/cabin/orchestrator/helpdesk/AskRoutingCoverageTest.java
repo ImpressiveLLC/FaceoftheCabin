@@ -12,6 +12,7 @@ import org.springframework.core.io.DefaultResourceLoader;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -307,6 +308,53 @@ class AskRoutingCoverageTest {
     void aLeakAlertWithNoStatusWordsKeepsItsOwnSections() {
         List<String> admin = refs("There's a water leak alert, what do I do?", HouseholdRole.ADMINISTRATOR);
         assertThat(admin).hasSize(2).noneMatch(r -> r.endsWith(DEVICE_STATUS_SECTION));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "How do I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "Can I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
+        "What does Not reporting mean?, device_management, find-a-device-filters-groups-and-layout",
+        "Why is Source freshness unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card"
+    })
+    void monitoringHelpDeliversTheWholeReviewedSection(String question, String category, String section) {
+        String guide = "ai-assistant/user-guide/devices.md";
+        String expected = new ReviewedDocumentSource(REPO_DOCS.toString()).section(guide, section).orElseThrow().text();
+        var roles = new ArrayList<>(List.of(HouseholdRole.values()));
+        roles.add(null);
+        for (HouseholdRole role : roles) {
+            var context = builder.buildContext(question, role);
+            assertThat(context).as("%s as %s", question, role)
+                .filteredOn(node -> node.entityRef().equals("doc:" + guide + "#" + section))
+                .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
+            assertThat(context.stream().mapToInt(node -> node.content().length()).sum()).isLessThanOrEqualTo(6000);
+            if (role != HouseholdRole.ADMINISTRATOR) {
+                assertThat(context).extracting(KnowledgeNode::entityRef)
+                    .doesNotContain("doc:" + guide + "#remove-a-device-and-bring-it-back");
+            }
+        }
+        assertThat(builder.categoryIdsFor(question)).containsExactly(category);
+    }
+
+    @Test
+    void monitoringLabelsDoNotCaptureGenericBatteryQuestionsCommandsOrUnrelatedReports() {
+        for (String question : List.of("Battery?", "What is my phone battery level?",
+                "Add my phone battery to Monitoring", "Do not add my phone battery to Monitoring",
+                "Remove a service from My services", "Do not remove a service from My services",
+                "Why is my phone battery low?", "How do I replace my phone battery?",
+                "The recovery service is not reporting", "What does unknown mean?")) {
+            assertThat(builder.categoryIdsFor(question)).as(question).isEmpty();
+        }
+        assertThat(builder.categoryIdFor("Why does Ask cite a source?")).isEqualTo("ask_helpdesk_behavior");
+        assertThat(builder.categoryIdFor("How do I reset an alert?")).isEqualTo("workflow_reset_undo");
+        assertThat(builder.categoryIdsFor("Reset device filters")).doesNotContain("device_management");
+        assertThat(builder.categoryIdsFor("Do not reset device filters")).doesNotContain("device_management");
+        assertThat(builder.categoryIdFor("Who is allowed to add my phone battery to Monitoring?"))
+            .isEqualTo("who_can_change");
+        assertThat(builder.categoryIdFor("Permission denied: how do I add my phone battery to Monitoring?"))
+            .isEqualTo("who_can_change");
     }
 
     private List<String> refs(String question, HouseholdRole role) {

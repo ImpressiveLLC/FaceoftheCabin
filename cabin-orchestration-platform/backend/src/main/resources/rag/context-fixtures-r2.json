@@ -1703,6 +1703,12 @@
     {
       "id": "device_management",
       "description": "What the device states mean, removing, finding a device",
+      "fallbackPatterns": [
+        "do i add my phone battery to monitoring",
+        "can i add my phone battery to monitoring",
+        "do i remove a service from my services",
+        "what does not reporting mean"
+      ],
       "keywordPatterns": [
         "use this device",
         "not now",
@@ -1727,6 +1733,7 @@
         "group devices",
         "collapse",
         "filter",
+        "do i reset device filters",
         "delete its history"
       ],
       "questions": [],
@@ -1830,6 +1837,7 @@
         "blank",
         "last seen",
         "stopped reporting",
+        "source freshness unknown",
         "check-in"
       ],
       "statusSection": true,
