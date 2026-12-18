@@ -314,28 +314,64 @@ class AskRoutingCoverageTest {
     @CsvSource({
         "How do I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
         "Can I add my phone battery to Monitoring?, device_management, find-a-device-filters-groups-and-layout",
+        "How do I add my phone battery to my Monitoring?, device_management, find-a-device-filters-groups-and-layout",
         "How do I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
+        "How can I remove a service from My services?, device_management, find-a-device-filters-groups-and-layout",
         "How do I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
+        "How can I reset device filters?, device_management, find-a-device-filters-groups-and-layout",
         "What does Not reporting mean?, device_management, find-a-device-filters-groups-and-layout",
+        "What does \"Not reporting\" mean?, device_management, find-a-device-filters-groups-and-layout",
+        "What does “Not reporting” mean?, device_management, find-a-device-filters-groups-and-layout",
+        "Why is source freshness still unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card",
         "Why is Source freshness unknown?, device_health, why-a-device-says-not-responding-late-or-has-a-blank-card"
     })
     void monitoringHelpDeliversTheWholeReviewedSection(String question, String category, String section) {
+        assertThat(builder.categoryIdsFor(question)).as(question).containsExactly(category);
         String guide = "ai-assistant/user-guide/devices.md";
         String expected = new ReviewedDocumentSource(REPO_DOCS.toString()).section(guide, section).orElseThrow().text();
-        var roles = new ArrayList<>(List.of(HouseholdRole.values()));
-        roles.add(null);
-        for (HouseholdRole role : roles) {
-            var context = builder.buildContext(question, role);
+        for (HouseholdRole role : allRolesAndAnonymous()) {
+            var context = withinBudget(question, role);
             assertThat(context).as("%s as %s", question, role)
                 .filteredOn(node -> node.entityRef().equals("doc:" + guide + "#" + section))
                 .singleElement().extracting(KnowledgeNode::content).isEqualTo(expected);
-            assertThat(context.stream().mapToInt(node -> node.content().length()).sum()).isLessThanOrEqualTo(6000);
             if (role != HouseholdRole.ADMINISTRATOR) {
                 assertThat(context).extracting(KnowledgeNode::entityRef)
                     .doesNotContain("doc:" + guide + "#remove-a-device-and-bring-it-back");
             }
         }
-        assertThat(builder.categoryIdsFor(question)).containsExactly(category);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Permission denied: how do I reset device filters?",
+        "How do I reset device filters as a viewer?",
+        "Permission denied: how can I reset device filters?",
+        "How can I reset device filters as a viewer?"
+    })
+    void filterAccessQuestionsKeepBothAccessSectionsWhole(String question) {
+        assertThat(builder.categoryIdsFor(question)).as(question).containsExactly("who_can_change");
+        String guide = "ai-assistant/user-guide/access-and-storage.md";
+        var documents = new ReviewedDocumentSource(REPO_DOCS.toString());
+        var sections = List.of("who-can-see-and-change-what", "what-each-role-can-do-by-area");
+        var expected = sections.stream().map(s -> documents.section(guide, s).orElseThrow().text()).toList();
+        for (HouseholdRole role : allRolesAndAnonymous()) {
+            assertThat(withinBudget(question, role)).as("%s as %s", question, role).extracting(KnowledgeNode::content)
+                .containsExactlyElementsOf(expected);
+        }
+    }
+
+    private static List<HouseholdRole> allRolesAndAnonymous() {
+        var roles = new ArrayList<>(List.of(HouseholdRole.values()));
+        roles.add(null);
+        return roles;
+    }
+
+    private List<KnowledgeNode> withinBudget(String question, HouseholdRole role) {
+        var context = builder.buildContext(question, role);
+        assertThat(context.stream().mapToInt(node -> node.content().length()).sum())
+            .as("%s as %s", question, role).isLessThanOrEqualTo(6000);
+        assertThat(context).extracting(KnowledgeNode::entityRef).doesNotHaveDuplicates();
+        return context;
     }
 
     @Test
