@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DeviceRegistry {
 
-    private static final Set<String> PRODUCT_FIELDS = Set.of("vendor", "manufacturer", "model", "model_id");
+    private static final Set<String> PRODUCT_FIELDS = Set.of("vendor", "manufacturer", "model", "model_id", "vendorReportedFields");
     // A discovery-only snapshot, never populated from a runtime report.
     private record PendingIdentity(String adapter, String connection, String location, String ieee,
                                    boolean zigbeePair, Map<String, Object> fields) {}
@@ -402,7 +402,8 @@ public class DeviceRegistry {
     private void saveCandidateDecision(DeviceLifecycleRecord record) {
         lifecycleStore.save(record);
         applyPersistedRecord(record);
-        fillAcceptedIdentity(record.descriptor());
+        // A disabled rename can persist a candidate before the user accepts it.
+        if (record.lifecycleState().isInScope()) fillAcceptedIdentity(record.descriptor());
     }
 
     // Called under the same device lock as discovery. Retry only the observation

@@ -183,4 +183,37 @@ class ColdDiscoveryLookupTest {
         registry.registerCandidate(device("z2m-passive", "fixture/new"), PAIR);
         assertTrue(restart().acceptedLookupPair("z2m-passive").isEmpty());
     }
+
+    @Test void disabledRenameBeforeAcceptancePreservesTheObservedPair() {
+        var registry = restart();
+        String id = "z2m-rename-before";
+        registry.registerCandidate(device(id, "fixture/rename"), PAIR);
+        registry.saveConfiguration(id, "Renamed", false);
+        assertEquals(DeviceLifecycleState.CANDIDATE, registry.lifecycleState(id));
+        assertTrue(registry.acceptedLookupPair(id).isEmpty());
+        registry.applyLifecycleAction(id, DeviceLifecycleAction.ACCEPT);
+        checkBoth(restart(), id);
+    }
+
+    private void checkFieldRemoval(String id, boolean replace) {
+        var registry = restart();
+        var descriptor = device(id, "fixture/first");
+        registry.registerCandidate(descriptor, Map.of("discoveredFrom", SOURCE,
+            "vendorReportedFields", List.of("old_field"), "vendor", "Old", "model", "M0"));
+        var delayed = registry.get(id);
+        assertTrue(delayed.attributes().containsKey("vendorReportedFields"));
+        if (replace) registry.registerConfiguredDevice(device(id, "fixture/next"));
+        else registry.registerCandidate(descriptor, PAIR);
+        assertFalse(registry.get(id).attributes().containsKey("vendorReportedFields"));
+        registry.update(delayed);
+        assertFalse(registry.get(id).attributes().containsKey("vendorReportedFields"));
+    }
+
+    @Test void bridgeRepublishClearsPreviousFields() {
+        checkFieldRemoval("z2m-fields-republish", false);
+    }
+
+    @Test void explicitReplacementClearsPreviousFields() {
+        checkFieldRemoval("z2m-fields-replace", true);
+    }
 }
