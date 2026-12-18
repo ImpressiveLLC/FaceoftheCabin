@@ -57,6 +57,11 @@
 - [ ] If the simplest correct answer is "wipe and reseed," do that
       instead of writing compatibility shims.
 
+## 4a. Self-hosted apps at iteration close
+
+- [ ] At iteration close or a major delivery, PMO records the [app retirement review](STORAGE_ARCHITECTURE.md#retiring-self-hosted-apps) or a justified no-change result.
+- [ ] Each retirement has a verified cleanup receipt or remains open with an owner and next check.
+
 ## 5. CI/CD pipeline is documented and current
 
 - [ ] The pipeline definition (workflow YAML, playbook) is itself in git.

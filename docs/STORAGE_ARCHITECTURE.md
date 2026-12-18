@@ -83,6 +83,46 @@ Options: `--from` and `--to` (days, default the last four years to tomorrow), `-
 4. Permanent deletion of files is run by the owner. Prepare a script that lists first and removes only with `--apply` (see `scripts/prune-storage-backups.sh`), and say what it will not touch.
 5. Anything bulky and long-lived goes to `/storage`; anything that needs fast random I/O stays on the NVMe.
 
+## Retiring self-hosted apps
+
+At iteration close and major deliveries, PMO compares deployed services with
+the product inventory. Flag unused, replaced, duplicate or disproportionately
+costly apps using usage, resource and dependency evidence. Check seasonal,
+standby and recovery roles. Record keep, right-size or retire with a reason
+and owner. Low activity alone never authorizes removal.
+
+For each approved retirement, the service owner follows this order.
+
+1. **Inventory before shutdown.** Identify consumers, deployment and restart
+   sources, containers, image tags and digests, named and anonymous volumes,
+   bind mounts, networks and scheduled jobs. Record disk usage by tier.
+   Identify shared resources and rollback dependencies, including stopped
+   containers. Hold anything with uncertain ownership.
+2. **Back up first.** Save configuration, version pins and required app state
+   outside the removal scope. Protect secrets. Verify an isolated restore
+   and record a private backup reference, restore procedure and retention
+   deadline. Stop here if recovery cannot be demonstrated.
+3. **Retire the service.** Migrate consumers, disable automatic recreation
+   in deployment and recovery configuration, then stop and remove only the
+   app's services and containers. Reconcile routes, monitors, backup jobs,
+   inventory and docs. Verify dependent services before releasing storage.
+   Restore from the pinned backup if checks fail.
+4. **Purge only confirmed leftovers.** After the rollback window, recheck
+   references and have the owner review the exact removal list. Remove only
+   exclusive volumes, data directories, networks and unused images. Follow
+   the storage rules above and the reviewed pruning process below. If a
+   target lacks safe tooling, leave cleanup open. Never use blanket prune
+   or project-wide volume removal. Exclude shared resources, BI telemetry,
+   database storage, archives and protected service paths.
+5. **Verify and close.** Re-inventory after deployment reconciliation, check
+   that the app stays down and remaining services work, and compare disk
+   usage. Record evidence in the iteration handoff without secrets.
+
+Receipt per app: decision and owner, restore proof, shutdown result, removed
+resources, measured space recovered, health checks and retained items with
+reason and owner. Give temporary holds a review date. Unexplained leftovers
+or pending purges keep the retirement open.
+
 ## Pruning: `cabin-storage-prune` (W-61)
 
 `scripts/host/cabin-storage-prune` is the one reviewed place that decides what disposable storage may be removed. It reports first, plans second, and removes only what is named. It replaces improvised `rm` and extends the one-time `scripts/prune-storage-backups.sh` (still valid for the four dated backup folders).
