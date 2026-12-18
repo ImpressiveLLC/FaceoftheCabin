@@ -70,13 +70,13 @@ describe("Monitoring read-through contract", () => {
   });
 
   it("locations use separate preferences, unknown keys never render, unlocated cards remain", async () => {
-    preferences.cabin = snapshot("cabin", [card("c", false), card("unknown"), card("unlocated", false)]);
+    preferences.cabin = snapshot("cabin", [card("c", false), card("unregistered-device-id"), card("unlocated", false)]);
     preferences.home = snapshot("home", [card("h"), card("unlocated", false)]);
     const unlocated = { ...temperature("unlocated"), location: null };
     const view = render(<View devices={[temperature("c"), temperature("h", "home"), unlocated]} location="both" />);
     await waitFor(() => expect(view.container.querySelectorAll(".kpi-tile")).toHaveLength(3));
     expect(labels(view.container).filter(t => t.includes("unlocated"))).toHaveLength(2);
-    expect(labels(view.container).some(t => t.includes("unknown"))).toBe(false);
+    expect(labels(view.container).some(t => t.includes("unregistered-device-id"))).toBe(false);
     expect(fetch.mock.calls.filter(([url]) => url.includes("monitoring-preferences")).map(([url]) => new URL(url).searchParams.get("location")).sort()).toEqual(["cabin", "home"]);
   });
 

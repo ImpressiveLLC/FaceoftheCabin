@@ -18,6 +18,8 @@ import { MonitoringPreferenceEditor, monitoringBaseCards, monitoringWriteReason,
   writeMonitoringPreferences } from "./MonitoringPreferenceEditor";
 import { ExpandableList, COLLAPSED_LIMIT } from "./ExpandableList";
 import { DEVICE_KIND_OPTIONS, batteryLevel, makeKindOf } from "./deviceKinds";
+import { createPollGate } from "./pollGate";
+import { MyServices, ServiceToggle } from "./MyServices";
 import { BatteryMaintenanceCard } from "./BatteryMaintenanceCard";
 import { kiddeSourceCues } from "./kiddeSourceReport";
 import { isAuroraPercentDevice, auroraPercentText, AURORA_FRESHNESS_NOTE,
@@ -1855,20 +1857,19 @@ export function deviceStateText(device, state = device?.state) {
 export function useCheckinStatuses(apiBase, authedFetch = fetch) {
   const [statuses, setStatuses] = useState({});
   useEffect(() => {
-    let cancelled = false;
+    const gate = createPollGate();
     setStatuses({}); // never carry another location's statuses over
     // A failed or late answer must not undo a newer one: a known MISSED stays until a later request says otherwise.
-    let sent = 0, applied = 0;
     const load = () => {
-      const turn = ++sent;
+      const accept = gate.begin();
       authedFetch(`${apiBase}/api/devices/checkin-status`)
         .then(r => r.ok ? r.json() : null)
-        .then(data => { if (!cancelled && data && turn > applied) { applied = turn; setStatuses(data); } })
+        .then(data => { if (data && accept()) setStatuses(data); })
         .catch(() => {});
     };
     load();
     const t = setInterval(load, 15000);
-    return () => { cancelled = true; clearInterval(t); };
+    return () => { gate.invalidate(); clearInterval(t); };
   }, [apiBase, authedFetch]);
   return statuses;
 }
@@ -3073,6 +3074,14 @@ export function DeviceManagerPanel({ auth }) {
     readStoredJson("devices.lifecycleFilter", DEFAULT_LIFECYCLE_FILTER));
   const [importedFromFilter, setImportedFromFilter] = useState(() => readPreference("devices.importedFrom") || "");
   const [kindFilter, setKindFilter] = useState(() => readPreference("devices.kind") || "");
+  const checkinStatuses = useCheckinStatuses(LOCATIONS.cabin.apiBase, auth?.authedFetch);
+  const checkinDetails = useCheckinDetails(LOCATIONS.cabin.apiBase, auth?.authedFetch);
+  const [notReporting, setNotReporting] = useState(false);
+  const [activeScope, setActiveScope] = useState(() =>
+    readPreference("devices.activeScope") !== "false" &&
+    lifecycleFilter.length === DEFAULT_LIFECYCLE_FILTER.length &&
+    DEFAULT_LIFECYCLE_FILTER.every(state => lifecycleFilter.includes(state)) && !kindFilter && !importedFromFilter && !parentOnly);
+  useEffect(() => savePreference("devices.activeScope", String(activeScope)), [activeScope]);
   const [candidateDevices, setCandidateDevices] = useState([]);
   const [previouslyExposed, setPreviouslyExposed] = useState([]);
   const [reviewingPrevious, setReviewingPrevious] = useState(false);
@@ -3097,7 +3106,7 @@ export function DeviceManagerPanel({ auth }) {
       doFetch(`${location.apiBase}/api/devices/${path}`)
         .then(response => { if (!response.ok) throw new Error(`HTTP ${response.status}`); return response.json(); })
     ));
-    return results.filter(result => result.status === "fulfilled").flatMap(result => result.value);
+    return results.filter(result => result.status === "fulfilled" && Array.isArray(result.value)).flatMap(result => result.value);
   }, [reviewLocations, doFetch]);
 
   const refreshReviewDevices = useCallback(async () => {
@@ -3166,11 +3175,31 @@ export function DeviceManagerPanel({ auth }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const quickEnabled = !reviewingPrevious && !searchActive && groupBy !== "candidate";
+  const active = quickEnabled && activeScope;
+  const all = !reviewingPrevious && !searchActive && !active && !kindFilter && !activeImportedFrom &&
+    (groupBy === "candidate" || (!parentOnly && lifecycleFilter.length === LIFECYCLE_FILTER_OPTIONS.length));
+  function chooseScope(scope) {
+    setSearchQuery("");
+    setReviewingPrevious(false);
+    if (groupBy === "candidate" && scope !== "all") setGroupBy("type");
+    setParentOnly(false);
+    setKindFilter("");
+    setImportedFromFilter("");
+    setLifecycleFilter(scope === "all" ? LIFECYCLE_FILTER_OPTIONS.map(o => o.value) : DEFAULT_LIFECYCLE_FILTER);
+    setActiveScope(scope !== "all");
+    setNotReporting(scope === "silent");
+    setSelected(null);
+  }
+  const checkinFor = id => checkinStatuses[id] || checkinDetails[id]?.status;
   const effectiveDeviceFilter = reviewingPrevious
     ? { parentOnly: false, lifecycle: ["DEFERRED", "IGNORED"], importedFrom: "" }
     : searchActive
       ? { parentOnly: false, lifecycle: LIFECYCLE_FILTER_OPTIONS.map(o => o.value), importedFrom: "", kind: "", kindOf }
-      : resolveDeviceManagerFilter(groupBy, { parentOnly, lifecycle: lifecycleFilter, importedFrom: activeImportedFrom, kind: kindFilter, kindOf });
+      : resolveDeviceManagerFilter(groupBy, {
+          include: active ? d => deviceIsInActiveUse(d) && (d.attributes?.enabled ?? d.enabled) !== false &&
+            (notReporting ? isNotReporting(d, checkinFor(d.deviceId)) : isMonitoringAlarm(d) || kindOf(d) !== "service") : null,
+          parentOnly, lifecycle: lifecycleFilter, importedFrom: activeImportedFrom, kind: kindFilter, kindOf });
 
   // Hoisted up from DmSeeView (was local there) so See and Change render
   // the exact same saved grouping/order -- Change is a read-only consumer
@@ -3184,18 +3213,25 @@ export function DeviceManagerPanel({ auth }) {
   // all devices"). See buildOrderedDeviceGroups's own comment for why this
   // pass runs after the alarm pin, not before.
   const isIgnored = useCallback((d) => deviceLifecycleState(d) === "IGNORED", []);
-  const { groups, reorderGroup, reorderDevice } = useGroupedDraggableOrder(
+  const { groups: orderedGroups, reorderGroup, reorderDevice } = useGroupedDraggableOrder(
     `order.deviceGroups.${activeLocation}.${groupBy}`,
     `order.devices.${activeLocation}.${groupBy}`,
     `order.devices.${activeLocation}`,
-    searchedDevices, groupBy, isAlarm, isIgnored
+    locDevices, groupBy, isAlarm, isIgnored
   );
+  // Reorder always writes the complete order, even when only search hits are visible.
+  const groups = useMemo(() => {
+    if (!searchActive) return orderedGroups;
+    const hits = new Set(searchedDevices);
+    return orderedGroups.map(([name, items, label]) => [name, items.filter(d => hits.has(d)), label])
+      .filter(([, items]) => items.length);
+  }, [orderedGroups, searchedDevices, searchActive]);
   // Collapse state is keyed per grouping dimension -- "collapsed by Room" and
   // "collapsed by Type" are independent, since the group names themselves
   // don't correspond between dimensions. Shared across See/Change so
   // collapsing a group in one view keeps it collapsed in the other.
   const { isCollapsed: isGroupCollapsed, toggle: toggleGroup, setAllCollapsed: setAllGroupsCollapsed } =
-    useCollapsedSections(`collapsed.deviceGroups.${activeLocation}.${groupBy}`);
+    useCollapsedDeviceGroups(`collapsed.deviceGroups.${activeLocation}.${groupBy}`);
   const groupNames = useMemo(() => groups.map(([name]) => name), [groups]);
   const allGroupsCollapsed = groupNames.length > 0 && groupNames.every(isGroupCollapsed);
 
@@ -3222,6 +3258,8 @@ export function DeviceManagerPanel({ auth }) {
     }
     setFocusNotice(null);
     if (filterDeviceManagerDevices([target], effectiveDeviceFilter).length === 0) {
+      setActiveScope(false);
+      setNotReporting(false);
       setReviewingPrevious(false);
       setParentOnly(false);
       setLifecycleFilter(LIFECYCLE_FILTER_OPTIONS.map(o => o.value));
@@ -3276,12 +3314,21 @@ export function DeviceManagerPanel({ auth }) {
                   <option value="source">Source</option><option value="room">Room</option>
                   <option value="state">Status</option><option value="candidate">Lifecycle</option>
                   <option value="workflow">Workflow</option>
+                  <option value="equipment">Equipment</option><option value="measurement">Measurement</option>
                 </select>
               </label>
               <span className="dm-toolbar-filter">
+                {[
+                  ["active", "Active", active && !notReporting, "Enabled Available or Assigned devices, excluding services"],
+                  ["all", "All", all, "All states, including services and candidates"],
+                  ["silent", "Not reporting", active && notReporting, "Enabled devices and services offline, unavailable, waiting for a first report, late or missing a check-in"],
+                ].map(([scope, label, pressed, title]) => (
+                  <button key={scope} type="button" className={`btn-ghost ${pressed ? "btn-ghost-active" : ""}`}
+                    aria-pressed={pressed} title={title} onClick={() => chooseScope(scope)}>{label}</button>
+                ))}
                 <button type="button" className={`btn-ghost ${parentOnly ? "btn-ghost-active" : ""}`}
                   disabled={groupBy === "candidate" || reviewingPrevious}
-                  onClick={() => setParentOnly(p => !p)}
+                  onClick={() => { setActiveScope(false); setParentOnly(p => !p); }}
                   title={groupBy === "candidate" ? "Candidate grouping always shows every device, parent or service"
                     : reviewingPrevious ? "Reviewing previously exposed devices ignores this"
                     : "Show only top-level devices, not their subordinate services"}>
@@ -3289,7 +3336,7 @@ export function DeviceManagerPanel({ auth }) {
                 </button>
                 <LifecycleMultiSelect
                   value={effectiveDeviceFilter.lifecycle}
-                  onChange={setLifecycleFilter}
+                  onChange={states => { setActiveScope(false); setLifecycleFilter(states); }}
                   disabled={groupBy === "candidate" || reviewingPrevious}
                   title={groupBy === "candidate" ? "Candidate grouping always shows every state"
                     : reviewingPrevious ? "Reviewing previously exposed devices ignores this"
@@ -3297,7 +3344,7 @@ export function DeviceManagerPanel({ auth }) {
                 />
                 <label className="dm-toolbar-select">Kind
                   <select value={kindFilter} disabled={reviewingPrevious}
-                    onChange={e => setKindFilter(e.target.value)}
+                    onChange={e => { setActiveScope(false); setKindFilter(e.target.value); }}
                     title="Battery devices, wired devices, or the services and data elements that have no hardware of their own">
                     <option value="">All</option>
                     {DEVICE_KIND_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -3306,7 +3353,7 @@ export function DeviceManagerPanel({ auth }) {
                 {importOptions.length > 0 && (
                   <label className="dm-toolbar-select">Imported from
                     <select value={activeImportedFrom} disabled={reviewingPrevious}
-                      onChange={e => setImportedFromFilter(e.target.value)}
+                      onChange={e => { setActiveScope(false); setImportedFromFilter(e.target.value); }}
                       title={reviewingPrevious ? "Reviewing previously exposed devices ignores this"
                         : "Show only devices imported from one platform"}>
                       <option value="">All</option>
@@ -3321,7 +3368,7 @@ export function DeviceManagerPanel({ auth }) {
                 </label>
               </span>
               <button className="btn-ghost" onClick={() => {
-                setGroupBy("type"); setParentOnly(false);
+                setGroupBy("type"); setParentOnly(false); setActiveScope(true); setNotReporting(false); setSearchQuery("");
                 setLifecycleFilter(DEFAULT_LIFECYCLE_FILTER); setImportedFromFilter(""); setKindFilter(""); setReviewingPrevious(false);
               }} title="Return Group, Parent scope, State, and Kind to their defaults">
                 Reset Filters
@@ -3366,6 +3413,9 @@ export function DeviceManagerPanel({ auth }) {
                 onClick={() => { setSearchQuery(""); searchInputRef.current?.focus(); }}>×</button>
             )}
           </label>
+          {active && <span className="dm-search-status">
+            {notReporting ? "Not reporting · Includes enabled services" : "Active devices · Use All for services and candidates"}
+          </span>}
           {searchActive && (
             <span className="dm-search-status" role="status">
               {searchedDevices.length} of {locDevices.length} match
@@ -3407,7 +3457,7 @@ export function DeviceManagerPanel({ auth }) {
       {kindFilter === "battery" && !reviewingPrevious && (
         <BatteryMaintenanceCard devices={managerDevices} kindOf={kindOf} onSelect={setSelected} />
       )}
-      {view === "see"    && <DmSeeView key={`${activeLocation}:${groupBy}`} searchActive={searchActive} groups={groups} reorderGroup={reorderGroup} reorderDevice={reorderDevice}
+      {view === "see"    && <DmSeeView checkinFor={checkinFor} checkinDetails={checkinDetails} key={`${activeLocation}:${groupBy}`} searchActive={searchActive} groups={groups} reorderGroup={reorderGroup} reorderDevice={reorderDevice}
         selected={selected} onSelect={setSelected}
         reorderMode={reorderMode} groupFlow={groupFlow}
         deviceFilter={effectiveDeviceFilter}
@@ -3417,7 +3467,7 @@ export function DeviceManagerPanel({ auth }) {
         onConfigure={(id) => { setSelected(id); setView("change"); setReorderMode(false); }}
         onManageWorkflows={() => setActivePanel("RULES_ENGINE")}
         onRefresh={refreshManagerDevices} workflows={workflows} auth={auth} />}
-      {view === "change" && <DmChangeView searchActive={searchActive} groups={groups} deviceFilter={effectiveDeviceFilter} selected={selected} onSelect={setSelected} onRefresh={refreshManagerDevices}
+      {view === "change" && <DmChangeView checkinFor={checkinFor} searchActive={searchActive} groups={groups} deviceFilter={effectiveDeviceFilter} selected={selected} onSelect={setSelected} onRefresh={refreshManagerDevices}
         isGroupCollapsed={isGroupCollapsed} onToggleGroup={toggleGroup}
         onOpenDiscovery={(device, mode) => setDiscoveryTarget({ device, mode })}
         onManageWorkflows={() => setActivePanel("RULES_ENGINE")}
@@ -3531,7 +3581,52 @@ const LIFECYCLE_LABELS = {
 };
 
 // ── L2/L3: See ──
+// Keep the storage/drag key independent of names, which can change or be shared.
+// Resolve labels against the full inventory before search or facet filtering.
+function inventoryGroups(devices, groupBy) {
+  const byId = new Map(devices.map(d => [d.deviceId, d]));
+  const parents = new Set(devices.map(d => d.attributes?.parentDeviceId).filter(Boolean));
+  const buckets = new Map();
+  for (const device of devices) {
+    const attrs = device.attributes || {};
+    const measurement = String(attrs.device_class || "").trim().toLowerCase();
+    const parent = byId.get(attrs.parentDeviceId);
+    const hardware = attrs.haDeviceId || parent?.attributes?.haDeviceId;
+    const parentId = attrs.parentDeviceId || (parents.has(device.deviceId) && device.deviceId);
+    const fallback = `type:${device.type || "Other"}`;
+    const key = groupBy === "measurement"
+      ? (measurement ? `class:${measurement}` : fallback)
+      : hardware ? `ha:${hardware}` : parentId ? `parent:${parentId}` : fallback;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(device);
+  }
+  const humanize = value => {
+    const words = value.toLowerCase().replace(/_/g, " ");
+    return ({ pm25: "PM2.5", pm10: "PM10", pm1: "PM1", co2: "CO₂" })[words] || words.replace(/^./, c => c.toUpperCase());
+  };
+  function labelFor(key, items) {
+    if (key.startsWith("type:") || key.startsWith("class:")) return humanize(key.slice(key.indexOf(":") + 1));
+    const names = items.map(d => d.name?.trim()).filter(Boolean).sort();
+    const parent = items.map(d => byId.get(d.attributes?.parentDeviceId)?.name ||
+      (parents.has(d.deviceId) && d.name)).filter(Boolean).sort()[0];
+    if (parent) return parent;
+    const words = names[0]?.split(/\s+/) || [];
+    while (words.length && !names.every(name => name.startsWith(words.join(" ")))) words.pop();
+    return words.join(" ").replace(/[-–:]+$/, "").trim() || names[0] || humanize(items[0].type || "Equipment");
+  }
+  const groups = [...buckets].map(([key, items]) => [key, items, labelFor(key, items)])
+    .sort(([a,, left], [b,, right]) => left.localeCompare(right) || a.localeCompare(b));
+  const used = new Set();
+  return groups.map(([key, items, label]) => {
+    let display = label;
+    for (let n = 2; used.has(display); n++) display = `${label} (${n})`;
+    used.add(display);
+    return [key, items, display];
+  });
+}
+
 export function groupDevices(devices, groupBy) {
+  if (groupBy === "equipment" || groupBy === "measurement") return inventoryGroups(devices, groupBy);
   if (groupBy === "none") return [["All devices", devices]];
   const keyFor = (d) => {
     if (groupBy === "source") return d.attributes?.discoveredFrom || d.attributes?.source || (d.deviceId.startsWith("z2m-") ? "Zigbee2MQTT" : "Other");
@@ -3610,10 +3705,17 @@ export function importedFromOptions(devices) {
   return [...new Set(devices.map(d => d.attributes?.importedFrom).filter(Boolean))].sort();
 }
 
-export function filterDeviceManagerDevices(devices, { parentOnly = false, lifecycle = DEFAULT_LIFECYCLE_FILTER, importedFrom = "", kind = "", kindOf = null } = {}) {
+function isNotReporting(device, status) {
+  return ["OFFLINE", "UNAVAILABLE", "DOWN"].includes(device.state) ||
+    (device.state === "UNKNOWN" && (awaitingFirstReport(device) ||
+      (device.attributes?.discoveredFrom === "Home Assistant" && device.attributes?.value === "unavailable"))) ||
+    status === "LATE" || status === "MISSED";
+}
+
+export function filterDeviceManagerDevices(devices, { include, parentOnly = false, lifecycle = DEFAULT_LIFECYCLE_FILTER, importedFrom = "", kind = "", kindOf = null } = {}) {
   const kindFor = kindOf || makeKindOf(devices);
   return devices.filter(d =>
-    lifecycle.includes(deviceLifecycleState(d)) &&
+    (!include || include(d)) && lifecycle.includes(deviceLifecycleState(d)) &&
     (!parentOnly || !d.attributes?.parentDeviceId) &&
     (!importedFrom || d.attributes?.importedFrom === importedFrom) &&
     (!kind || kindFor(d) === kind));
@@ -3672,7 +3774,16 @@ function readStoredJson(key, fallback) {
 // card). Nothing collapses by default -- a saved key only ever narrows the
 // view, matching the same "safe default" convention as the Show filter above.
 function useCollapsedSections(storageKey) {
-  const [collapsed, setCollapsed] = useState(() => readStoredJson(storageKey, {}));
+  const state = useState(() => readStoredJson(storageKey, {}));
+  return useCollapseActions(storageKey, state);
+}
+
+function useCollapsedDeviceGroups(storageKey) {
+  const state = useDeviceGroupState(storageKey, () => readStoredJson(storageKey, {}));
+  return useCollapseActions(storageKey, state);
+}
+
+function useCollapseActions(storageKey, [collapsed, setCollapsed]) {
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(collapsed)); } catch {}
   }, [storageKey, collapsed]);
@@ -3699,7 +3810,7 @@ export function reorderIds(ids, fromId, toId) {
 
 export function buildOrderedDeviceGroups(devices, groupBy, savedGroupOrder = [], savedDeviceOrders = {}, isAlarm, isIgnored) {
   const rawGroups = groupDevices(devices, groupBy);
-  const groupMap = new Map(rawGroups);
+  const groupMap = new Map(rawGroups.map(group => [group[0], group]));
   const rawNames = rawGroups.map(([name]) => name);
   const orderedNames = [
     ...savedGroupOrder.filter(name => groupMap.has(name)),
@@ -3707,7 +3818,7 @@ export function buildOrderedDeviceGroups(devices, groupBy, savedGroupOrder = [],
   ];
 
   return orderedNames.map(name => {
-    const items = groupMap.get(name) || [];
+    const [, items, label] = groupMap.get(name);
     const byId = new Map(items.map(item => [item.deviceId, item]));
     const savedIds = Array.isArray(savedDeviceOrders[name]) ? savedDeviceOrders[name] : [];
     let ordered = [
@@ -3721,7 +3832,7 @@ export function buildOrderedDeviceGroups(devices, groupBy, savedGroupOrder = [],
     // reading cached before it was ignored). Ignored-below-everything is
     // an absolute floor, not something alarm state should ever override.
     if (isIgnored) ordered = [...ordered.filter(item => !isIgnored(item)), ...ordered.filter(isIgnored)];
-    return [name, ordered];
+    return label ? [name, ordered, label] : [name, ordered];
   });
 }
 
@@ -3737,12 +3848,23 @@ export function migrateLegacyDeviceOrder(devices, groupBy, legacyOrder) {
   }));
 }
 
+// Reset during render so persistence effects never write the previous dimension
+// into the newly selected location/grouping key.
+function useDeviceGroupState(key, load) {
+  const [entry, setEntry] = useState(() => ({ key, value: load() }));
+  if (entry.key !== key) setEntry({ key, value: load() });
+  const update = useCallback(next => setEntry(prev => ({
+    key: prev.key, value: typeof next === "function" ? next(prev.value) : next,
+  })), []);
+  return [entry.value, update];
+}
+
 function useGroupedDraggableOrder(groupStorageKey, deviceStorageKey, legacyStorageKey, devices, groupBy, isAlarm, isIgnored) {
-  const [savedGroupOrder, setSavedGroupOrder] = useState(() => {
+  const [savedGroupOrder, setSavedGroupOrder] = useDeviceGroupState(groupStorageKey, () => {
     const saved = readStoredJson(groupStorageKey, []);
     return Array.isArray(saved) ? saved : [];
   });
-  const [savedDeviceOrders, setSavedDeviceOrders] = useState(() => {
+  const [savedDeviceOrders, setSavedDeviceOrders] = useDeviceGroupState(deviceStorageKey, () => {
     const saved = readStoredJson(deviceStorageKey, null);
     const legacy = readStoredJson(legacyStorageKey, []);
     if (saved && !Array.isArray(saved) && typeof saved === "object"
@@ -3867,12 +3989,10 @@ function useCenteredSelection(selected) {
   return [rowRef, markClickPick];
 }
 
-function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, reorderMode, groupFlow, deviceFilter, searchActive, isGroupCollapsed, onToggleGroup, onConfigure, onLifecycleAction, onOpenDiscovery, onRefresh, workflows, onManageWorkflows, auth }) {
+function DmSeeView({ checkinFor, checkinDetails, groups, reorderGroup, reorderDevice, selected, onSelect, reorderMode, groupFlow, deviceFilter, searchActive, isGroupCollapsed, onToggleGroup, onConfigure, onLifecycleAction, onOpenDiscovery, onRefresh, workflows, onManageWorkflows, auth }) {
   const [health, setHealth] = useState(null);
   const [dragItem, setDragItem] = useState(null);
   const [overItem, setOverItem] = useState(null);
-  const checkinStatuses = useCheckinStatuses(LOCATIONS.cabin.apiBase, auth?.authedFetch);
-  const checkinDetails = useCheckinDetails(LOCATIONS.cabin.apiBase, auth?.authedFetch);
 
   useEffect(() => {
     fetch(`${LOCATIONS.cabin.apiBase}/api/system/health`)
@@ -3885,7 +4005,7 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
   const isAlarm = useCallback((d) => d.state === "ALARM" || d.state === "CRITICAL", []);
 
   const visibleGroups = groups
-    .map(([name, items]) => [name, filterKeepingSelected(items, deviceFilter, selected)])
+    .map(([name, items, label]) => [name, filterKeepingSelected(items, deviceFilter, selected), label])
     .filter(([, items]) => items.length > 0);
   const visibleDevices = visibleGroups.flatMap(([, items]) => items);
   const totalDevices = groups.reduce((n, [, items]) => n + items.length, 0);
@@ -3942,7 +4062,7 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
           </div>
         )}
         <div className={`dm-groups dm-groups-${groupFlow}`}>
-        {visibleGroups.map(([groupName, groupItems]) => {
+        {visibleGroups.map(([groupName, groupItems, label = groupName]) => {
           const groupHasAlarm = groupItems.some(isAlarm);
           const groupOpen = reorderMode || searchActive || groupHasAlarm || !isGroupCollapsed(groupName);
           return (
@@ -3955,7 +4075,7 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
               onDragStart={reorderMode ? onGroupDragStart(groupName) : undefined}
               onDragEnd={reorderMode ? clearDrag : undefined}
               title={reorderMode ? "Drag to reorder this group" : undefined}>
-              <span>{reorderMode && <GripVertical size={12} className="drag-handle"/>}{groupName}</span>
+              <span>{reorderMode && <GripVertical size={12} className="drag-handle"/>}{label}</span>
               <span>
                 {groupItems.length}
                 {!reorderMode && (
@@ -3963,15 +4083,15 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
                     disabled={groupHasAlarm}
                     onClick={(e) => { e.stopPropagation(); onToggleGroup(groupName); }}
                     aria-expanded={groupOpen}
-                    aria-label={groupHasAlarm ? `${groupName} has an active alarm and can't be collapsed`
-                      : (isGroupCollapsed(groupName) ? `Expand ${groupName}` : `Collapse ${groupName}`)}
+                    aria-label={groupHasAlarm ? `${label} has an active alarm and can't be collapsed`
+                      : (isGroupCollapsed(groupName) ? `Expand ${label}` : `Collapse ${label}`)}
                     title={groupHasAlarm ? "Can't collapse — an active alarm needs attention here" : undefined}>
                     {groupOpen ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
                   </button>
                 )}
               </span>
             </header>
-            {groupOpen && <ExpandableList items={groupItems} noun="devices" limit={COLLAPSED_LIMIT} forceOpen={reorderMode || searchActive}
+            {groupOpen && <ExpandableList items={groupItems} noun="devices" limit={COLLAPSED_LIMIT} topToggle forceOpen={reorderMode || searchActive}
               isPinned={d => isAlarm(d) || d.deviceId === selected}
               renderItem={(d) => {
           const ignored = deviceLifecycleState(d) === "IGNORED";
@@ -3991,7 +4111,7 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
               <DmDeviceRow device={d}
                 selected={selected === d.deviceId}
                 ref={selected === d.deviceId ? selectedRowRef : undefined}
-                checkinStatus={checkinDetails[d.deviceId]?.status || checkinStatuses[d.deviceId]}
+                checkinStatus={checkinFor(d.deviceId)}
                 onClick={() => pick(selected === d.deviceId ? null : d.deviceId)}
                 onToggled={onRefresh}
                 auth={auth}
@@ -4014,7 +4134,7 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
       </div>
       {sel && (
         <div className="dm-detail">
-          <DmDeviceDetail device={sel} checkinStatus={checkinDetails[sel.deviceId]?.status || checkinStatuses[sel.deviceId]}
+          <DmDeviceDetail device={sel} checkinStatus={checkinFor(sel.deviceId)}
             checkinDetail={checkinDetails[sel.deviceId]} onConfigure={() => onConfigure(sel.deviceId)}
             onLifecycleAction={onLifecycleAction} onOpenDiscovery={onOpenDiscovery}
             workflows={workflows} onManageWorkflows={onManageWorkflows} auth={auth} />
@@ -4030,10 +4150,10 @@ function DmSeeView({ groups, reorderGroup, reorderDevice, selected, onSelect, re
 // no drag props passed here, so there's no way for a Reorder control to
 // appear in Change even by accident. A saved See-mode order/grouping just
 // shows up identically, with no separate state to keep in sync.
-function DmChangeView({ groups, deviceFilter, searchActive, selected, onSelect, onRefresh, isGroupCollapsed, onToggleGroup, onOpenDiscovery, workflows, onManageWorkflows, auth }) {
+function DmChangeView({ checkinFor, groups, deviceFilter, searchActive, selected, onSelect, onRefresh, isGroupCollapsed, onToggleGroup, onOpenDiscovery, workflows, onManageWorkflows, auth }) {
   const isAlarm = useCallback((d) => d.state === "ALARM" || d.state === "CRITICAL", []);
   const visibleGroups = groups
-    .map(([name, items]) => [name, filterKeepingSelected(items, deviceFilter, selected)])
+    .map(([name, items, label]) => [name, filterKeepingSelected(items, deviceFilter, selected), label])
     .filter(([, items]) => items.length > 0);
   const visibleDevices = visibleGroups.flatMap(([, items]) => items);
   const totalDevices = groups.reduce((n, [, items]) => n + items.length, 0);
@@ -4044,29 +4164,29 @@ function DmChangeView({ groups, deviceFilter, searchActive, selected, onSelect, 
     <div className="dm-layout">
       <div className="dm-list">
         <p className="dm-hint">Select a device to review its details or save an actual configuration change.</p>
-        {visibleGroups.map(([groupName, groupItems]) => {
+        {visibleGroups.map(([groupName, groupItems, label = groupName]) => {
           const groupHasAlarm = groupItems.some(isAlarm);
           const groupOpen = searchActive || groupHasAlarm || !isGroupCollapsed(groupName);
           return (
           <section className="dm-device-group" key={groupName}>
             <header className="dm-device-group-header">
-              <span>{groupName}</span>
+              <span>{label}</span>
               <span>
                 {groupItems.length}
                 <button type="button" className="section-caret"
                   disabled={groupHasAlarm}
                   onClick={() => onToggleGroup(groupName)}
                   aria-expanded={groupOpen}
-                  aria-label={groupHasAlarm ? `${groupName} has an active alarm and can't be collapsed`
-                    : (isGroupCollapsed(groupName) ? `Expand ${groupName}` : `Collapse ${groupName}`)}
+                  aria-label={groupHasAlarm ? `${label} has an active alarm and can't be collapsed`
+                    : (isGroupCollapsed(groupName) ? `Expand ${label}` : `Collapse ${label}`)}
                   title={groupHasAlarm ? "Can't collapse — an active alarm needs attention here" : undefined}>
                   {groupOpen ? <ChevronUp size={14}/> : <ChevronDown size={14}/>}
                 </button>
               </span>
             </header>
-            {groupOpen && <ExpandableList items={groupItems} noun="devices" limit={COLLAPSED_LIMIT} forceOpen={searchActive}
+            {groupOpen && <ExpandableList items={groupItems} noun="devices" limit={COLLAPSED_LIMIT} topToggle forceOpen={searchActive}
               isPinned={d => isAlarm(d) || d.deviceId === selected}
-              renderItem={d => <DmDeviceRow key={d.deviceId} device={d} selected={selected === d.deviceId}
+              renderItem={d => <DmDeviceRow checkinStatus={checkinFor(d.deviceId)} key={d.deviceId} device={d} selected={selected === d.deviceId}
                 ref={selected === d.deviceId ? selectedRowRef : undefined}
                 onClick={() => pick(selected === d.deviceId ? null : d.deviceId)} onToggled={onRefresh} auth={auth} workflows={workflows} />} />}
           </section>
@@ -4933,6 +5053,7 @@ export function DmDeviceDetail({ device, checkinStatus, checkinDetail, onConfigu
     <div className="dm-detail-inner">
       <div className="dm-detail-name">{device.name}</div>
       <div className="dm-detail-id">{device.deviceId}</div>
+      <ServiceToggle auth={auth} device={device} />
       {duplicateOf && (
         <p className="config-desc dm-duplicate-note">
           This {SENSOR_FIELD_LABELS[duplicateOf.measurement] || duplicateOf.measurement} reading is already reported by
@@ -7273,7 +7394,7 @@ function useTileOrder({ on, onSaveError, locCfg, entries, allEntries, pinned, pr
 }
 
 function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReorder, auth,
-    reorderMode = false, onReorderEnd, sharedPreferencesEnabled = false, projectedDevices, sourceCues }) {
+    reorderMode = false, onReorderEnd, sharedPreferencesEnabled = false, projectedDevices, sourceCues, serviceDevices }) {
   const preferences = useMonitoringPreferences(sharedPreferencesEnabled, locCfg.id, locCfg.apiBase,
     auth?.authedFetch || trustedApiFetch);
   const shared = preferences?.data;
@@ -7411,6 +7532,8 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
           return (
             <React.Fragment key={tile.deviceId}>
             <KpiTile {...tile}
+              device={entry.d}
+              checkinStatus={checkinStatuses[tile.deviceId]}
               sourceCue={sourceCues?.[tile.deviceId]}
               bandCue={bandCues[tile.deviceId]}
               verdicts={verdictsFor(entry.d)}
@@ -7431,6 +7554,8 @@ function LocationMonitoringSection({ locCfg, devices, active, pinnedCount, onReo
         }} />
       </div>
       {!panelAfter && detailPanel}
+
+      <MyServices auth={auth} location={locCfg.id} devices={serviceDevices} statuses={checkinStatuses} />
 
       <SensorHistoryPanel devices={locDevices}
         apiBase={locCfg.apiBase} location={locCfg.id} tempUnit={tempUnit} authedFetch={auth?.authedFetch}
@@ -7597,7 +7722,7 @@ const MN_VIEWS = [
   { id: "remove", label: "Remove", icon: Minus },
 ];
 
-export function MonitoringPanel({ active, auth }) { // exported for src/App.test.jsx
+export function MonitoringPanel({ active, auth, refreshFailed = false }) { // exported for src/App.test.jsx
   const { devices, activeLocation, activeProfile } = useApp();
   const [view, setView]               = useState("see");
   const [selected, setSelected]       = useState(null);
@@ -7623,12 +7748,15 @@ export function MonitoringPanel({ active, auth }) { // exported for src/App.test
             </button>
           )}
           <OnTheWayButton auth={auth} devices={devices} />
-          <span className={`ws-indicator ${active ? "ws-live" : "ws-off"}`}>
-            {active ? <><Wifi size={12}/> Live</> : <><WifiOff size={12}/> Docked</>}
+          <span className={`ws-indicator ${active && !refreshFailed ? "ws-live" : "ws-off"}`}>
+            {refreshFailed ? <><WifiOff size={12}/> Refresh failed</> : active ? <><Wifi size={12}/> Live</> : <><WifiOff size={12}/> Docked</>}
           </span>
         </div>
       </div>
 
+      {refreshFailed && <p className="config-hint" role="status">
+        Device refresh failed. Readings and statuses may be out of date. Retrying automatically.
+      </p>}
       <div className="dm-l1-nav">
         {MN_VIEWS.map(v => {
           const Icon = v.icon;
@@ -7692,7 +7820,7 @@ export function MnSeeView({ devices, activeLocation, active, auth, reorderMode =
           pinnedCount={pinnedCount} onReorder={reorder}
           reorderMode={reorderMode} onReorderEnd={onReorderEnd}
           auth={auth} sharedPreferencesEnabled={sharedPreferencesEnabled} projectedDevices={locDevices}
-          sourceCues={sourceCues}
+          sourceCues={sourceCues} serviceDevices={devices}
         />
       ))}
       {ordered.length === 0 && (
@@ -7899,7 +8027,23 @@ function KpiValue({ value }) {
   );
 }
 
-function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, reorderMode, isPinned, drag,
+// lastSeen can be a hub poll. Even ON_SCHEDULE does not date a measurement.
+// The humidity pilot and source-specific notes carry their own evidence.
+function kpiFreshness(device, status, hasCue) {
+  if (awaitingFirstReport(device)) return null; // badge already says waiting
+  // DeviceHealthMonitor retains the previous state on a missed check-in.
+  // staleSince dates the failure, not the sample. Ignore it after recovery.
+  if (device.state === "OFFLINE" && device.attributes?.staleSince) {
+    const prior = device.attributes.lastKnownState;
+    return isMonitoringAlarm({ state: prior }) ? `Stale · Last known state: ${prior}` : "Stale · Last known";
+  }
+  if (status === "MISSED" || status === "LATE") return "Stale · Last known";
+  if (["OFFLINE", "DOWN"].includes(device.state)) return "Last known · Freshness unknown";
+  if (hasCue) return null;
+  return "Freshness unknown";
+}
+
+function KpiTile({ icon: Icon, label, value, state, deviceId, device, checkinStatus, outdoor = false, reorderMode, isPinned, drag,
     sourceCue, footnote, bandCue, verdicts = [], openField = null, detailId, onToggleReading }) {
   // W-109 chip cues go to the Signal theme first; other themes show the words alone.
   const signal = useTheme()?.themeId === "signal";
@@ -7923,11 +8067,16 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
 
   const effectiveLabel = cfg?.displayName || label;
   const effectiveValue = cfg?.stateLabelMap?.[state] || cfg?.stateLabelMap?.[value] || value;
-  const stCls          = severityClass(cfg?.severityOverride) || stateColor(state);
+  const freshnessId = React.useId();
+  const freshness = kpiFreshness(device, checkinStatus, bandCue || (!shownVerdicts.length && footnote)
+    || sourceCue === "Source freshness unknown" || value === "Sign in for status" || value === "—");
+  const late = checkinStatus === "LATE" || checkinStatus === "MISSED";
+  const statusOverride = late && state === "ONLINE" ? checkinStatusLabel(state, checkinStatus) : null;
+  const stCls = severityClass(cfg?.severityOverride) || statusOverride?.cls || stateColor(state);
   // A card with a verdict button is not itself a button: opening the device moves to a button on its name.
   const split          = canOpen && shownVerdicts.length > 0;
-  const badgeLabel     = cfg?.stateLabelMap?.[state]
-    || deviceStateText(devices.find(d => d.deviceId === deviceId), state) || "UNKNOWN";
+  const badgeLabel = statusOverride?.text || cfg?.stateLabelMap?.[state]
+    || deviceStateText(device, state) || "UNKNOWN";
 
   return (
     <div
@@ -7940,6 +8089,7 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
       role={canOpen && !split ? "button" : undefined}
       tabIndex={canOpen && !split ? 0 : undefined}
       aria-label={canOpen && !split ? `Open ${effectiveLabel} in Devices` : undefined}
+      aria-describedby={canOpen && !split && freshness ? freshnessId : undefined}
       onClick={canOpen ? openUnlessSelecting : undefined}
       onKeyDown={canOpen && !split ? event => {
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openDevice(); }
@@ -7957,8 +8107,11 @@ function KpiTile({ icon: Icon, label, value, state, deviceId, outdoor = false, r
         {outdoor && <span className="kpi-outdoor-tag" title="Measured outside the building, not a reading of the inside">Outdoor</span>}
       </div>
       <KpiValue value={effectiveValue} />
+      {freshness && <div id={freshnessId} className="kpi-freshness">{freshness}</div>}
       {sourceCue && <div className="kpi-source-cue">{sourceCue}</div>}
-      {footnote && !shownVerdicts.length && <div className="kpi-footnote">{footnote}</div>}
+      {footnote && !shownVerdicts.length && <div className="kpi-footnote">
+        {freshness ? footnote.replace(/, freshness unknown$/, "") : footnote}
+      </div>}
       {shownVerdicts.map(v => (
         <ReadingVerdict key={v.field} verdict={v} measurement={effectiveLabel} showLabel={shownVerdicts.length > 1} signal={signal}
           open={openField === v.field} detailId={detailId} onToggle={trigger => onToggleReading(v.field, trigger)} />
@@ -10168,7 +10321,9 @@ function Dashboard({ cameraAuth }) {
   // undeployed location's fetch is still attempted (so its devices show
   // up the moment it does go live) but its failure is expected, not an
   // outage.
+  const [devicePolls] = useState(createPollGate);
   const refreshDevices = useCallback(() => {
+    const accept = devicePolls.begin();
     // Fetch from cabin hub always; also fetch home hub when viewing home or both.
     //
     // Found 2026-09-12 (direct user report): Home has no backend of its own --
@@ -10193,6 +10348,7 @@ function Dashboard({ cameraAuth }) {
           .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
     }));
     Promise.allSettled(attempts.map(a => a.promise)).then(results => {
+      if (!accept()) return;
       const succeeded = results.filter(r => r.status === "fulfilled");
       // Every fetch failing (a blip during a toggle, a restart) must not wipe the list: that unmounted every
       // row and sent the person back to the top. Keep the last good data; apiError below says it is stale.
@@ -10208,7 +10364,7 @@ function Dashboard({ cameraAuth }) {
         ? { message: `${relevantFailure.loc.label}: ${relevantFailure.result.reason?.message || "unreachable"}`, at: new Date() }
         : null);
     });
-  }, [activeLocation, cameraAuth.authedFetch]);
+  }, [activeLocation, cameraAuth.authedFetch, devicePolls]);
 
   useEffect(() => {
     refreshDevices();
@@ -10216,8 +10372,8 @@ function Dashboard({ cameraAuth }) {
     fetch(`${apiBase}/api/dashboard/config`)
       .then(r => r.json()).then(setConfig).catch(() => {});
     const t = setInterval(refreshDevices, 15000);
-    return () => clearInterval(t);
-  }, [refreshDevices, locationCfg]);
+    return () => { devicePolls.invalidate(); clearInterval(t); };
+  }, [refreshDevices, locationCfg, devicePolls]);
 
   // Real WorkflowRule membership (see workflowsForDevice) -- same
   // per-location fetch shape as refreshDevices above, just a slower
@@ -10375,7 +10531,7 @@ function Dashboard({ cameraAuth }) {
             {!isDemo && activePanel === "FAMILY_HUB"     && <FamilyHubPanel auth={cameraAuth} />}
             {activePanel === "FAMILY_CONFIG"  && <FamilyConfigPanel auth={cameraAuth} />}
             {activePanel === "DEVICE_MANAGER" && <DeviceManagerPanel auth={cameraAuth} />}
-            {activePanel === "MONITORING"     && <MonitoringPanel active={true} auth={cameraAuth} />}
+            {activePanel === "MONITORING"     && <MonitoringPanel active={true} auth={cameraAuth} refreshFailed={!!apiError} />}
             {activePanel === "RULES_ENGINE"   && <RulesPanel auth={cameraAuth} />}
             {!isDemo && activePanel === "CAMERA_EVENTS"  && <CameraEventsPanel auth={cameraAuth} />}
             {!isDemo && activePanel === "OPPORTUNITY_MAP" && <OpportunityMapPanel auth={cameraAuth} />}
