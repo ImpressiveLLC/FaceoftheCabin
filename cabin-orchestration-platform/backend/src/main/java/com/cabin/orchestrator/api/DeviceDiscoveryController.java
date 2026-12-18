@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /**
  * Self-discovery / assisted-onboarding endpoints. A discovery run never
@@ -90,8 +89,7 @@ public class DeviceDiscoveryController {
         if (!hasText(request.deviceId())) return discoveryClient.haLookup("", "");
         DeviceStatus device = registry.get(request.deviceId());
         Map<String, Object> identity = device == null ? Map.of() :
-            lookupAttributes(device.attributes(), registry::get, a -> hasText(a.get("vendor"))
-                || hasText(a.get("manufacturer")) || hasText(a.get("model")) || hasText(a.get("model_id")));
+            lookupAttributes(device.deviceId(), device.attributes(), registry::get, registry::acceptedLookupPair, true);
         String vendor = identityField(identity, "vendor", "manufacturer");
         String model = identityField(identity, "model", "model_id");
         if (vendor.isEmpty() && model.isEmpty()) {
@@ -146,8 +144,19 @@ public class DeviceDiscoveryController {
         discoveryStore.save(new DeviceDiscoveryResult(runId, deviceId, requestedAt, null, List.of()));
 
         CompletableFuture.runAsync(() -> {
-            DeviceDiscoveryResult result = discoveryClient.runDiscovery(
-                runId, descriptor.get(), lookupAttributes(status.attributes(), registry::get));
+            DeviceStatus current = registry.get(deviceId);
+            Map<String, Object> lookup = current == null ? Map.of() :
+                lookupAttributes(deviceId, current.attributes(), registry::get, registry::acceptedLookupPair, false);
+            DeviceDescriptor target = descriptor.get();
+            boolean changed = current == null || !descriptor.equals(registry.descriptor(deviceId));
+            if (changed) lookup = Map.of();
+            if (changed || "stored".equals(lookup.get("identitySource"))) {
+                // The client forwards connectionString and uses name in its local fallback.
+                // Neither the topic nor the display name belongs in a cold product lookup.
+                target = new DeviceDescriptor(deviceId, "", target.type(), target.capabilities(),
+                    target.protocolAdapter(), "", target.enabled(), "");
+            }
+            DeviceDiscoveryResult result = discoveryClient.runDiscovery(runId, target, lookup);
             discoveryStore.save(result);
         }, discoveryExecutor);
 
@@ -166,35 +175,51 @@ public class DeviceDiscoveryController {
      */
     static Map<String, Object> lookupAttributes(Map<String, Object> attributes,
                                                 Function<String, DeviceStatus> byId) {
-        Map<String, Object> source = lookupAttributes(attributes, byId,
-            a -> hasText(a.get("vendor")) || hasText(a.get("model")));
-        if (source == attributes) return attributes;
-        Map<String, Object> lookup = new LinkedHashMap<>(attributes);
-        if (source.isEmpty()) {
-            lookup.put("description", "");
-        } else {
-            lookup.put("vendor", source.getOrDefault("vendor", ""));
-            lookup.put("model", source.getOrDefault("model", ""));
-        }
-        return lookup;
+        return lookupAttributes("", attributes, byId, id -> Map.of(), false);
     }
 
-    // Select one whole identity. Only the catalog lookup recognizes additional HA aliases.
-    private static Map<String, Object> lookupAttributes(Map<String, Object> attributes,
-            Function<String, DeviceStatus> byId, Predicate<Map<String, Object>> identified) {
-        if (!"Home Assistant".equals(attributes.get("discoveredFrom")) || identified.test(attributes)) {
-            return attributes;
-        }
-        Set<String> seen = new HashSet<>();
-        Object next = attributes.get("parentDeviceId");
-        while (hasText(next) && seen.add(String.valueOf(next).trim()) && seen.size() <= 5) {
-            DeviceStatus parent = byId.apply(String.valueOf(next).trim());
+    // Collect only the existing HA walk. Even a partial live identity stops the
+    // search. HA aliases can identify catalog products but never expand web search.
+    private static Map<String, Object> lookupAttributes(String id, Map<String, Object> attributes,
+            Function<String, DeviceStatus> byId, Function<String, Map<String, Object>> saved, boolean catalog) {
+        boolean service = "Home Assistant".equals(attributes.get("discoveredFrom"));
+        Set<String> chain = new LinkedHashSet<>();
+        chain.add(id);
+        Map<String, Object> source = attributes;
+        while (true) {
+            if (hasText(source.get("vendor")) || hasText(source.get("model"))
+                    || hasText(source.get("manufacturer")) || hasText(source.get("model_id"))) {
+                if (catalog) return source;
+                if (source == attributes && !source.containsKey("manufacturer") && !source.containsKey("model_id")
+                        && (hasText(source.get("vendor")) || hasText(source.get("model")))) return attributes;
+                Map<String, Object> lookup = new LinkedHashMap<>(attributes);
+                lookup.put("vendor", hasText(source.get("vendor")) ? identityField(source, "vendor", "manufacturer") : "");
+                lookup.put("model", hasText(source.get("model")) ? identityField(source, "model", "model_id") : "");
+                if (service) lookup.put("description", "");
+                return lookup;
+            }
+            Object next = source.get("parentDeviceId");
+            if (!service || chain.size() > 5 || !hasText(next)) break;
+            String parentId = String.valueOf(next).trim();
+            if (chain.contains(parentId)) break;
+            DeviceStatus parent = byId.apply(parentId);
             if (parent == null) break;
-            Map<String, Object> parentAttributes = parent.attributes();
-            if (identified.test(parentAttributes)) return parentAttributes;
-            next = parentAttributes.get("parentDeviceId");
+            chain.add(parentId);
+            source = parent.attributes();
         }
-        return Map.of();
+        for (String candidate : chain) {
+            if (!candidate.startsWith("z2m-")) continue;
+            Map<String, Object> pair = saved.apply(candidate);
+            String vendor = identityField(pair, "vendor", "manufacturer");
+            String model = identityField(pair, "model", "model_id");
+            if (!vendor.isEmpty() && !model.isEmpty()) {
+                return Map.of("vendor", vendor, "model", model, "description", "", "identitySource", "stored");
+            }
+        }
+        if (!service) return attributes;
+        Map<String, Object> lookup = new LinkedHashMap<>(attributes);
+        lookup.put("description", "");
+        return lookup;
     }
 
     private static boolean hasText(Object value) {

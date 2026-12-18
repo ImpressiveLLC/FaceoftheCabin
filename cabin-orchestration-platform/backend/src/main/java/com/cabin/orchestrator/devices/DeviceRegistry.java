@@ -19,8 +19,10 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class DeviceRegistry {
 
+    private static final Set<String> PRODUCT_FIELDS = Set.of("vendor", "manufacturer", "model", "model_id");
     // A discovery-only snapshot, never populated from a runtime report.
-    private record PendingIdentity(String adapter, String connection, String ieee, Map<String, Object> fields) {}
+    private record PendingIdentity(String adapter, String connection, String location, String ieee,
+                                   boolean zigbeePair, Map<String, Object> fields) {}
     private final Map<String, PendingIdentity> pendingIdentities = new ConcurrentHashMap<>();
     private final Map<String, DeviceStatus> statuses = new ConcurrentHashMap<>();
     private final Map<String, DeviceDescriptor> descriptors = new ConcurrentHashMap<>();
@@ -249,11 +251,25 @@ public class DeviceRegistry {
             boolean configured = existingDescriptor != null
                 && (configurationAsserted.contains(desc.deviceId()) || lifecycle != DeviceLifecycleState.CANDIDATE);
             DeviceDescriptor merged = mergeDiscoveryDescriptor(existingDescriptor, desc, configured);
+            boolean zigbee = desc.deviceId().startsWith("z2m-");
+            boolean zigbeePair = zigbee && "mqtt".equals(desc.protocolAdapter())
+                && discoveryAttributes != null
+                && "Zigbee2MQTT bridge/devices".equals(discoveryAttributes.get("discoveredFrom"))
+                && stringAttr(discoveryAttributes, "vendor") != null && stringAttr(discoveryAttributes, "model") != null
+                && !discoveryAttributes.containsKey("manufacturer") && !discoveryAttributes.containsKey("model_id");
+            // An incomplete republish can leave both old columns intact. An endpoint
+            // move can also be transient (passive discovery does not save config).
+            if (configured && zigbee && "mqtt".equals(existingDescriptor.protocolAdapter())
+                    && (!zigbeePair || !sameEndpoint(existingDescriptor, desc))) {
+                lifecycleStore.forgetLookupPair(desc.deviceId());
+            }
             descriptors.put(desc.deviceId(), merged);
             setLifecycle(desc.deviceId(), lifecycle);
 
             statuses.compute(desc.deviceId(), (id, existing) -> {
                 Map<String, Object> attrs = new LinkedHashMap<>(existing == null ? Map.of() : existing.attributes());
+                // A partial bridge report must not inherit the previous product's other half.
+                if (zigbee) PRODUCT_FIELDS.forEach(attrs::remove);
                 // A candidate may have been replaced before it was accepted. Do not
                 // combine details from two endpoints that advertise the same name.
                 if (!configured && !firstSeen && isNetworkScan(desc)
@@ -292,7 +308,7 @@ public class DeviceRegistry {
                     existing == null ? Instant.now() : existing.lastSeen(), attrs, merged.location(),
                     prior == null ? null : prior.unknown());
             });
-            rememberIdentity(desc, discoveryAttributes, lifecycle);
+            rememberIdentity(desc, discoveryAttributes, lifecycle, zigbeePair);
             // A no-op for a still-undecided candidate with no `device` row
             // yet (see the comment above on why passive discovery doesn't
             // persist) -- upsert() only updates an existing row. Manufacturer/
@@ -350,7 +366,7 @@ public class DeviceRegistry {
 
     // A friendly MQTT topic may be reused. A blank observation is not a
     // replacement, but a different IEEE address invalidates even a deferred retry.
-    private void rememberIdentity(DeviceDescriptor desc, Map<String, Object> attrs, DeviceLifecycleState lifecycle) {
+    private void rememberIdentity(DeviceDescriptor desc, Map<String, Object> attrs, DeviceLifecycleState lifecycle, boolean zigbeePair) {
         String id = desc.deviceId();
         if (isNetworkScan(desc)) {
             pendingIdentities.remove(id);
@@ -359,6 +375,7 @@ public class DeviceRegistry {
         var prior = pendingIdentities.get(id);
         String ieee = attrs == null ? null : stringAttr(attrs, "ieeeAddress");
         if (prior != null && (!Objects.equals(desc.protocolAdapter(), prior.adapter())
+                || !Objects.equals(desc.location(), prior.location())
                 || !Objects.equals(desc.connectionString(), prior.connection())
                 || (ieee != null && prior.ieee() != null && !ieee.equalsIgnoreCase(prior.ieee())))) {
             pendingIdentities.remove(id);
@@ -377,7 +394,7 @@ public class DeviceRegistry {
             if (fields.isEmpty()) fields.putAll(prior.fields());
         }
         if (!fields.isEmpty()) pendingIdentities.put(id,
-            new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), ieee, Map.copyOf(fields)));
+            new PendingIdentity(desc.protocolAdapter(), desc.connectionString(), desc.location(), ieee, zigbeePair, Map.copyOf(fields)));
     }
 
     // Passive discovery cannot update a missing row. Reuse the reported identity
@@ -394,7 +411,8 @@ public class DeviceRegistry {
         String id = device.deviceId();
         PendingIdentity pending = pendingIdentities.remove(id);
         if (pending == null || !Objects.equals(device.protocolAdapter(), pending.adapter())
-                || !Objects.equals(device.connectionString(), pending.connection())) return;
+                || !Objects.equals(device.connectionString(), pending.connection())
+                || !Objects.equals(device.location(), pending.location())) return;
         var attrs = pending.fields();
         String vendor = stringAttr(attrs, "vendor");
         String model = stringAttr(attrs, "model");
@@ -415,11 +433,32 @@ public class DeviceRegistry {
                     vendor, model, null, Instant.now(), null, null, "system", null, 0));
             }
             if (oldMaker == null) fillHomeAssistantManufacturer(device, attrs);
+            if (pending.zigbeePair() && attrs.containsKey("vendor") && attrs.containsKey("model")
+                    && device.connectionString() != null && !device.connectionString().isBlank()) {
+                lifecycleStore.rememberLookupPair(device, (String) attrs.get("vendor"), (String) attrs.get("model"));
+            }
         } catch (RuntimeException failure) {
             pendingIdentities.put(id, pending);
             org.slf4j.LoggerFactory.getLogger(DeviceRegistry.class).warn(
                 "Device saved but identity enrichment failed ({}). Retry acceptance or rediscover.",
                 failure.getClass().getSimpleName());
+        }
+    }
+
+    private static boolean sameEndpoint(DeviceDescriptor previous, DeviceDescriptor next) {
+        return Objects.equals(previous.protocolAdapter(), next.protocolAdapter())
+            && Objects.equals(previous.connectionString(), next.connectionString())
+            && Objects.equals(previous.location(), next.location());
+    }
+
+    /** Lookup only. Never merge saved identity into a status or expose the proof. */
+    public Map<String, Object> acceptedLookupPair(String id) {
+        synchronized (lockFor(id)) {
+            DeviceDescriptor device = descriptors.get(id);
+            if (device == null || !id.startsWith("z2m-") || !"mqtt".equals(device.protocolAdapter())
+                    || !lifecycleState(id).isInScope() || device.connectionString() == null
+                    || device.connectionString().isBlank()) return Map.of();
+            return lifecycleStore.lookupPair(device);
         }
     }
 
@@ -840,12 +879,20 @@ public class DeviceRegistry {
 
     private void applyPersistedRecord(DeviceLifecycleRecord record) {
         DeviceDescriptor descriptor = record.descriptor();
-        descriptors.put(descriptor.deviceId(), descriptor);
+        DeviceDescriptor previous = descriptors.put(descriptor.deviceId(), descriptor);
+        DeviceStatus status = statuses.get(descriptor.deviceId());
+        if (previous != null && status != null && descriptor.deviceId().startsWith("z2m-")
+                && !sameEndpoint(previous, descriptor)) {
+            Map<String, Object> attrs = new LinkedHashMap<>(status.attributes());
+            PRODUCT_FIELDS.forEach(attrs::remove);
+            status = new DeviceStatus(status.deviceId(), status.type(), status.name(), status.state(),
+                status.lastSeen(), attrs, status.location(), status.haEntityReport());
+        }
         setLifecycle(descriptor.deviceId(), record.lifecycleState());
         if (record.configurationAsserted()) configurationAsserted.add(descriptor.deviceId());
         else configurationAsserted.remove(descriptor.deviceId());
         statuses.put(descriptor.deviceId(), statusWithLifecycle(
-            descriptor, statuses.get(descriptor.deviceId()), record.lifecycleState(), record.extraAttributes(), record.updatedAt()));
+            descriptor, status, record.lifecycleState(), record.extraAttributes(), record.updatedAt()));
     }
 
     /** Every registered descriptor whose connection string is this one (case-insensitive), whatever its adapter or location. */
@@ -896,6 +943,14 @@ public class DeviceRegistry {
             if (descriptor != null && isNetworkScan(descriptor)) {
                 // Runtime observations never decide which network identity was approved.
                 for (String key : List.of("identityReview", "description", "host", "serviceType")) {
+                    if (current.attributes().containsKey(key)) attrs.put(key, current.attributes().get(key));
+                    else attrs.remove(key);
+                }
+            }
+            // A delayed MQTT report may carry attributes copied before a topic
+            // replacement. Only bridge discovery owns the Zigbee product fields.
+            if (status.deviceId().startsWith("z2m-") && descriptor != null && "mqtt".equals(descriptor.protocolAdapter())) {
+                for (String key : PRODUCT_FIELDS) {
                     if (current.attributes().containsKey(key)) attrs.put(key, current.attributes().get(key));
                     else attrs.remove(key);
                 }

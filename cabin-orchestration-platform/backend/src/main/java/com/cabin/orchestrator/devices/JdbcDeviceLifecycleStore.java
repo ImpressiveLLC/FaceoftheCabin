@@ -29,12 +29,12 @@ public class JdbcDeviceLifecycleStore implements DeviceLifecycleStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcDeviceLifecycleStore.class);
 
-    // The fixed set of keys toJson() always writes -- everything else found
+    // Lifecycle fields and private lookup evidence -- everything else found
     // in a row's config JSONB on load is a DeviceLifecycleRecord.extraAttributes
     // entry (room, and any future durable per-device setting riding the same
     // slot). Kept as one named set so the write and read sides can't drift.
     private static final Set<String> RESERVED_CONFIG_KEYS = Set.of(
-        "connectionString", "enabled", "location", "lifecycleState", "configurationAsserted");
+        "connectionString", "enabled", "location", "lifecycleState", "configurationAsserted", "_z2mLookupV1");
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -99,6 +99,40 @@ public class JdbcDeviceLifecycleStore implements DeviceLifecycleStore {
         return records;
     }
 
+    // One snapshot binds BOTH columns to the exact accepted endpoint. Keep only a
+    // digest in config, never a second copy of a topic, location or product name.
+    private static final String PAIR_DIGEST = """
+        encode(sha256(convert_to(jsonb_build_array(device_id, protocol, config->>'connectionString',
+            config->>'location', manufacturer, model, version)::text, 'UTF8')), 'hex')
+        """;
+    private static final String ENDPOINT = """
+        WHERE device_id = ? AND protocol = ? AND config->>'connectionString' = ?
+          AND config->>'location' = ? AND config->>'lifecycleState' IN ('AVAILABLE','ASSIGNED')
+        """;
+
+    @Override
+    public void rememberLookupPair(DeviceDescriptor device, String vendor, String model) {
+        jdbc.update("UPDATE device SET config = jsonb_set(config, '{_z2mLookupV1}', to_jsonb("
+                + PAIR_DIGEST + ")) " + ENDPOINT + " AND manufacturer = ? AND model = ?",
+            device.deviceId(), device.protocolAdapter(), device.connectionString(), device.location(), vendor, model);
+    }
+
+    @Override
+    public void forgetLookupPair(String deviceId) {
+        jdbc.update("""
+            UPDATE device SET config = config - '_z2mLookupV1'
+            WHERE device_id = ? AND config->>'_z2mLookupV1' IS NOT NULL
+            """, deviceId);
+    }
+
+    @Override
+    public Map<String, Object> lookupPair(DeviceDescriptor device) {
+        return jdbc.query("SELECT manufacturer, model FROM device " + ENDPOINT
+                + " AND manufacturer IS NOT NULL AND model IS NOT NULL AND config->>'_z2mLookupV1' = " + PAIR_DIGEST,
+            rs -> rs.next() ? Map.<String, Object>of("vendor", rs.getString(1), "model", rs.getString(2)) : Map.of(),
+            device.deviceId(), device.protocolAdapter(), device.connectionString(), device.location());
+    }
+
     @Override
     public void save(DeviceLifecycleRecord record) {
         DeviceDescriptor descriptor = record.descriptor();
@@ -112,7 +146,12 @@ public class JdbcDeviceLifecycleStore implements DeviceLifecycleStore {
               type = EXCLUDED.type,
               capabilities = EXCLUDED.capabilities,
               protocol = EXCLUDED.protocol,
-              config = COALESCE(device.config, '{}'::jsonb) || EXCLUDED.config,
+              config = (CASE WHEN device.protocol = EXCLUDED.protocol
+                            AND device.config->>'connectionString' = EXCLUDED.config->>'connectionString'
+                            AND device.config->>'location' = EXCLUDED.config->>'location'
+                            AND EXCLUDED.config->>'lifecycleState' IN ('AVAILABLE','ASSIGNED')
+                         THEN device.config ELSE COALESCE(device.config, '{}'::jsonb) - '_z2mLookupV1'
+                         END) || EXCLUDED.config,
               updated_at = now()
             """,
             descriptor.deviceId(), descriptor.name(), descriptor.type().name(), capabilities,
