@@ -475,6 +475,21 @@ class AskRoutingCoverageTest {
         assertThat(reply.answer()).contains("restart", "Run the scan again").doesNotContain("host");
     }
 
+    @Test
+    void mixedPrinterQuestionsRetainHealthAndFloodGuidanceForEveryAudience() {
+        String prefix = "My undecided printer disappeared after a restart. ";
+        for (var role : allRolesAndAnonymous()) {
+            assertThat(refs(prefix + "Why is it not responding?", role))
+                .anyMatch(ref -> ref.endsWith(DEVICE_STATUS_SECTION));
+            assertThat(refs(prefix + "There is also a flood. What should I do?", role))
+                .anyMatch(ref -> ref.endsWith(LEAK_NOW_SECTION));
+            if (role != HouseholdRole.ADMINISTRATOR) {
+                assertThat(refs("My undecided printer disappeared after a restart", role))
+                    .noneMatch(ref -> ref.endsWith("#scan-for-wifi-devices-at-home"));
+            }
+        }
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }

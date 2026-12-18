@@ -116,10 +116,12 @@ public class AskContextBuilder {
             documents.addAll(added);
             remaining -= added.stream().mapToInt(d -> d.content().length()).sum();
         }
-        // The add-device category bundles four unrelated procedures. Narrow only an
-        // exact reviewed scan FAQ after audience filtering, never a tie or mixed context.
-        if (role == HouseholdRole.ADMINISTRATOR && selected.size() == 1
-                && "device_add".equals(selected.get(0).category().id()) && nodes.isEmpty()) {
+        // Only a whole reviewed scan question can disambiguate onboarding from
+        // device management. Leave scoring, permissions and all other ties intact.
+        if (role == HouseholdRole.ADMINISTRATOR && nodes.isEmpty()
+                && selected.stream().anyMatch(c -> "device_add".equals(c.category().id()))
+                && selected.stream().allMatch(c -> "device_add".equals(c.category().id())
+                    || "device_management".equals(c.category().id()))) {
             for (var document : documents) {
                 if (ReviewedDocumentSource.SCAN_SECTION.equals(document.entityRef())
                         && !document.content().contains(TRUNCATION_NOTICE)
