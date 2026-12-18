@@ -1,6 +1,6 @@
 # W-252 • Find devices and follow a service
 
-**Status (2026-12-17).** [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953) shipped the device filters, grouping and personal service display. The HA report evidence below is an internal backend candidate. Measurement age remains open.
+**Status (2026-12-17).** [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953) shipped the device filters, grouping and personal service display. On 2026-12-18, [#954](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/954) merged internal backend evidence. See the PR for deployment checks. Measurement age remains open.
 
 ## UC-17 acceptance
 
@@ -32,4 +32,4 @@ Bulk discovery and individual reads accept only the state envelope's `last_repor
 
 Request order is local to the running adapter. A delayed result can still update ordinary state under existing rules. When requests arrive out of order, the registry drops the timestamp to avoid dating potentially mixed state. A missing entity or failed request supplies no new observation and can leave the prior historical status in memory. Clock skew can reject a real report, and an unmarked restore cannot be detected from this field. Restart loses the evidence.
 
-The timestamp is excluded from public status JSON, telemetry and change detection. It adds no workflow vocabulary, alert, capability, command, measurement enrollment or freshness policy. The ontology label and hashes change in both generated catalogs. A future merge would trigger both backend and UI/Family Hub deployment workflows under their existing path filters. Keep the generated catalogs and mounted ontology together on release or rollback. Synthetic tests cover the boundaries without establishing live HA support.
+The timestamp is excluded from public status JSON, telemetry and change detection. It adds no workflow vocabulary, alert, capability, command, measurement enrollment or freshness policy. The ontology label and hashes change in both generated catalogs. The ontology change triggers both backend and UI/Family Hub deployment workflows under their existing path filters. Keep the generated catalogs and mounted ontology together on release or rollback. Synthetic tests cover the boundaries without establishing live HA support.

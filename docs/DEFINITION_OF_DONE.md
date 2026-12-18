@@ -18,6 +18,18 @@
 
 ---
 
+## Increment closeout
+
+Nate, 2026-12-18. Each owner (Codex, Cowork or Code) pauses at the end of each increment. Review applicable sections 1–10 before READY, then reconcile the actual release before moving to the next feature. PMO checks the evidence for its own and delegated work. Keep check-ins, verification and recovery running.
+
+- [ ] Record the requirement, PR and exact revision, regression checks, observed outcome and any gaps. Distinguish merged, deployed, live-verified and user-accepted.
+- [ ] Update user help, technical references, ontology, QA and release notes where behavior changes. State what changed, who sees it, any action needed and limitations.
+- [ ] Check [Ask training boundaries](ai-assistant/training/README.md). Update retrieval sources for facts and help. For changed intent or slot behavior, update the governed examples and regression cases. Record ingestion, evaluation and training status separately. This checklist grants no permission to train or access sealed data.
+- [ ] Trace fresh clone, upgrade and rollback through install instructions, defaults, config templates, migrations, vault references and generated assets. Test affected paths. Identify anything only inspected or still untested.
+- [ ] Link the receipt in the PR and coordination hub. Use one shared receipt for related changes. For each area give evidence, a reason it is unaffected, or an open item with owner and next check. Resolve applicable gaps before advancing. Never mark pending verification complete.
+
+For minor internal or CI maintenance, the Git change and check results can be the release note. Update the runbook whenever install, operation, failure handling or recovery changes.
+
 ## 1. Git is reconciled — one source of truth, no drift
 
 - [ ] Every local clone that gets worked in is either current with

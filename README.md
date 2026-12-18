@@ -140,6 +140,10 @@ finer-grained permission tier for video vs. the rest of cabin-ui today.
 
 ## Quick Start — M920q Deploy
 
+**New instance?** Start with the [independent installation checklist](docs/ai-assistant/user-guide/independent-installation.md) and [replication guide](docs/REPLICATION.md). Use your own host, accounts and secrets. A clean-host rehearsal remains open.
+
+The commands below assume the existing M920q checkout and its configured services. Use the [maintenance runbook](docs/MAINTENANCE.md) for the deployment checkout and recovery procedure.
+
 ```bash
 # SSH in via Tailscale
 ssh nate@100.77.44.113

@@ -1,5 +1,13 @@
 # Replicating This Template — Independent Instance Guide
 
+## Device discovery and monitoring on a new instance
+
+Deploy the backend, UI, ontology and generated catalogs from the same revision. Check that the backend can read the matching documentation tree. The M920q Compose overlay mounts it read-only at `/app/docs`. Use the new instance’s own registry and integrations.
+
+For [W-252](governance/device-discovery.md), no new environment variable, secret or database migration is required. Start with a fresh browser profile. Confirm Devices opens on Active, then use All to find a registered service. Verify personal Monitoring selections with a test account. Browser preferences do not migrate with the server. If HA is absent or omits `last_reported`, leave HA report time unknown. No integration upgrade is required for these filters.
+
+For upgrades and rollback, keep the same components together at the selected revision. Verify the deployment and ontology jobs against that revision. A matching catalog alone cannot establish UI or backend health.
+
 ## Doc 27 environmental-node setup
 
 For the three-node build, Midea Cube, CLOUDLINE S6 and Home T/RH sensors, follow the
