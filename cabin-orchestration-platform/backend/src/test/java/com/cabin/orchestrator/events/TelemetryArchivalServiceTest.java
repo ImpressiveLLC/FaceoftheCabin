@@ -18,6 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -307,6 +308,80 @@ class TelemetryArchivalServiceTest {
         assertEquals(2, lines.size(), "e1 from the first run plus e2 from the second, e1 must not repeat");
         assertEquals(1, lines.stream().filter(l -> l.contains("\"eventId\":\"e1\"")).count());
         assertEquals(1, lines.stream().filter(l -> l.contains("\"eventId\":\"e2\"")).count());
+    }
+
+    // D19: inspect the hourly copy directly. The merged download can hide both missing and duplicate rows.
+    private List<String> incrementalIds(Path dir) throws Exception {
+        List<String> ids = new ArrayList<>();
+        try (var files = Files.newDirectoryStream(dir.resolve("incremental"), "incremental-*.jsonl")) {
+            for (Path file : files) {
+                for (String line : Files.readAllLines(file)) ids.add(JSON.readTree(line).required("eventId").asText());
+            }
+        }
+        return ids.stream().sorted().toList(); // keep multiplicity, independent of file and equal-time row order
+    }
+
+    private TelemetryArchivalService hourly(JdbcTemplate jdbc, Path dir) {
+        TelemetryArchivalService service = new TelemetryArchivalService(jdbc);
+        ReflectionTestUtils.setField(service, "archiveDir", dir.toString());
+        ReflectionTestUtils.setField(service, "enabled", true);
+        return service;
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "a, 2026-05-10T08:00:00Z",
+        "z, 2026-05-10T08:00:00Z",
+        "b, 2026-05-10T07:59:59Z"
+    })
+    void hourlyCopyIncludesTelemetryCommittedAfterItsEventTimeWasPassed(
+            String lateId, String lateTime, @TempDir Path dir) throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        TelemetryArchivalService service = hourly(jdbc, dir);
+        String firstTime = "2026-05-10T08:00:00Z";
+        insertEvent(jdbc, "m", firstTime, "sensor", "TELEMETRY", "{}");
+        service.exportIncremental();
+        assertEquals(List.of("m"), incrementalIds(dir));
+        assertEquals(firstTime, Files.readString(dir.resolve("incremental/.watermark")).strip());
+
+        // Auto-commit after the first completed export. Equal-time IDs sort on either side of m.
+        insertEvent(jdbc, lateId, lateTime, "sensor", "TELEMETRY", "{}");
+        insertEvent(jdbc, "n", "2026-05-10T09:00:00Z", "sensor", "TELEMETRY", "{}");
+        List<String> expected = List.of("m", lateId, "n").stream().sorted().toList();
+        assertEquals(expected, jdbc.queryForList(
+            "SELECT event_id FROM cabin_event WHERE event_type = 'TELEMETRY'", String.class).stream().sorted().toList());
+        service.exportIncremental();
+        assertEquals(expected, incrementalIds(dir), "hourly file after late commit " + lateId + " at " + lateTime);
+        service.exportIncremental();
+        assertEquals(expected, incrementalIds(dir));
+    }
+
+    @Test
+    void hourlyCopyCatchesUpAcrossMissedRuns(@TempDir Path dir) throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        insertEvent(jdbc, "first", "2026-05-10T08:00:00Z", "sensor", "TELEMETRY", "{}");
+        hourly(jdbc, dir).exportIncremental();
+        assertEquals(List.of("first"), incrementalIds(dir));
+
+        // No scheduled calls for the intervening event hours. Resume with only the persisted cursor.
+        insertEvent(jdbc, "early", "2026-05-10T09:00:00Z", "sensor", "TELEMETRY", "{}");
+        insertEvent(jdbc, "last", "2026-05-12T11:00:00Z", "sensor", "TELEMETRY", "{}");
+        hourly(jdbc, dir).exportIncremental();
+        assertEquals(List.of("early", "first", "last"), incrementalIds(dir));
+        System.out.println("D19 control PASS: missed schedule, all three events copied once");
+    }
+
+    @Test
+    void retryAfterSuccessDoesNotDuplicateSameTimeRowsAlreadyVisibleTogether(@TempDir Path dir) throws Exception {
+        JdbcTemplate jdbc = jdbc();
+        for (String id : List.of("a", "b")) {
+            insertEvent(jdbc, id, "2026-05-10T08:00:00Z", "sensor", "TELEMETRY", "{}");
+        }
+        hourly(jdbc, dir).exportIncremental();
+        assertEquals(List.of("a", "b"), incrementalIds(dir));
+        hourly(jdbc, dir).exportIncremental();
+        assertEquals(List.of("a", "b"), incrementalIds(dir));
+        System.out.println("D19 control PASS: equal-time rows visible together, no duplicates on retry");
     }
 
     @Test
