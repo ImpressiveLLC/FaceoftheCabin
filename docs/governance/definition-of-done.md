@@ -16,7 +16,7 @@ Every PR, planned or ad-hoc.
 6. **Auth-touching changes** include denial tests for the roles and tokens the change affects.
 7. **No production configuration change** (Frigate, Home Assistant, Zigbee2MQTT, compose, retention) merges without a stated before/after measurement or rollback plan in the PR.
 8. **Backlog updated**: the item's status in [`backlog.md`](backlog.md) moves to `in review`, and to `merged` after merge.
-9. **No orphans (Nate, 2026-12-17)**: a PR that removes, replaces or retires a self-hosted app, service, integration or host unit includes the [decommission](decommission.md) plan: inventory, data classification, config backup, teardown order and the purge list. Host steps can follow the merge; the plan cannot.
+9. **No orphans (Nate, 2026-12-17)**: a PR that removes, replaces or retires a self-hosted app, service, integration or host unit includes the plan from the W-251 [decommission procedure](decommission.md): inventory (named and anonymous volumes, shared and rollback references), data classification, protected backup with restore proof, named-service teardown, dependent health checks and the purge list. Host steps can follow the merge; the plan cannot.
 
 ## DoD-Product Enhancement — required before a capability is called released
 
@@ -28,7 +28,7 @@ Applies when a capability reaches the people named in its UC.
 4. **QA updated**: [`docs/QA.md`](../QA.md) lists automated coverage and the manual checklist for the capability.
 5. **Decision current**: the D-record matches the shipped behavior; any open discrepancy for the capability is ruled.
 6. **Sign-off issued**: a `signoffs/` record approves release, citing the UC and backlog IDs.
-7. **Decommission complete (Nate, 2026-12-17)**: for a major chunk of work, anything it retired or replaced has been through all seven [decommission](decommission.md) steps, with the record attached: configs backed up first, services torn down, volumes and images purged, nothing orphaned. Telemetry and databases follow the storage rules and are never purged without a warning.
+7. **Decommission complete (Nate, 2026-12-17)**: for a major chunk of work, anything it retired or replaced has been through every step of the W-251 [decommission procedure](decommission.md), with the record attached: configs backed up outside purge scope and restore-proven, only the named service torn down, dependents healthy, unreferenced volumes and images purged, holds owned and dated, nothing orphaned. Telemetry and databases follow the storage rules and are never purged without a warning.
 8. **Backlog status** moves to `released`.
 
 ## Governance record required on every PR

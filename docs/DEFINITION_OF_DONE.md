@@ -56,6 +56,10 @@
       explicit, time-bounded migration path that removes the old key.
 - [ ] If the simplest correct answer is "wipe and reseed," do that
       instead of writing compatibility shims.
+- [ ] Any self-hosted app, service or host unit retired this iteration
+      has a decommission record per the single W-251 procedure
+      ([`governance/decommission.md`](governance/decommission.md)), or its
+      open steps and holds are listed with an owner and recheck date.
 
 ## 5. CI/CD pipeline is documented and current
 
