@@ -26,7 +26,7 @@ function useWide() {
 }
 
 export function ExpandableList({ items, renderItem, keyOf = item => item.deviceId, isPinned = () => false,
-                                  limit: limitProp = Infinity, forceOpen = false, noun = 'items' }) {
+                                  limit: limitProp = Infinity, forceOpen = false, topToggle = false, noun = 'items' }) {
   // limit is a number (default: none), or { base, wide } to show more on a wide screen.
   const wide = useWide();
   const limit = typeof limitProp === 'number' ? limitProp : (wide ? limitProp.wide : limitProp.base);
@@ -55,8 +55,12 @@ export function ExpandableList({ items, renderItem, keyOf = item => item.deviceI
 
   return (
     <div className="expandable-list" ref={ref}>
+      {topToggle && !forceOpen && hidden > 0 && (
+        <button type="button" className="btn-ghost" aria-expanded={false}
+          onClick={() => setOpen(true)}>Show all {items.length} {noun}</button>
+      )}
       {visible.map(item => <ExpandableRow key={keyOf(item)} item={item} renderItem={renderItem} />)}
-      {needsToggle && !forceOpen && (
+      {needsToggle && !forceOpen && (open || hidden > 0) && (
         <button type="button" className="expandable-list-toggle" aria-expanded={open}
           onClick={() => setOpen(o => !o)}>
           {open ? 'Show fewer' : `Show ${hidden} more ${noun}`}

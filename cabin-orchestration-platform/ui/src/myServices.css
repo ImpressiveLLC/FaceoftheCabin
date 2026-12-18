@@ -1,0 +1,8 @@
+.my-services { margin-block: 1rem; }
+.my-services summary { cursor: pointer; padding-block: .65rem; }
+.my-services ul { padding: 0; margin-block: .5rem; }
+.my-services details ul { max-height: 18rem; overflow-y: auto; }
+.my-services li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-block: .4rem; border-bottom: 1px solid var(--border, currentColor); }
+.my-services li span { flex: 1 1 9rem; overflow-wrap: anywhere; }
+.my-services small { display: block; }
+.my-services input { width: min(100%, 26rem); padding: .6rem; }
