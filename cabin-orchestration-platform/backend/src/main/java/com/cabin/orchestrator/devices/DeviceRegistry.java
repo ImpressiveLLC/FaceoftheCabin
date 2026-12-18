@@ -949,8 +949,8 @@ public class DeviceRegistry {
                 }
             }
             // A delayed MQTT report may carry attributes copied before a topic
-            // replacement. Only bridge discovery owns the Zigbee product fields.
-            if (status.deviceId().startsWith("z2m-") && descriptor != null && "mqtt".equals(descriptor.protocolAdapter())) {
+            // or adapter replacement. Discovery owns product fields across both changes.
+            if (status.deviceId().startsWith("z2m-")) {
                 for (String key : PRODUCT_FIELDS) {
                     if (current.attributes().containsKey(key)) attrs.put(key, current.attributes().get(key));
                     else attrs.remove(key);

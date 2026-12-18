@@ -195,25 +195,40 @@ class ColdDiscoveryLookupTest {
         checkBoth(restart(), id);
     }
 
-    private void checkFieldRemoval(String id, boolean replace) {
+    private void checkFieldRemoval(String id, DeviceDescriptor replacement) {
         var registry = restart();
         var descriptor = device(id, "fixture/first");
         registry.registerCandidate(descriptor, Map.of("discoveredFrom", SOURCE,
             "vendorReportedFields", List.of("old_field"), "vendor", "Old", "model", "M0"));
         var delayed = registry.get(id);
         assertTrue(delayed.attributes().containsKey("vendorReportedFields"));
-        if (replace) registry.registerConfiguredDevice(device(id, "fixture/next"));
+        if (replacement != null) registry.registerConfiguredDevice(replacement);
         else registry.registerCandidate(descriptor, PAIR);
         assertFalse(registry.get(id).attributes().containsKey("vendorReportedFields"));
         registry.update(delayed);
-        assertFalse(registry.get(id).attributes().containsKey("vendorReportedFields"));
+        var after = registry.get(id).attributes();
+        assertFalse(after.containsKey("vendorReportedFields"));
+        if (replacement != null) {
+            assertFalse(after.containsKey("vendor"));
+            assertFalse(after.containsKey("model"));
+        } else {
+            assertEquals("Acme", after.get("vendor"));
+            assertEquals("M1", after.get("model"));
+        }
     }
 
     @Test void bridgeRepublishClearsPreviousFields() {
-        checkFieldRemoval("z2m-fields-republish", false);
+        checkFieldRemoval("z2m-fields-republish", null);
     }
 
     @Test void explicitReplacementClearsPreviousFields() {
-        checkFieldRemoval("z2m-fields-replace", true);
+        String id = "z2m-fields-replace";
+        checkFieldRemoval(id, device(id, "fixture/next"));
+    }
+
+    @Test void changingAdaptersRejectsDelayedZigbeeEvidence() {
+        String id = "z2m-fields-adapter";
+        checkFieldRemoval(id, new DeviceDescriptor(id, "Replacement", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", false, "cabin"));
     }
 }
