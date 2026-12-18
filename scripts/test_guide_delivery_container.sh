@@ -5,7 +5,9 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ! docker inspect cabin-backend >/dev/null 2>&1 || { echo "FAIL: a cabin-backend container already exists"; exit 1; }
 W=$(mktemp -d)
-trap 'docker rm -f cabin-backend >/dev/null 2>&1; rm -rf -- "${W:?}"' EXIT
+# Only a container this run created is removed, by its id. The name may belong to something else.
+CID=
+trap '[ -z "$CID" ] || docker rm -f "$CID" >/dev/null 2>&1; rm -rf -- "${W:?}"' EXIT
 PASS=0; FAIL=0
 check() { if eval "$2"; then PASS=$((PASS+1)); echo "  ok   $1"; else FAIL=$((FAIL+1)); echo "  FAIL $1"; cat "$W/out"; fi; }
 
@@ -23,7 +25,8 @@ cp -r "$W/repo/docs" "$W/mount"; chmod -R a+rX "$W/mount"
 # Same base and Node package as cabin-orchestration-platform/backend/Dockerfile's runtime stage.
 BASE=$(grep '^FROM' "$HERE/../cabin-orchestration-platform/backend/Dockerfile" | tail -1 | awk '{print $2}')
 printf 'FROM %s\nRUN apk add --no-cache nodejs\n' "$BASE" | docker build -q -t guide-reader-test - >/dev/null || exit 1
-docker run -d --name cabin-backend -v "$W/mount:/app/docs:ro" guide-reader-test sleep 600 >/dev/null || exit 1
+created=$(docker run -d --name cabin-backend -v "$W/mount:/app/docs:ro" guide-reader-test sleep 600) || exit 1
+CID=$created
 verify() { bash "$HERE/verify-guide-delivery.sh" "$W/repo" "$SHA" >"$W/out" 2>&1; }
 
 check "a matching mount passes in the runtime image" "verify && grep -q 'scan=ok approved=3 mismatched=0 missing=0 unexpected=0' $W/out"

@@ -130,6 +130,24 @@ C2=$(git -C "$W/author" rev-parse HEAD)
 check "rollback is a forward revert, delivered the same way" "pin $C2 && mount_checkout && verify $C2 && grep -q 'approved=3 ' $W/out"
 check "a late run for an older guide stops as superseded" "! pin $C1 && grep -q superseded $W/out"
 
+echo "container test: removes only the container it created"
+mkdir -p "$W/stub"
+cat >"$W/stub/docker" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${*//$'\n'/ }" >>"$STUB_CALLS"
+case "$1" in
+  build) cat >/dev/null; exit "${STUB_BUILD:-0}" ;;
+  run) [ "${STUB_RUN:-ok}" = ok ] && { echo owned123; exit 0; }; exit 125 ;;
+  rm) exit 0 ;;
+  *) exit 1 ;;
+esac
+EOF
+chmod +x "$W/stub/docker"
+stubbed() { : >"$W/stubcalls"; env "$@" STUB_CALLS="$W/stubcalls" PATH="$W/stub:$PATH" bash "$HERE/test_guide_delivery_container.sh" >"$W/out" 2>&1; }
+check "a failed create removes nothing, even after a failed inspect" "! stubbed STUB_RUN=fail && grep -q '^run ' $W/stubcalls && ! grep -q '^rm ' $W/stubcalls"
+check "a failed build removes nothing" "! stubbed STUB_BUILD=1 && ! grep -qE '^(run|rm) ' $W/stubcalls"
+check "a created container is removed once, by its own id" "! stubbed STUB_RUN=ok; [ \"\$(grep '^rm ' $W/stubcalls)\" = 'rm -f owned123' ]"
+
 echo "workflow"
 "$PY" - "$WORKFLOW" >"$W/wf" 2>&1 <<'EOF'
 import sys, yaml
