@@ -633,7 +633,14 @@ export function ThemeProvider({ children }) {
   }, [themeId, theme]);
 
   const setTheme = (id) => {
-    if (Object.hasOwn(THEMES, id)) setThemeId(id);
+    if (!Object.hasOwn(THEMES, id)) return;
+    setThemeId(id);
+    // A handoff applies on arrival. A later choice must win on reload.
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("theme")) {
+      url.searchParams.delete("theme");
+      window.history.replaceState(window.history.state, "", url);
+    }
   };
 
   return (

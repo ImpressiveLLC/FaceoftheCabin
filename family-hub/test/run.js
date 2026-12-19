@@ -488,7 +488,7 @@ function check(label, actual, expected) {
   const themedPage = await browser.newPage();
   const themedJsErrors = [];
   themedPage.on('pageerror', e => themedJsErrors.push(e.message));
-  await themedPage.goto(`http://localhost:${PORT}/family-hub.html?theme=asteroidcity`, { waitUntil: 'load' });
+  await themedPage.goto(`http://localhost:${PORT}/family-hub.html?theme=asteroidcity&layout=classic#settings`, { waitUntil: 'load' });
   check('?theme= URL param is applied on load, not just the last-saved localStorage value',
     await themedPage.evaluate(() => activeThemeId), 'asteroidcity');
   check('?theme= param application produces no JS errors', themedJsErrors, []);
@@ -528,6 +528,16 @@ function check(label, actual, expected) {
     themedControlStyles.settingsOutline, themedControlStyles.cardOutline);
   check('theme styling reaches banners', themedControlStyles.bannerBorderWidth, '2px');
 
+  await themedPage.evaluate(() => {
+    renderThemeGrid();
+    Array.from(document.querySelectorAll('.theme-pill')).find(b => b.textContent.trim() === THEMES.signal.label).click();
+  });
+  await themedPage.reload();
+  check('reload keeps the newer choice after a theme handoff',
+    await themedPage.evaluate(() => activeThemeId), 'signal');
+  const reloaded = new URL(themedPage.url());
+  check('theme selection preserves layout and fragment',
+    [reloaded.searchParams.get('layout'), reloaded.hash], ['classic', '#settings']);
   await themedPage.close();
 
   // Phone journey: every high-frequency family action must be visible and
