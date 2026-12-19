@@ -97,6 +97,20 @@ These need governed parameters, so the table uses symbols. `T` threshold, `H` hy
 4. Which single metered heater, and Nate's go for one read-only host audit (about 30 minutes forecast): deployed retention, API ceilings, sample spacing, binding and unit.
 5. Whether pre-#818 archive rows are excluded or labeled "no provenance".
 
+### 2026-12-19 decision record for the pilot design
+
+Codex, acting as PMO for Nate, following [Cowork's review](https://github.com/ImpressiveLLC/FaceoftheCabin/issues/947#issuecomment-7864622301). These choices narrow the [report contract](2026-12-08-evidence-backed-operational-reports.md) for UC-27. They do not authorize implementation or a live audit.
+
+| Decision | Rule | Acceptance example |
+|---|---|---|
+| 6.2 Explicit null | A proven power clear ends the prior span at hub receipt. Keep the gap unknown until new qualifying evidence. Omission cannot refresh a reading. A reported numeric zero remains evidence. | A proven clear at minute 10 and the next qualifying reading at minute 16 leave at least [10,16) unknown. A cached value at minute 12 cannot fill the gap. |
+| 6.3 Time basis | Label the report **Inferred runtime by hub receipt time**. Use the hub's recorded receipt for interval boundaries. Keep source time separate if later available. | A sample taken at 09:58 and received at 10:02 cannot establish the state at 10:00. Use a valid predecessor or mark that time unknown. |
+| 6.5 Historical provenance | Label unsupported history **No provenance**. Keep the affected time in the requested duration and exclude it from known runtime and idle time. Check the evidence in each record regardless of export date. | In a 60-minute window with 20 minutes covered only by unsupported archives and 40 independently classified minutes, coverage is 40/60. The other 20 minutes are unknown. |
+
+Section 3 describes a blocker. Existing rows cannot reliably identify explicit clears. Never reconstruct a clear from a missing key. Where continuity cannot be proven, leave the affected interval unknown. Before counting held spans, demonstrate that a clear survives ingestion, storage, retrieval and archive round-trip, or restrict the report to evidence that proves continuity independently. No historical backfill is assumed.
+
+Decisions 6.1 and 6.4 remain open. Nate chooses the heater and authorizes any host audit. Verify effective binding, unit, retention and spacing before proposing cut points, expiry, debounce or transition rules. No measured runtime or marketing claim follows from these examples.
+
 ## 7. Not in scope and not claimed
 
 No production code, interval service or UI. No live pilot, runtime figure, energy figure, savings or marketing claim. No host access was used to write this. No change to heater control or safety automation.
