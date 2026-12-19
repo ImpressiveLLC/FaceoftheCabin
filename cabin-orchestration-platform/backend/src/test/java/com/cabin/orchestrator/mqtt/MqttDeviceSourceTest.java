@@ -34,6 +34,34 @@ class MqttDeviceSourceTest {
     }
 
     @Test
+    void warnsOncePerRejectedDeviceAndAdapter() throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(MqttBridgeService.class);
+        var logs = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            for (String adapter : List.of("http_poll", "ha_rest")) {
+                registry.registerConfiguredDevice(new DeviceDescriptor("fixture-log", "Fixture",
+                    DeviceType.TEMPERATURE_SENSOR, Set.of(DeviceCapability.TELEMETRY),
+                    adapter, "http://fixture.invalid", true, "cabin"));
+                report("fixture-log", true);
+                report("fixture-log", false);
+            }
+            var warnings = logs.list.stream()
+                .filter(e -> e.getLevel() == ch.qos.logback.classic.Level.WARN)
+                .map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.contains("fixture-log")).toList();
+            assertEquals(2, warnings.size());
+            assertTrue(warnings.get(0).contains("http_poll"));
+            assertTrue(warnings.get(1).contains("ha_rest"));
+            assertTrue(events.isEmpty());
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
+    @Test
     void unknownMqttCandidateStillReports() throws Exception {
         report("fixture-new", false);
         var candidate = registry.descriptor("fixture-new").orElseThrow();

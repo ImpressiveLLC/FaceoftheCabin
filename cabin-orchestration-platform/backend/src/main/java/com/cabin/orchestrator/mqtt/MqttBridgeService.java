@@ -84,6 +84,8 @@ import java.util.*;
 public class MqttBridgeService implements MqttCallback {
 
     private static final Logger log = LoggerFactory.getLogger(MqttBridgeService.class);
+    private record RejectedSource(String deviceId, String adapter) {}
+    private final Set<RejectedSource> warnedSources = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Value("${cabin.mqtt.brokerUrl:tcp://localhost:1883}")
     private String brokerUrl;
@@ -310,7 +312,9 @@ public class MqttBridgeService implements MqttCallback {
         DeviceStatus existing = registry.get(deviceId);
         var descriptor = registry.descriptor(deviceId).orElse(null);
         if (descriptor != null && !"mqtt".equals(descriptor.protocolAdapter())) {
-            log.debug("Ignoring generic MQTT report for {} owned by {}", deviceId, descriptor.protocolAdapter());
+            var source = new RejectedSource(deviceId, descriptor.protocolAdapter());
+            var level = warnedSources.add(source) ? log.atWarn() : log.atDebug();
+            level.log("Ignoring generic MQTT report for {} owned by {}", deviceId, source.adapter());
             return false;
         }
         if (existing == null) {
