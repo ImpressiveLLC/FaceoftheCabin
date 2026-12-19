@@ -6505,27 +6505,38 @@ export function AlertHistoryLog({ devices = [], location, authedFetch = fetch, s
   const [silenced, setSilenced] = useState([]);
   const [error, setError] = useState(null);
 
-  const loadSilenced = useCallback(() => {
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let active = true;
     authedFetch(`${base}/api/alerts/acknowledgments`)
       .then(r => r.ok ? r.json() : [])
-      .then(list => setSilenced(Array.isArray(list) ? list : []))
-      .catch(() => setSilenced([]));
-  }, [authedFetch, base]);
+      .then(list => { if (active) setSilenced(Array.isArray(list) ? list : []); })
+      .catch(() => { if (active) setSilenced([]); });
+    return () => { active = false; };
+  }, [authedFetch, base, refresh]);
 
-  const loadHistory = useCallback(() => {
-    return authedFetch(`${base}/api/alerts/history?window=${windowId}&limit=200`)
-      .then(r => {
-        if (r.status === 401 || r.status === 403) { setDenied(true); return []; }
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        setDenied(false);
-        return r.json();
+  useEffect(() => {
+    let active = true;
+    setEntries(null);
+    setError(null);
+    setDenied(false);
+    authedFetch(`${base}/api/alerts/history?window=${windowId}&limit=200`)
+      .then(async r => {
+        const refused = r.status === 401 || r.status === 403;
+        if (!r.ok && !refused) throw new Error(`HTTP ${r.status}`);
+        const list = refused ? [] : await r.json();
+        if (!active) return;
+        setDenied(refused);
+        setEntries(Array.isArray(list) ? list : []);
       })
-      .then(list => { setEntries(Array.isArray(list) ? list : []); setError(null); })
-      .catch(e => { setEntries([]); setError(e.message); });
-  }, [authedFetch, base, windowId]);
-
-  useEffect(() => { setEntries(null); loadHistory(); }, [loadHistory]);
-  useEffect(() => { loadSilenced(); }, [loadSilenced]);
+      .catch(e => {
+        if (!active) return;
+        setEntries([]);
+        setError(e.message);
+      });
+    return () => { active = false; };
+  }, [authedFetch, base, windowId, refresh]);
 
   const nameOf = (deviceId) => allDevices.find(d => d.deviceId === deviceId)?.name;
   const inThisLocation = (entry) => {
@@ -6537,8 +6548,7 @@ export function AlertHistoryLog({ devices = [], location, authedFetch = fetch, s
     setError(null);
     try {
       await clearAlertAcknowledgment(authedFetch, alertKey);
-      loadSilenced();
-      loadHistory();
+      setRefresh(value => value + 1);
     } catch (e) { setError(e.message); }
   };
 
