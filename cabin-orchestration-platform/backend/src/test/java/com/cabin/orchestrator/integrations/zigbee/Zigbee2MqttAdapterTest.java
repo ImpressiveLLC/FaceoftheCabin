@@ -6,6 +6,7 @@ import com.cabin.orchestrator.devices.model.ConfirmationSource;
 import com.cabin.orchestrator.devices.model.DeviceCapability;
 import com.cabin.orchestrator.devices.model.DeviceDescriptor;
 import com.cabin.orchestrator.devices.model.DeviceReportingRelationship;
+import com.cabin.orchestrator.devices.model.DeviceStatus;
 import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.events.CabinEvent;
 import com.cabin.orchestrator.events.OccupancyEdges;
@@ -685,7 +686,7 @@ class Zigbee2MqttAdapterTest {
         assertTrue(wasTrue.edges().isEmpty());
 
         // Stored history says it was clear: the same message is a fresh activation.
-        registry.update(new com.cabin.orchestrator.devices.model.DeviceStatus(
+        registry.update(new DeviceStatus(
             "z2m-motion_entry", registry.get("z2m-motion_entry").type(), registry.get("z2m-motion_entry").name(),
             "ONLINE", java.time.Instant.now(), new LinkedHashMap<>(), registry.get("z2m-motion_entry").location()));
         CapturingPublisher wasFalse = new CapturingPublisher();
@@ -1128,6 +1129,97 @@ class Zigbee2MqttAdapterTest {
     private static void waitFor(java.util.function.BooleanSupplier ok) throws Exception {
         long end = System.currentTimeMillis() + 3000;
         while (!ok.getAsBoolean() && System.currentTimeMillis() < end) Thread.sleep(10);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"false,false", "false,true", "true,false", "true,true"})
+    void movedDeviceIgnoresOldBridgeBeforeRediscovery(boolean availability, boolean retained) throws Exception {
+        var publisher = new CapturingPublisher();
+        adapter = new Zigbee2MqttAdapter(registry, publisher, signalQualityRegistry);
+        listed("zigbee2mqtt", "cabin", "fixture", "Mains (single phase)", 7);
+        String id = "z2m-fixture";
+        String topic = "zigbee2mqtt/fixture";
+        deliver(topic, "{\"state\":\"ON\",\"occupancy\":false}");
+        assertFalse(publisher.events.isEmpty());
+        publisher.events.clear();
+        var original = registry.descriptor(id).orElseThrow();
+        moveToPoll(id);
+        var before = registry.get(id);
+        var message = new MqttMessage((availability ? "{\"state\":\"offline\"}"
+            : "{\"water_leak\":true,\"occupancy\":true,\"linkquality\":123}").getBytes());
+        message.setRetained(retained);
+        adapter.messageArrived(topic + (availability ? "/availability" : ""), message);
+        assertAll(() -> assertEquals(before, registry.get(id)),
+            () -> assertTrue(signalQualityRegistry.assess(id).isEmpty()),
+            () -> assertTrue(publisher.events.isEmpty()));
+
+        registry.registerConfiguredDevice(original);
+        deliver(topic, "{\"linkquality\":98}");
+        assertEquals(98, signalQualityRegistry.assess(id).orElseThrow().current());
+    }
+
+    @Test
+    void moveAfterSnapshotRejectsInFlightStateWithoutBlockingSibling() throws Exception {
+        String id = "z2m-fixture";
+        var sampled = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var armed = new java.util.concurrent.atomic.AtomicBoolean();
+        registry = new DeviceRegistry(List.of()) {
+            @Override public DeviceStatus get(String key) {
+                var snapshot = super.get(key);
+                if (id.equals(key) && armed.compareAndSet(true, false)) {
+                    sampled.countDown();
+                    try {
+                        assertTrue(resume.await(10, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+                return snapshot;
+            }
+        };
+        var publisher = new CapturingPublisher();
+        adapter = new Zigbee2MqttAdapter(registry, publisher, signalQualityRegistry);
+        deliver("zigbee2mqtt/bridge/devices", bothListed("fixture", "sibling"));
+        publisher.events.clear();
+        armed.set(true);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var incoming = pool.submit(() -> {
+                deliver("zigbee2mqtt/fixture", "{\"water_leak\":true,\"linkquality\":123}");
+                return null;
+            });
+            try {
+                assertTrue(sampled.await(5, TimeUnit.SECONDS));
+                deliver("zigbee2mqtt/sibling", "{\"linkquality\":91}");
+                assertEquals(91, signalQualityRegistry.assess("z2m-sibling").orElseThrow().current());
+                assertEquals(1, publisher.events.size());
+                publisher.events.clear();
+                moveToPoll(id);
+                var moved = registry.get(id);
+                resume.countDown();
+                incoming.get(5, TimeUnit.SECONDS);
+                assertEquals(moved, registry.get(id));
+                assertTrue(publisher.events.isEmpty());
+                assertTrue(signalQualityRegistry.assess(id).isEmpty());
+            } finally {
+                resume.countDown();
+            }
+        }
+    }
+
+    private void moveToPoll(String id) {
+        registry.registerConfiguredDevice(new DeviceDescriptor(id, "Moved", DeviceType.WATER_VALVE,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", true, "cabin"));
+    }
+
+    @Test
+    void movedDeviceCannotQueueAReadOnTheOldBridge() throws Exception {
+        listed("zigbee2mqtt", "cabin", "fixture", "Mains (single phase)", 7);
+        var sent = captureSends();
+        moveToPoll("z2m-fixture");
+        assertFalse(adapter.requestState("z2m-fixture"));
+        assertTrue(sent.topics.isEmpty());
     }
 
     @Test
