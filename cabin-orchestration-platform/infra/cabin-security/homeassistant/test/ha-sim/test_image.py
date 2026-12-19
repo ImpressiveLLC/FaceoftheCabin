@@ -61,7 +61,7 @@ class ImageTests(unittest.TestCase):
         sim = run_sim.Sim(False)
         self.addCleanup(sim.cfg.rmdir)
         response = build.return_value.open.return_value.__enter__.return_value
-        response.read.side_effect = [b'{"auth_code":"example"}', b'{"access_token":"fixture"}']
+        response.read.side_effect = [b'{"auth_code":"example"}', b'{"access_token":"fixture","expires_in":1800,"refresh_token":"temporary"}']
         sim.onboard()
         self.assertEqual(build.call_args.args[0].proxies, {})
         default_open.assert_not_called()
@@ -70,3 +70,11 @@ class ImageTests(unittest.TestCase):
         self.assertEqual(user.full_url, origin + "api/onboarding/users")
         self.assertEqual(token.full_url, origin + "auth/token")
         self.assertEqual(run_sim.json.loads(user.data)["client_id"], origin)
+        sim.refresh_at = 0
+        response.read.side_effect = [b'{"access_token":"renewed","expires_in":1800}', b'{}']
+        sim.http("GET", "/api/config")
+        renew, config = [call.args[0] for call in build.return_value.open.call_args_list[-2:]]
+        self.assertEqual(renew.full_url, origin + "auth/token")
+        self.assertIn(b"grant_type=refresh_token", renew.data)
+        self.assertFalse(renew.has_header("Authorization"))
+        self.assertEqual(config.get_header("Authorization"), "Bearer renewed")
