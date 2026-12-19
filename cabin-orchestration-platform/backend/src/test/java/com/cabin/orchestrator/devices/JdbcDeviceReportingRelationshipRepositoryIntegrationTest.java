@@ -27,6 +27,31 @@ class JdbcDeviceReportingRelationshipRepositoryIntegrationTest {
     }
 
     @Test
+    void vendorBatchIsAtomicAndKeepsManualPriorityAndLabels() {
+        var repository = newRepository();
+        String id = "z2m-batch";
+        Instant now = Instant.now();
+        var temperature = new DeviceReportingRelationship(
+            id, "temperature", "temperature", ConfirmationSource.VENDOR_SPEC, now);
+        var invalid = new DeviceReportingRelationship(id, "humidity", null, ConfirmationSource.VENDOR_SPEC, now);
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+            () -> repository.upsertAll(List.of(temperature, invalid)));
+        assertTrue(repository.findByDevice(id).isEmpty());
+
+        repository.upsert(new DeviceReportingRelationship(
+            id, "humidity", "humidity", ConfirmationSource.MANUAL_OVERRIDE, now));
+        repository.setDisplayLabel(id, "humidity", "Room humidity");
+        repository.upsertAll(List.of(temperature, new DeviceReportingRelationship(
+            id, "humidity", "humidity", ConfirmationSource.VENDOR_SPEC, now)));
+        var rows = repository.findByDevice(id);
+        assertEquals(2, rows.size());
+        assertEquals("humidity", rows.get(0).semanticField());
+        assertEquals("Room humidity", rows.get(0).displayLabel());
+        assertEquals(ConfirmationSource.MANUAL_OVERRIDE, rows.get(0).confirmationSource());
+        assertEquals(ConfirmationSource.VENDOR_SPEC, rows.get(1).confirmationSource());
+    }
+
+    @Test
     void upsertPersistsAcrossInstances() {
         JdbcDeviceReportingRelationshipRepository first = newRepository();
         first.upsert(new DeviceReportingRelationship(

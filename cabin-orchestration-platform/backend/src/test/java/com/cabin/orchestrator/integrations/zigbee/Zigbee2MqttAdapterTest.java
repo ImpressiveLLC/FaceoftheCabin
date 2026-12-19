@@ -20,6 +20,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -502,12 +506,28 @@ class Zigbee2MqttAdapterTest {
     }
 
     @Test
-    void vendorReportedFieldsArePersistedAsVendorSpecReportingRelationships() throws Exception {
-        RecordingReportingRelationshipRepository reportingRepository = new RecordingReportingRelationshipRepository();
-        Zigbee2MqttAdapter adapterWithPersistence = new Zigbee2MqttAdapter(
-            registry, new EventPublisher(), signalQualityRegistry, reportingRepository);
+    void repeatedExposureIsWrittenOncePerBridgeRefresh() throws Exception {
+        var batches = new java.util.ArrayList<List<String>>();
+        var evidence = new RecordingReportingRelationshipRepository() {
+            @Override public void upsertAll(List<DeviceReportingRelationship> rows) {
+                batches.add(rows.stream().map(DeviceReportingRelationship::semanticField).toList());
+                super.upsertAll(rows);
+            }
+        };
+        var target = new Zigbee2MqttAdapter(registry, new EventPublisher(), signalQualityRegistry, evidence);
+        for (int i = 0; i < 2; i++) {
+            target.messageArrived("zigbee2mqtt/bridge/devices", new MqttMessage("""
+                [{"friendly_name":"temp_kitchen","type":"EndDevice","definition":{"exposes":[
+                    {"type":"numeric","name":"temperature"},
+                    {"type":"composite","features":[{"type":"numeric","name":"temperature"}]}
+                ]}}]
+                """.getBytes()));
+        }
+        assertEquals(List.of(List.of("temperature"), List.of("temperature")), batches);
+    }
 
-        adapterWithPersistence.messageArrived("zigbee2mqtt/bridge/devices", new MqttMessage("""
+    private void announceKitchen(Zigbee2MqttAdapter target) throws Exception {
+        target.messageArrived("zigbee2mqtt/bridge/devices", new MqttMessage("""
             [{"friendly_name":"temp_kitchen","type":"EndDevice","definition":{
               "model":"SNZB-02WD","vendor":"SONOFF","description":"Waterproof temperature and humidity sensor",
               "exposes":[
@@ -515,6 +535,64 @@ class Zigbee2MqttAdapterTest {
                 {"type":"numeric","name":"humidity","property":"humidity"}
               ]}}]
             """.getBytes()));
+    }
+
+    @Test
+    void configurationMoveWaitsForBothVendorWritesButOtherDevicesCanProceed() throws Exception {
+        String id = "z2m-temp_kitchen";
+        var first = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var moving = new CountDownLatch(1);
+        var observations = new java.util.ArrayList<String>();
+        var evidence = new RecordingReportingRelationshipRepository() {
+            @Override public void upsert(DeviceReportingRelationship row) {
+                super.upsert(row);
+                observations.add(row.semanticField() + "=" + registry.descriptor(id).orElseThrow().protocolAdapter());
+                if (observations.size() == 1) {
+                    first.countDown();
+                    try {
+                        assertTrue(resume.await(10, TimeUnit.SECONDS));
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(e);
+                    }
+                }
+            }
+        };
+        var target = new Zigbee2MqttAdapter(registry, new EventPublisher(), signalQualityRegistry, evidence);
+        var moved = new DeviceDescriptor(id, "Moved", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", true, "cabin");
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var replay = pool.submit(() -> { announceKitchen(target); return null; });
+            assertTrue(first.await(5, TimeUnit.SECONDS));
+            var change = pool.submit(() -> {
+                moving.countDown();
+                return registry.registerConfiguredDevice(moved);
+            });
+            try {
+                assertTrue(moving.await(5, TimeUnit.SECONDS));
+                pool.submit(() -> registry.withDeviceLock("z2m-other", () -> true)).get(3, TimeUnit.SECONDS);
+                assertThrows(TimeoutException.class, () -> change.get(250, TimeUnit.MILLISECONDS));
+            } finally {
+                resume.countDown();
+            }
+            replay.get(5, TimeUnit.SECONDS);
+            assertEquals(moved, change.get(5, TimeUnit.SECONDS));
+        }
+        announceKitchen(target);
+        assertEquals(moved, registry.descriptor(id).orElseThrow());
+        assertEquals(2, observations.size());
+        assertEquals(Set.of("temperature=mqtt", "humidity=mqtt"), Set.copyOf(observations));
+        assertTrue(evidence.findByDevice(id).stream().allMatch(r -> r.confirmationSource() == ConfirmationSource.VENDOR_SPEC));
+    }
+
+    @Test
+    void vendorReportedFieldsArePersistedAsVendorSpecReportingRelationships() throws Exception {
+        RecordingReportingRelationshipRepository reportingRepository = new RecordingReportingRelationshipRepository();
+        Zigbee2MqttAdapter adapterWithPersistence = new Zigbee2MqttAdapter(
+            registry, new EventPublisher(), signalQualityRegistry, reportingRepository);
+
+        announceKitchen(adapterWithPersistence);
 
         List<DeviceReportingRelationship> saved = reportingRepository.findByDevice("z2m-temp_kitchen");
         assertEquals(2, saved.size());
@@ -637,7 +715,7 @@ class Zigbee2MqttAdapterTest {
         assertTrue(publisher.edges().isEmpty());
     }
 
-    private static final class RecordingReportingRelationshipRepository implements DeviceReportingRelationshipRepository {
+    private static class RecordingReportingRelationshipRepository implements DeviceReportingRelationshipRepository {
         private final Map<String, DeviceReportingRelationship> saved = new LinkedHashMap<>();
 
         @Override public void upsert(DeviceReportingRelationship relationship) {

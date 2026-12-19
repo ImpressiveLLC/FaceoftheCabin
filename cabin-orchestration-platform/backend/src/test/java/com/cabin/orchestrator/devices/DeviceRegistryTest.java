@@ -490,6 +490,25 @@ class DeviceRegistryTest {
     }
 
     @Test
+    void failedAdapterMoveKeepsBridgeEndpointAndEligibility() {
+        var store = new DeviceLifecycleStore() {
+            @Override public Map<String, DeviceLifecycleRecord> loadAll() { return Map.of(); }
+            @Override public void save(DeviceLifecycleRecord record) { throw new IllegalStateException("save failed"); }
+            @Override public void delete(String deviceId) { fail("unexpected delete"); }
+        };
+        var devices = new DeviceRegistry(List.of(), store);
+        String id = "z2m-room";
+        var original = descriptor(id, "Room", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "mqtt", "zigbee2mqtt/room", false, "cabin");
+        devices.registerCandidate(original, Map.of());
+        var moved = descriptor(id, "Room", DeviceType.TEMPERATURE_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "http_poll", "http://fixture.invalid", true, "cabin");
+        assertThrows(IllegalStateException.class, () -> devices.registerConfiguredDevice(moved));
+        assertEquals(original, devices.descriptor(id).orElseThrow());
+        assertFalse(devices.movedOffZigbeeBridge(id));
+    }
+
+    @Test
     void persistenceFailureLeavesCandidateStateUnchanged() {
         DeviceLifecycleStore failingStore = new DeviceLifecycleStore() {
             @Override public Map<String, DeviceLifecycleRecord> loadAll() { return Map.of(); }

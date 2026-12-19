@@ -15,6 +15,11 @@ import java.util.Map;
  */
 public interface DeviceReportingRelationshipRepository {
     void upsert(DeviceReportingRelationship relationship);
+    /** Distinct fields for one device. JDBC commits the batch in one statement. */
+    default void upsertAll(List<DeviceReportingRelationship> rows) {
+        rows.forEach(this::upsert);
+    }
+
     List<DeviceReportingRelationship> findByDevice(String deviceId);
     Map<String, List<DeviceReportingRelationship>> loadAll();
 
