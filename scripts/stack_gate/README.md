@@ -7,9 +7,15 @@ These offline contracts cover #970 push routing, manual dispatch and recovery. I
 * `route.changed_paths` compares the event before and after commits. Both sides of a move count. Missing history, unrelated revisions, an empty diff and unknown stack paths are refused. Workflow-only, pin-only and simulator-only changes stay hosted. An application compose change requests validation. Stack compose or Frigate changes require a plan.
 * `plan.candidates` compares already rendered document pairs. Supply both revisions for each synthetic environment with identical project names and normalized paths. Represent a failed render as None. Include external Frigate configuration changes explicitly. An empty result means validation only. A nonempty result names review candidates without expanding dependencies. Changes to Home Assistant, shared configuration, build services or service removals require separate review.
 
-Use `decide.decide` to bind both inputs to one immutable Git diff. The injected fixture renderer receives the committed Compose bytes at each endpoint and a frozen set of required variant names. It must return a mapping containing exactly those names. No render runs for hosted-only changes or validation-only app changes. A Frigate-only change requires identical renders. Coupled namespace and volume consumers block a proposal. The returned digest identifies synthetic evidence only.
+Use `decide.decide` to bind both inputs to one immutable Git diff. The injected fixture renderer receives the committed Compose bytes at each endpoint and a frozen set of required variant names. It must return a mapping containing exactly those names. No render runs for hosted-only changes or validation-only app changes. A Frigate-only change requires identical renders. Coupled namespace and volume consumers block a proposal. A nonempty selection must pass the manual scope checks with the same recovery snapshot and current environment digest in every variant. A new service requires a separate first install even if a stale image pin exists. Validation-only proposals have no scope. The returned digest identifies synthetic comparison evidence only.
 
 The example environment file is hosted-only. Older Git versions without `--no-lazy-fetch` are refused. The temporary-repository test reports a skip on those machines, which does not count as full verification.
+
+## Policy source
+
+The A4 fixture uses `policy.base_policy` to read four regular files from a supplied base commit without checking it out. A mixed push replaces a module and adds another, then the fixture changes the working tree again. Only the base versions are returned. The helper treats these bytes as data.
+
+This proves selection only. A trusted external caller must provide the authenticated event base and run its own reviewed loader and dependencies outside the candidate checkout. Never use the head revision to authorize itself. Missing base evidence blocks progression.
 
 ## Manual requests and recovery
 
