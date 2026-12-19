@@ -1,6 +1,6 @@
 """Throwaway Home Assistant simulation for the cabin presence package (W-23).
 
-Starts a disposable Home Assistant container of the SAME version production runs,
+Starts a disposable Home Assistant container at the reviewed maintenance pin,
 loads the real `../../cabin_security_presence.yaml`, and drives it the way the
 Developer Tools would: it moves a fake phone in and out of fake zones, flaps the
 WiFi sensor, and simulates Companion app reports. A logging stand-in replaces the
@@ -28,10 +28,17 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-IMAGE = "ghcr.io/home-assistant/home-assistant:2026.7.4"  # keep equal to production
+def validate_image(value):
+    if not re.fullmatch(r"ghcr\.io/home-assistant/home-assistant:\d{4}\.\d+\.\d+@sha256:[a-f0-9]{64}", value):
+        raise ValueError("Expected an immutable Home Assistant release in infra/homeassistant.image")
+    return value
+
+
 NAME = "ha-sim-presence"
-PORT = 18123
+LOOPBACK = "127.0.0.1:18123"
+ORIGIN = f"http://{LOOPBACK}"
 HERE = Path(__file__).resolve().parent
+IMAGE = validate_image((HERE.parents[3] / "homeassistant.image").read_text().strip())
 PACKAGE = HERE.parent.parent / "cabin_security_presence.yaml"
 
 # Fake geometry (never real places). Cabin and House are ~111 km apart.
@@ -83,18 +90,21 @@ class Sim:
     def __init__(self, full):
         self.full = full
         self.cfg = Path(tempfile.mkdtemp(prefix="ha-sim-"))
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.container_id = None
         self.token = None
         self.results = []
 
     # ---- container + HA plumbing -------------------------------------------------
     def setup(self):
         self.setup_files()
-        subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
-        out = subprocess.run(["docker", "run", "-d", "--name", NAME, "-v", f"{self.cfg}:/config",
-                              "-p", f"{PORT}:8123", IMAGE], capture_output=True, text=True)
+        out = subprocess.run(["docker", "create", "--name", NAME, "-v", f"{self.cfg}:/config",
+                              "-p", f"{LOOPBACK}:8123", IMAGE], capture_output=True, text=True)
         if out.returncode:
-            sys.exit("docker run failed: " + out.stderr)
-        subprocess.run(["docker", "exec", NAME, "chmod", "+x", "/config/check_authorized_user_phone_wifi.sh"], capture_output=True)
+            sys.exit("docker create failed: " + out.stderr)
+        self.container_id = out.stdout.strip()
+        subprocess.run(["docker", "start", self.container_id], capture_output=True, check=True)
+        subprocess.run(["docker", "exec", self.container_id, "chmod", "+x", "/config/check_authorized_user_phone_wifi.sh"], capture_output=True)
 
     def setup_files(self):
         (self.cfg / "packages").mkdir()
@@ -112,7 +122,8 @@ class Sim:
         self.delay = 190 if self.full else 8
 
     def teardown(self):
-        subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
+        if self.container_id:
+            subprocess.run(["docker", "rm", "-f", self.container_id], check=True, capture_output=True)
         shutil.rmtree(self.cfg, ignore_errors=True)
 
     def http(self, method, path, body=None, auth=True, form=False, timeout=30):
@@ -125,8 +136,8 @@ class Sim:
                 data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
         if auth and self.token:
             headers["Authorization"] = "Bearer " + self.token
-        req = urllib.request.Request(f"http://localhost:{PORT}{path}", data=data, method=method, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        req = urllib.request.Request(f"{ORIGIN}{path}", data=data, method=method, headers=headers)
+        with self.opener.open(req, timeout=timeout) as r:
             raw = r.read().decode()
             return json.loads(raw) if raw and raw.lstrip()[0] in "[{" else raw
 
@@ -138,10 +149,17 @@ class Sim:
                 return
             except Exception:
                 time.sleep(3)
-        sys.exit("Home Assistant did not come up:\n" + subprocess.run(["docker", "logs", "--tail", "30", NAME], capture_output=True, text=True).stdout)
+        sys.exit("Home Assistant did not come up:\n" + subprocess.run(["docker", "logs", "--tail", "30", self.container_id], capture_output=True, text=True).stdout)
+
+    def verify_version(self):
+        actual = self.http("GET", "/api/config")["version"]
+        expected = IMAGE.split("@")[0].split(":")[-1]
+        if actual != expected:
+            raise RuntimeError(f"Home Assistant version {actual} differs from pin {expected}")
+        print(f"Home Assistant version {actual} verified", flush=True)
 
     def onboard(self):
-        client = f"http://localhost:{PORT}/"
+        client = f"{ORIGIN}/"
         code = self.http("POST", "/api/onboarding/users", {"client_id": client, "name": "sim", "username": "sim",
                                                            "password": "sim-only-password", "language": "en"}, auth=False)["auth_code"]
         tok = self.http("POST", "/auth/token", {"grant_type": "authorization_code", "code": code, "client_id": client}, auth=False, form=True)
@@ -330,7 +348,7 @@ class Sim:
 
         print("\n== restart: no heartbeat may be published at startup ==")
         n = self.count(HB)
-        subprocess.run(["docker", "restart", NAME], capture_output=True)
+        subprocess.run(["docker", "restart", self.container_id], capture_output=True, check=True)
         self.wait_up(); time.sleep(40)
         self.check("a Home Assistant restart publishes no heartbeat (the broker keeps the last real one)", self.count(HB) == n)
 
@@ -342,7 +360,7 @@ class Sim:
 
 
 def check_config_only(full):
-    """Load the package into a real Home Assistant of the production version and print its config check (~20 s)."""
+    """Load the package into a real Home Assistant at the reviewed pin and print its config check (~20 s)."""
     sim = Sim(full)
     try:
         sim.setup_files()
@@ -366,9 +384,14 @@ def main():
     sim = Sim(args.full)
     try:
         sim.setup()
+    except BaseException:
+        sim.teardown()
+        raise
+    try:
         print("waiting for Home Assistant...", flush=True)
         sim.wait_up()
         sim.onboard()
+        sim.verify_version()
         sim.wait_automations()
         sim.run()
         return sim.report()
