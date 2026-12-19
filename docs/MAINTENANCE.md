@@ -641,6 +641,15 @@ wired into `confirm()`. The manifest's grading criteria have been
 updated to match; if you're reading an older cached copy of this claim
 anywhere else, prefer this doc.
 
+**Moving a Zigbee device to another adapter (#965).** When a known
+`z2m-` ID switches from `mqtt` to a different adapter, the old bridge
+may still list it. State and availability updates check the current
+adapter under the device lock before writing. Rejected reports cannot
+refresh last seen, record signal quality or publish telemetry or motion
+edges. State probes check eligibility at queue and send time. A read
+already sent cannot be recalled. Check the new source for fresh reports.
+This guard leaves historical readings and same-adapter moves unchanged.
+
 **Renaming a device.** A device's `deviceId` is its immutable canonical
 identifier — it's what telemetry history, workflow trigger/action
 references, and reporting relationships all key on, and renaming it

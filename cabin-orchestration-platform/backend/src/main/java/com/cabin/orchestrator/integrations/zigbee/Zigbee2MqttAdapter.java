@@ -438,6 +438,16 @@ public class Zigbee2MqttAdapter implements MqttCallback {
         }
     }
 
+    // The bridge name cache can outlive a configuration move. Serialize the final
+    // ownership check and status write with that move, keeping publication outside.
+    private boolean updateIfStillOnBridge(DeviceStatus status) {
+        return registry.withDeviceLock(status.deviceId(), () -> {
+            if (registry.movedOffZigbeeBridge(status.deviceId())) return false;
+            registry.update(status);
+            return true;
+        });
+    }
+
     private void handleAvailability(ZigbeeBridge bridge, String friendlyName, String payload, boolean retained) {
         String deviceId = knownDeviceId(bridge, friendlyName);
         try {
@@ -451,9 +461,9 @@ public class Zigbee2MqttAdapter implements MqttCallback {
             // reconnect/resubscribe can't reset the staleness clock on its own.
             Instant lastSeen = retained ? existing.lastSeen() : Instant.now();
             // Only update state, preserve existing attributes
-            registry.update(new DeviceStatus(
+            if (!updateIfStillOnBridge(new DeviceStatus(
                 deviceId, existing.type(), existing.name(), newState,
-                lastSeen, existing.attributes(), existing.location()));
+                lastSeen, existing.attributes(), existing.location()))) return;
             log.debug("Z2M availability: {} -> {}{}", friendlyName, newState, retained ? " (retained replay)" : "");
         } catch (Exception e) {
             log.warn("Failed to parse Z2M availability for {}: {}", friendlyName, e.getMessage());
@@ -622,6 +632,16 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                     attrs.remove(e.getKey());
             });
 
+            String state = deriveState(attrs, existing.type());
+            // See messageArrived's own comment: a retained replay is Mosquitto
+            // handing back its last cached value on (re)subscribe, not a fresh
+            // report -- preserve the prior lastSeen instead of resetting the
+            // staleness clock, and skip the cabin_event write below since
+            // nothing actually happened just now.
+            Instant lastSeen = retained ? existing.lastSeen() : Instant.now();
+            if (!updateIfStillOnBridge(new DeviceStatus(
+                deviceId, existing.type(), existing.name(), state,
+                lastSeen, attrs, existing.location()))) return;
             // PROTOTYPE, 2026-08-08 -- see SignalQualityRegistry's own
             // comment. linkquality was already parsed into attrs on every
             // message (deriveState below already reads it); this just
@@ -631,16 +651,6 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                 signalQualityRegistry.record(deviceId, lqi.intValue());
             }
 
-            String state = deriveState(attrs, existing.type());
-            // See messageArrived's own comment: a retained replay is Mosquitto
-            // handing back its last cached value on (re)subscribe, not a fresh
-            // report -- preserve the prior lastSeen instead of resetting the
-            // staleness clock, and skip the cabin_event write below since
-            // nothing actually happened just now.
-            Instant lastSeen = retained ? existing.lastSeen() : Instant.now();
-            registry.update(new DeviceStatus(
-                deviceId, existing.type(), existing.name(), state,
-                lastSeen, attrs, existing.location()));
             if (retained) return;
 
             // Same publish MqttBridgeService.handleDeviceMessage() does for
@@ -1112,6 +1122,7 @@ public class Zigbee2MqttAdapter implements MqttCallback {
      */
     private boolean stateReadStillAllowed(ZigbeeBridge bridge, String deviceId, String name) {
         if (closed || !name.equals(bridge.stateReadNameByDeviceId.get(deviceId))) return false;
+        if (registry.movedOffZigbeeBridge(deviceId)) return false;
         return registry.descriptor(deviceId).map(DeviceDescriptor::enabled).orElse(false)
             && registry.lifecycleState(deviceId).allowsActiveUse();
     }
