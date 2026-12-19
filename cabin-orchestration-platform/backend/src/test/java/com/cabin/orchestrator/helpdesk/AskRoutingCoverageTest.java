@@ -322,6 +322,9 @@ class AskRoutingCoverageTest {
         "What does Not reporting mean?, monitoring_readings, phone-battery-and-reporting",
         "What does \"Not reporting\" mean?, monitoring_readings, phone-battery-and-reporting",
         "What does “Not reporting” mean?, monitoring_readings, phone-battery-and-reporting",
+        "What does “Could not load chart fields” mean?, chart_fields_error, sensor-history-chart-fields",
+        "What does Could not load chart fields mean?, chart_fields_error, sensor-history-chart-fields",
+        "Could not load chart fields, chart_fields_error, sensor-history-chart-fields",
         "Why is source freshness still unknown?, reading_freshness, source-freshness-unknown",
         "Why is Source freshness unknown?, reading_freshness, source-freshness-unknown"
     })
@@ -369,6 +372,7 @@ class AskRoutingCoverageTest {
         "How do I remove a service from My services?, history stay unchanged",
         "What does Not reporting mean?, late for a check-in",
         "How do I reset device filters?, Your layout and My services stay unchanged",
+        "What does “Could not load chart fields” mean?, select Try again to reload the list",
         "Why is Source freshness unknown?, cannot verify when the sensor took the reading"
     })
     void exactHouseholdAnswersUseReviewedWords(String question, String expected) {
@@ -421,13 +425,15 @@ class AskRoutingCoverageTest {
 
     @Test
     void monitoringLabelsDoNotCaptureGenericBatteryQuestionsCommandsOrUnrelatedReports() {
-        for (String question : List.of("Battery?", "What is my phone battery level?",
+        for (String question : List.of("Try again", "Load chart fields",
+                "Battery?", "What is my phone battery level?",
                 "Add my phone battery to Monitoring", "Do not add my phone battery to Monitoring",
                 "Remove a service from My services", "Do not remove a service from My services",
                 "Why is my phone battery low?", "How do I replace my phone battery?",
                 "The recovery service is not reporting", "What does unknown mean?")) {
             assertThat(builder.categoryIdsFor(question)).as(question).isEmpty();
         }
+        assertThat(builder.categoryIdsFor("Could not load cameras")).containsExactly("camera_frames");
         assertThat(builder.categoryIdFor("Why does Ask cite a source?")).isEqualTo("ask_helpdesk_behavior");
         assertThat(builder.categoryIdFor("How do I reset an alert?")).isEqualTo("workflow_reset_undo");
         assertThat(builder.categoryIdsFor("Reset device filters")).doesNotContain("device_management", "personal_display");

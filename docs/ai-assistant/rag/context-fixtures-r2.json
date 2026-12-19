@@ -1744,6 +1744,22 @@
       ]
     },
     {
+      "id": "chart_fields_error",
+      "description": "Sensor History chart field list failed to load",
+      "fallbackPatterns": ["could not load chart fields"],
+      "statusSection": true,
+      "questions": [],
+      "contextNodes": [],
+      "oracleRefs": [],
+      "contextDocuments": [
+        {
+          "path": "ai-assistant/user-guide/devices.md",
+          "section": "sensor-history-chart-fields",
+          "audience": "household"
+        }
+      ]
+    },
+    {
       "id": "reading_freshness",
       "description": "source freshness unknown",
       "keywordPatterns": ["source freshness unknown", "source freshness still unknown"],

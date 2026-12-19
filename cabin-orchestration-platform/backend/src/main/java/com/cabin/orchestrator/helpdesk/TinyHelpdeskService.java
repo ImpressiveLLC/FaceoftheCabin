@@ -104,6 +104,7 @@ public class TinyHelpdeskService {
         "doc:ai-assistant/user-guide/operations-recovery-reference.md#recovery-checks-and-notices",
         "doc:ai-assistant/user-guide/devices.md#phone-battery-and-reporting",
         "doc:ai-assistant/user-guide/devices.md#my-services-and-reset-filters",
+        "doc:ai-assistant/user-guide/devices.md#sensor-history-chart-fields",
         "doc:ai-assistant/user-guide/devices.md#source-freshness-unknown");
 
     private static Optional<String> guideAnswer(String question, KnowledgeNode node) {
