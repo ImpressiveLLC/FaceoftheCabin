@@ -1704,7 +1704,7 @@ export function HelpdeskPanel({ auth }) { // exported for src/App.test.jsx
           <div key={i} className={`helpdesk-message helpdesk-${m.role}`}>
             <div className="helpdesk-bubble">
               {m.text}
-              {m.role === "assistant" && m.answeredByModel === false && (
+              {m.role === "assistant" && m.answeredByModel === false && (m.answeredByGuide || m.sources?.length > 0) && (
                 <div className="helpdesk-fallback-note">
                   {m.answeredByGuide ? "From the reviewed guide"
                     : "The assistant wasn't reachable — showing the raw facts found instead."}
