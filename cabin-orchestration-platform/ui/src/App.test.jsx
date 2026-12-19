@@ -7197,6 +7197,22 @@ describe("AlertHistoryLog (W-64)", () => {
     await waitFor(() => expect(authedFetch).toHaveBeenCalledWith(expect.stringContaining("window=30d")));
   });
 
+  it.each([200, 403, 500])("ignores a late %s response for a previous history range", async status => {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    renderLog({ fetchImpl: vi.fn(url => {
+      if (url.includes("window=7d")) return pending;
+      if (url.includes("window=30d")) return json([entry({ title: "Current range" })]);
+      return json([]);
+    }) });
+    fireEvent.change(screen.getByLabelText("Alert history range"), { target: { value: "30d" } });
+    expect(await screen.findByText("Current range")).toBeTruthy();
+    await act(async () => { finish(await json([entry({ title: "Previous range" })], status)); });
+    expect(screen.queryByText("Current range")).toBeTruthy();
+    expect(screen.queryByText("Previous range")).toBeNull();
+    expect(screen.queryByText(/sign in to see the alert history|HTTP 500/i)).toBeNull();
+  });
+
   it("says to sign in instead of showing an empty log when the server refuses", async () => {
     renderLog({ fetchImpl: vi.fn((url) => url.includes("/history") ? json({}, 401) : json([])) });
 
@@ -7213,6 +7229,27 @@ describe("AlertHistoryLog (W-64)", () => {
 
     await waitFor(() => expect(authedFetch).toHaveBeenCalledWith(
       expect.stringContaining("/api/alerts/acknowledgments/device%3Az2m-leak%3Amissed-checkin"), { method: "DELETE" }));
+  });
+
+  it("refreshes the current range when an earlier Un-ignore finishes", async () => {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    let cleared = false;
+    renderLog({ fetchImpl: vi.fn((url, opts) => {
+      if (opts?.method === "DELETE") return pending;
+      if (url.includes("/acknowledgments")) return json(cleared ? [] : [
+        { alertKey: "device:z2m-leak:missed-checkin", mode: "IGNORED" }
+      ]);
+      if (url.includes("window=30d")) return json([entry({ title: cleared ? "Updated month" : "Current month" })]);
+      return json([]);
+    }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Un-ignore" }));
+    fireEvent.change(screen.getByLabelText("Alert history range"), { target: { value: "30d" } });
+    expect(await screen.findByText("Current month")).toBeTruthy();
+    cleared = true;
+    await act(async () => { finish(await json({ ok: true })); });
+    expect(await screen.findByText("Updated month")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Un-ignore" })).toBeNull();
   });
 
   it("does not offer Un-ignore when signed out", async () => {
