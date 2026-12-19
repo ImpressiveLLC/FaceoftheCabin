@@ -1,6 +1,5 @@
 package com.cabin.orchestrator.helpdesk;
 
-import com.cabin.orchestrator.devices.KnowledgeNodeRepository;
 import com.cabin.orchestrator.devices.model.KnowledgeChunkType;
 import com.cabin.orchestrator.devices.model.KnowledgeNode;
 import com.cabin.orchestrator.devices.model.KnowledgeSource;
@@ -60,13 +59,13 @@ public class AskContextBuilder {
      */
     private static final String INFLECTION = "(?:s|es|ed|d|ing|ings|ly|er|ers|ation|ations)?";
 
-    private final KnowledgeNodeRepository knowledgeNodeRepository;
+    private final AskNodeSource askNodes;
     private final ReviewedDocumentSource documentSource;
     private final List<CompiledCategory> categories;
     private final int maxDocumentChars;
 
     public AskContextBuilder(
-            KnowledgeNodeRepository knowledgeNodeRepository,
+            AskNodeSource askNodes,
             ReviewedDocumentSource documentSource,
             ResourceLoader resourceLoader,
             @Value("${ask.context.fixtures:classpath:rag/context-fixtures-r2.json}") String fixturesLocation,
@@ -74,7 +73,7 @@ public class AskContextBuilder {
             // context window with the prompt scaffold and answer. Measure before raising (C1's
             // context-fit rule); Ollama silently drops the *start* of an oversized prompt.
             @Value("${ask.context.max-document-chars:6000}") int maxDocumentChars) {
-        this.knowledgeNodeRepository = knowledgeNodeRepository;
+        this.askNodes = askNodes;
         this.documentSource = documentSource;
         this.maxDocumentChars = maxDocumentChars;
         this.categories = loadCategories(resourceLoader, fixturesLocation).stream()
@@ -99,10 +98,17 @@ public class AskContextBuilder {
         List<KnowledgeNode> documents = new ArrayList<>();
         Set<String> seenNodes = new HashSet<>();
         Set<String> seenDocuments = new HashSet<>();
+        boolean needsNodes = selected.stream().map(c -> c.category().contextNodes())
+            .anyMatch(refs -> refs != null && !refs.isEmpty());
+        Map<String, KnowledgeNode> byKey = needsNodes ? askNodes.loadAll().stream()
+            .collect(Collectors.toMap(
+                node -> nodeKey(node.entityRef(), node.chunkType()),
+                node -> node,
+                (a, b) -> a)) : Map.of();
         int remaining = maxDocumentChars;
         for (int i = 0; i < selected.size(); i++) {
             ContextCategory category = selected.get(i).category();
-            for (KnowledgeNode node : resolveNodes(category)) {
+            for (KnowledgeNode node : resolveNodes(category, byKey)) {
                 if (seenNodes.add(nodeKey(node.entityRef(), node.chunkType()))) {
                     nodes.add(node);
                 }
@@ -202,16 +208,10 @@ public class AskContextBuilder {
         return safety == null || status == null ? List.of() : List.of(safety, status);
     }
 
-    private List<KnowledgeNode> resolveNodes(ContextCategory category) {
+    private List<KnowledgeNode> resolveNodes(ContextCategory category, Map<String, KnowledgeNode> byKey) {
         if (category.contextNodes() == null || category.contextNodes().isEmpty()) {
             return List.of();
         }
-        Map<String, KnowledgeNode> byKey = knowledgeNodeRepository.loadAll().stream()
-            .collect(Collectors.toMap(
-                node -> nodeKey(node.entityRef(), node.chunkType()),
-                node -> node,
-                (a, b) -> a));
-
         return category.contextNodes().stream()
             .map(ref -> {
                 String key = nodeKey(ref.entityRef(), ref.chunkType());

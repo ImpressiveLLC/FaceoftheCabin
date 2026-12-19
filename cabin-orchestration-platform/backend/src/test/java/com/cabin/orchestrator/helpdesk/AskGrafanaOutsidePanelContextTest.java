@@ -34,7 +34,7 @@ class AskGrafanaOutsidePanelContextTest {
     void setUp() {
         assertThat(REPO_DOCS.resolve("ai-assistant/user-guide")).isDirectory();
         source = new ReviewedDocumentSource(REPO_DOCS.toString());
-        builder = new AskContextBuilder(new NoNodes(), source, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
+        builder = new AskContextBuilder(new NoNodes()::loadAll, source, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 
     @Test

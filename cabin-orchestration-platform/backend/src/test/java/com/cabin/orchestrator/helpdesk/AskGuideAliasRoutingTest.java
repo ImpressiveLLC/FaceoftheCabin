@@ -34,7 +34,7 @@ class AskGuideAliasRoutingTest {
             @Override public List<KnowledgeNode> findByEntityRef(String entityRef) { return List.of(); }
             @Override public List<KnowledgeNode> loadAll() { return List.of(); }
         };
-        builder = new AskContextBuilder(none, new ReviewedDocumentSource(REPO_DOCS.toString()),
+        builder = new AskContextBuilder(none::loadAll, new ReviewedDocumentSource(REPO_DOCS.toString()),
             new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 

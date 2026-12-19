@@ -49,7 +49,7 @@ class ContextMapWiringTest {
             "repo docs/ not reachable from the test working directory");
         source = new ReviewedDocumentSource(REPO_DOCS.toString());
         KnowledgeNodeRepository none = new FakeKnowledgeNodeRepository();
-        builder = new AskContextBuilder(none, source, new DefaultResourceLoader(), FIXTURES, BUDGET);
+        builder = new AskContextBuilder(none::loadAll, source, new DefaultResourceLoader(), FIXTURES, BUDGET);
     }
 
     private static JsonNode categories() throws IOException {

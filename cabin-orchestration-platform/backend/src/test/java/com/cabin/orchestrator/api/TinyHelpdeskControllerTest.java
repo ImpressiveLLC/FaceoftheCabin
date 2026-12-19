@@ -51,7 +51,7 @@ class TinyHelpdeskControllerTest {
             @Override public List<KnowledgeNode> loadAll() { return nodes; }
         };
         OllamaClient ollamaClient = prompt -> Optional.of("It's a SONOFF sensor.");
-        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository, ollamaClient, noopContextBuilder()));
+        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository::loadAll, ollamaClient, noopContextBuilder()));
 
         TinyHelpdeskAnswer answer = controller.ask(Map.of("question", "What sensor is in the kitchen?"), requestWithRole(null));
 
@@ -67,7 +67,7 @@ class TinyHelpdeskControllerTest {
             @Override public List<KnowledgeNode> loadAll() { return List.of(); }
         };
         OllamaClient ollamaClient = prompt -> Optional.empty();
-        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository, ollamaClient, noopContextBuilder()));
+        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository::loadAll, ollamaClient, noopContextBuilder()));
 
         TinyHelpdeskAnswer answer = controller.ask(Map.of(), requestWithRole(null));
 
@@ -85,7 +85,7 @@ class TinyHelpdeskControllerTest {
             @Override public List<KnowledgeNode> loadAll() { return nodes; }
         };
         OllamaClient ollamaClient = prompt -> Optional.empty();
-        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository, ollamaClient, noopContextBuilder()));
+        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository::loadAll, ollamaClient, noopContextBuilder()));
 
         TinyHelpdeskAnswer answer = controller.ask(Map.of("question", "How do I access Resend?"), requestWithRole(HouseholdRole.ADMINISTRATOR));
 
@@ -103,7 +103,7 @@ class TinyHelpdeskControllerTest {
             @Override public List<KnowledgeNode> loadAll() { return nodes; }
         };
         OllamaClient ollamaClient = prompt -> Optional.empty();
-        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository, ollamaClient, noopContextBuilder()));
+        TinyHelpdeskController controller = new TinyHelpdeskController(new TinyHelpdeskService(repository::loadAll, ollamaClient, noopContextBuilder()));
 
         TinyHelpdeskAnswer answer = controller.ask(Map.of("question", "How do I access Resend?"), requestWithRole(HouseholdRole.ADULT_HOUSEHOLD_MEMBER));
 

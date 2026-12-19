@@ -59,7 +59,7 @@ class AskContextBuilderMatcherTest {
             }
             @Override public List<KnowledgeNode> loadAll() { return List.copyOf(nodes); }
         };
-        return new AskContextBuilder(repo, new ReviewedDocumentSource(docsRoot.toString()),
+        return new AskContextBuilder(repo::loadAll, new ReviewedDocumentSource(docsRoot.toString()),
             new DefaultResourceLoader(), FIXTURES, budget);
     }
 

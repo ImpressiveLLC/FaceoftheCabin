@@ -10,9 +10,19 @@ import com.cabin.orchestrator.devices.model.DeviceType;
 import com.cabin.orchestrator.devices.model.KnowledgeChunkType;
 import com.cabin.orchestrator.devices.model.KnowledgeNode;
 import com.cabin.orchestrator.devices.model.KnowledgeSource;
+import com.cabin.orchestrator.helpdesk.AskContextBuilder;
+import com.cabin.orchestrator.helpdesk.ReviewedDocumentSource;
+import com.cabin.orchestrator.helpdesk.TinyHelpdeskService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.dao.DataAccessResourceFailureException;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -144,6 +154,81 @@ class KbGeneratorServiceTest {
 
         assertEquals(1, knowledgeNodeRepository.countFor("z2m-repeat"),
             "regenerating twice must update the same row, not create a duplicate");
+    }
+
+    @Test
+    void changingOneFieldInvalidatesTheWholeClaimUntilRegeneration() {
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository);
+        String id = "z2m-room";
+        confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
+        reportingRepository.add(id, "humidity");
+        reportingRepository.add(id, "temperature");
+        generator.regenerateFor(id);
+        var stored = knowledgeNodeRepository.loadAll();
+        assertEquals(stored, current.loadAll());
+        reportingRepository.data.get(id).removeFirst();
+        assertEquals(List.of(KnowledgeChunkType.DESCRIPTION),
+            current.loadAll().stream().map(KnowledgeNode::chunkType).toList());
+        assertEquals(stored, knowledgeNodeRepository.loadAll());
+        generator.regenerateFor(id);
+        assertTrue(current.loadAll().stream().anyMatch(n -> n.content().equals("Room reports: temperature.")));
+        registry.applyLifecycleAction(id, DeviceLifecycleAction.IGNORE);
+        assertTrue(current.loadAll().isEmpty());
+        var manual = new KnowledgeNode(id, KnowledgeChunkType.RELATIONSHIP, "Curated note",
+            KnowledgeSource.MANUALLY_CURATED, Instant.now());
+        knowledgeNodeRepository.upsert(manual);
+        assertEquals(List.of(manual), current.loadAll());
+    }
+
+    @Test
+    void oneBulkReadForMultipleDevicesAndNoUnverifiedClaimOnFailure() {
+        var reporting = org.mockito.Mockito.mock(DeviceReportingRelationshipRepository.class);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reporting);
+        var manual = new KnowledgeNode("guide", KnowledgeChunkType.SETUP, "Setup",
+            KnowledgeSource.MANUALLY_CURATED, Instant.now());
+        knowledgeNodeRepository.upsert(manual);
+        assertEquals(List.of(manual), current.loadAll());
+        org.mockito.Mockito.verifyNoInteractions(reporting);
+        for (String id : List.of("room-a", "room-b")) {
+            confirm(id, id, DeviceType.TEMPERATURE_SENSOR, "cabin");
+            reportingRepository.add(id, "humidity");
+            generator.regenerateFor(id);
+        }
+        org.mockito.Mockito.when(reporting.loadAll()).thenThrow(
+            new DataAccessResourceFailureException("unavailable"));
+        var eligible = current.loadAll();
+        assertTrue(eligible.contains(manual));
+        assertFalse(eligible.stream().anyMatch(n -> n.chunkType() == KnowledgeChunkType.RELATIONSHIP));
+        org.mockito.Mockito.verify(reporting).loadAll();
+        org.mockito.Mockito.verifyNoMoreInteractions(reporting);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"humidity", "syntheticroute"})
+    void lostFieldCannotReachAsk(String question, @TempDir Path temp) throws Exception {
+        String id = "z2m-test";
+        confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
+        reportingRepository.add(id, "humidity");
+        generator.regenerateFor(id);
+        var fixture = Files.writeString(temp.resolve("fixture.json"), """
+            {"categories":[{"id":"fixture","keywordPatterns":["syntheticroute"],
+            "contextNodes":[{"entityRef":"z2m-test","chunkType":"RELATIONSHIP"}]}]}
+            """);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository);
+        var builder = new AskContextBuilder(current,
+            new ReviewedDocumentSource(temp.toString()),
+            new DefaultResourceLoader(), fixture.toUri().toString(), 6000);
+        var prompts = new ArrayList<String>();
+        var ask = new TinyHelpdeskService(current,
+            prompt -> { prompts.add(prompt); return Optional.empty(); }, builder);
+        assertTrue(ask.ask(question).answer().contains("reports: humidity"));
+        prompts.clear();
+        reportingRepository.data.remove(id);
+        var response = ask.ask(question);
+        assertAll(
+            () -> assertTrue(prompts.isEmpty(), "model saw stale claim"),
+            () -> assertTrue(response.sources().isEmpty(), "stale citation"),
+            () -> assertFalse(response.answer().contains("reports: humidity"), "stale fallback"));
     }
 
     private static final class FakeDeviceRepository implements DeviceRepository {

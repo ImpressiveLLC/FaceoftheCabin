@@ -36,7 +36,7 @@ class AskFanRuleRoutingTest {
             @Override public void upsert(KnowledgeNode node) { }
             @Override public List<KnowledgeNode> findByEntityRef(String entityRef) { return List.of(); }
             @Override public List<KnowledgeNode> loadAll() { return List.of(); }
-        }, documents, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
+        }::loadAll, documents, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 
     private static String text(String path, String section) {
