@@ -6078,6 +6078,11 @@ export const renderProbes = {};
 const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devices, apiBase, location, tempUnit, authedFetch = fetch, signedIn = false, setActivePanel }) {
   renderProbes.sensorHistory?.();
   const [chartFields, setChartFields] = useState({ status: "loading", fields: {} });
+  const [fieldsAttempt, setFieldsAttempt] = useState(0);
+  function retryChartFields() {
+    setChartFields({ status: "loading", fields: {} });
+    setFieldsAttempt(attempt => attempt + 1);
+  }
   useEffect(() => {
     if (devices.length === 0) return;
     let cancelled = false;
@@ -6094,7 +6099,7 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
       })
       .catch(() => { if (!cancelled) setChartFields({ status: "error", fields: {} }); });
     return () => { cancelled = true; };
-  }, [apiBase, devices.length, authedFetch]);
+  }, [apiBase, devices.length, authedFetch, fieldsAttempt]);
 
   // D13 (Service-Level Data Lineage), WSJF bug #4: a chart series or table
   // column showing one device's one field must use that (device, field)
@@ -6539,7 +6544,9 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
       {(topic === "comfort_air" || topic === "energy") && (
         availableFields.length === 0 ? (
           <p className="config-hint">{chartFields.status === "loading" ? "Loading chart fields…"
-            : chartFields.status === "error" ? "Could not load chart fields. Try refreshing the page."
+            : chartFields.status === "error" ? <>Could not load chart fields.{" "}
+              <button type="button" className="btn-secondary" onClick={retryChartFields}>Try again</button>
+            </>
             : "No devices at this location report a field under this Topic yet."}</p>
         ) : (
           <>
