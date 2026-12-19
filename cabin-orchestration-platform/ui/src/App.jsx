@@ -1,3 +1,5 @@
+import { acknowledgmentOutcomeMessage, CRITICAL_SNOOZE_DURATIONS, SNOOZE_DURATIONS } from "./alertAcknowledgment.js";
+export { CRITICAL_SNOOZE_DURATIONS, SNOOZE_DURATIONS } from "./alertAcknowledgment.js";
 import {
   CAMERA_EVENTS_PAGE_SIZE, CAMERA_EVENTS_WINDOWS, buildCameraEventsUrl,
   cameraClipDownloadTarget, cameraEventsWindowLabel, groupCameraEvents,
@@ -8002,26 +8004,6 @@ export async function clearAlertAcknowledgment(authedFetch, alertKey, ownerApiBa
   if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
 }
 
-// What a failed acknowledgment write may say on screen. Chosen from the HTTP status alone: an error's own text can come
-// from the browser or a response body and carry a URL or private detail, and this message stays on the card.
-function acknowledgmentFailureMessage(error) {
-  const status = error?.status;
-  if (!Number.isInteger(status)) return "The request did not complete.";
-  if (status === 409) return "This check is now critical. Refresh, then snooze it as a critical alert.";
-  if (status === 400) return "The server did not allow this change (HTTP 400).";
-  if (status === 401 || status === 403) return `You are not allowed to change this check (HTTP ${status}).`;
-  return `HTTP ${status}`;
-}
-
-// Snooze duration options offered in the UI -- matches the user's own
-// stated spec ("next hour/day/week/month, user needs to choose").
-export const SNOOZE_DURATIONS = [
-  { label: "1 hour", ms: 60 * 60 * 1000 },
-  { label: "1 day", ms: 24 * 60 * 60 * 1000 },
-  { label: "1 week", ms: 7 * 24 * 60 * 60 * 1000 },
-  { label: "1 month", ms: 30 * 24 * 60 * 60 * 1000 },
-];
-
 // Normalizes both alert sources into one shape a single row renderer can
 // consume -- {kind, id, severity, title, meta, detail, sourceDeviceId,
 // timestamp, raw}. `raw` keeps the original object so automationAlertSteps
@@ -8187,10 +8169,6 @@ export function mergeStatusCheckItems(activeAlerts, activeLocation, automationAl
   });
 }
 
-// CRITICAL conditions can only be snoozed, and only for the shortest window
-// -- see mergeStatusCheckItems' isSuppressed for why.
-export const CRITICAL_SNOOZE_DURATIONS = SNOOZE_DURATIONS.slice(0, 1);
-
 // 2026-10-12: Ignore/Snooze used to be one-way from this UI -- a silenced
 // item simply vanished, with no way to see or undo it (the DELETE endpoint
 // existed, nothing called it). Returns one entry per acknowledgment that is
@@ -8291,18 +8269,6 @@ export function endAcknowledgmentSession() {
 function setAckFailures(update) {
   ackFailures = update(ackFailures);
   ackStore.changed();
-}
-
-/** What a settled set of writes may say: a 409 first, then whether part was saved or the outcome is unknown. */
-function acknowledgmentOutcomeMessage(results) {
-  const errors = results.filter(r => r.status === "rejected").map(r => r.reason);
-  const primary = errors.find(e => e?.status === 409) || errors[0];
-  const unknown = errors.some(e => !Number.isInteger(e?.status) || [502, 503, 504].includes(e.status));
-  return [
-    acknowledgmentFailureMessage(primary),
-    unknown && "It may or may not have been saved.",
-    errors.length < results.length && "Part of this was saved.",
-  ].filter(Boolean).join(" ");
 }
 
 function StatusChecksCard({ auth }) {
