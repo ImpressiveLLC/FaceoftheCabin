@@ -8,7 +8,7 @@ Each sequence starts at zero. R20 means 20 minutes reporting. Boundaries are hal
 
 | Case | Evidence | Sequence | R / Q / U / D minutes | Reporting coverage | Why |
 |---|---|---|---|---| --- |
-| Late receipt | Deadline at 20. Collection independently healthy throughout. A fresh report reaches the hub at 40. | R20 Q20 R20 | 40 / 20 / 0 / 0 | 40/60 | Report arrived 20 minutes late |
+| Late receipt | Deadline at 20. Collection independently healthy throughout. A fresh report reaches the hub at 40. | R20 Q20 R20 | 40 / 20 / 0 / 0 | 40/60 | No report from minute 20 until 40 despite healthy collection |
 | Delivery delay | Sample from 18 arrives at 40. Delivery was unreliable from the deadline at 20 until 40. Fresh evidence at 40 supports the remainder. | R20 U20 R20 | 40 / 0 / 20 / 0 | 40/60 | Delivery unreliable |
 | Disabled then enabled | Recorded disable at 15 and enable at 35. No qualifying receipt until 45. The old expectation expires on disable. | R15 D20 U10 R15 | 30 / 0 / 10 / 20 | 30/40 | Awaiting a report after reactivation |
 | All disabled | Lifecycle evidence covers the entire window. | D60 | 0 / 0 / 0 / 60 | N/A | Disabled for the entire window |
@@ -30,6 +30,7 @@ Each sequence starts at zero. R20 means 20 minutes reporting. Boundaries are hal
 
 ## Interpretation
 
+- On `GET /api/devices/reporting-relationships`, `confirmedAt` records when the [reporting relationship](../../ontology/schema/device-reporting-relationship.schema.json) was last confirmed. Check `confirmationSource` for the basis. This timestamp alone cannot establish when a sample was taken or received, or whether the device is still reporting.
 - Order evidence by hub receipt. A receipt cannot backfill a gap. Quiet begins at the missed deadline (last qualifying receipt plus effective cadence and grace), provided the device was enabled and collection reliable. In these cases reporting support expires at that deadline. Earlier evidence loss leaves unknown time until a state can be proven. A delivery gap stays unknown when timely observation cannot be established.
 - At a policy, binding or lifecycle change, close the previous segment. Start a new expectation from qualifying evidence under the new conditions. Use effective-dated registry records and ontology policy versions. No current flag rewrites earlier time.
 - Break down the window into proven enabled, lifecycle unknown and proven disabled time. For partial lifecycle the split is 20, 20 and 20 minutes. Only the last 20 are excluded. Report **No evidence** for an entirely unknown eligible window, even though the test arithmetic remains 0/60. A proven quiet window can show 0% reporting. Show **N/A** for all-disabled windows and out-of-cohort devices, with the reason.
