@@ -220,17 +220,43 @@ class AttentionProfileGeneratorTest(unittest.TestCase):
         self.element("humidity_percent")["normal_range"]["mold_risk"] = ">= 65"
         self.assert_refused("does not match the ontology range")
 
-    def test_the_index_holds_the_one_reported_element(self):
+    def test_the_index_holds_humidity_and_power(self):
         data = ga.build(self.source, self.ontology)
         self.assertEqual(data["measurements"], {
+            "power_watts": {"measurementType": "power", "semanticField": "power", "unit": "W"},
             "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"}})
         self.assertEqual(data["measurementsSha256"], ga.index_sha256(data["measurements"]))
+
+    def test_power_definition_does_not_activate_a_profile(self):
+        row = self.element("power_watts")
+        self.assertEqual(row["lifecycle_status"], "used")
+        self.assertNotIn("normal_range", row)
+        data = ga.build(self.source, self.ontology)
+        self.assertFalse(any(p["element"] == "power_watts" for p in data["profiles"].values()))
+        without_power = {k: v for k, v in data["measurements"].items() if k != "power_watts"}
+        self.assertNotEqual(data["measurementsSha256"], ga.index_sha256(without_power))
+
+    def test_power_mapping_guards(self):
+        row = self.element("power_watts")
+        profile = {"power": {"element": "power_watts", "unit": "kW"}}
+        with self.assertRaisesRegex(ga.ProfileError, "disagrees with profile"):
+            ga.build_measurements({"power_watts": row}, profile)
+        row["reported_as"]["unit"] = " "
+        self.assert_refused("nonblank unit")
+        row["reported_as"]["unit"] = "W"
+        row["lifecycle_status"] = "candidate"
+        self.assert_refused("candidate element")
+        row["lifecycle_status"] = "used"
+        self.element("contact_state")["reported_as"] = {
+            "measurement_type": "contact", "semantic_field": "power", "unit": "W"}
+        self.assert_refused("semantic_field 'power' is already claimed")
 
     def test_synthetic_voc_preserves_explicit_null_and_hashes_the_full_index(self):
         voc = "volatile_organic_compound_index"
         row = {"measurement_type": "voc_index", "semantic_field": "voc_index", "unit": None}
         self.element(voc).update(lifecycle_status="used", quantity_kind="relative_index", reported_as=row)
         expected = {
+            "power_watts": {"measurementType": "power", "semanticField": "power", "unit": "W"},
             "humidity_percent": {"measurementType": "humidity", "semanticField": "humidity", "unit": "%"},
             voc: {"measurementType": "voc_index", "semanticField": "voc_index", "unit": None},
         }

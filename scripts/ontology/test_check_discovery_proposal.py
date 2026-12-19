@@ -60,6 +60,10 @@ class ApprovedPair(unittest.TestCase):
         self.assertIsNone(check.approved_pair(other))
         self.assertIsNone(check.approved_pair({}))
 
+    def test_power_is_indexed_but_cannot_supply_the_approved_pair(self):
+        power = BUNDLE["measurements"]["power_watts"]
+        self.assertIsNone(check.approved_pair({"measurements": {"power_watts": power}}))
+
     def test_indexing_canonical_voc_does_not_approve_or_apply_it(self):
         voc = "volatile_organic_compound_index"
         ontology = yaml.safe_load(attention.lf_text(attention.ONTOLOGY))
