@@ -216,6 +216,25 @@ class AskContextBuilderTest {
     }
 
     @Test
+    void missingAdminGuideIsNeverLookedUpForOtherAudiences(@org.junit.jupiter.api.io.TempDir Path emptyDocs) {
+        var source = org.mockito.Mockito.spy(new ReviewedDocumentSource(emptyDocs.toString()));
+        var snapshot = org.mockito.Mockito.spy(source.snapshot());
+        org.mockito.Mockito.doReturn(snapshot).when(source).snapshot();
+        var context = new AskContextBuilder(List::of, source, new DefaultResourceLoader(), FIXTURES, 6000);
+        String question = "Can I run the M920q overlay unchanged on a blank machine?";
+
+        for (HouseholdRole role : HouseholdRole.values()) {
+            if (role != HouseholdRole.ADMINISTRATOR) assertThat(context.buildContext(question, role)).isEmpty();
+        }
+        assertThat(context.buildContext(question, null)).isEmpty();
+        org.mockito.Mockito.verifyNoInteractions(snapshot);
+
+        // Positive control: an absent file also gives an empty answer, but only an admin tries to load it.
+        assertThat(context.buildContext(question, HouseholdRole.ADMINISTRATOR)).isEmpty();
+        org.mockito.Mockito.verify(snapshot).section("ai-assistant/user-guide/independent-installation.md", "minimum-inputs");
+    }
+
+    @Test
     void householdAudienceDocumentsReachEveryRole() {
         requireRepoDocs();
 
