@@ -244,6 +244,16 @@ public class CabinEventService implements DeviceEventLookup {
             .stream().map(this::fromRow).toList();
     }
 
+    // Only substitute fixed SQL expressions here. User-supplied field names remain JDBC parameters.
+    private static final String RECEIVED_NUMBER = """
+            jsonb_typeof(provenance->'version') = 'number' AND provenance->>'version' = '1'
+              AND provenance->'retained' = 'false'::jsonb
+              AND jsonb_typeof(provenance->'receivedKeys') = 'array'
+              AND NOT jsonb_path_exists(provenance, 'strict $.receivedKeys[*] ? (@.type() != "string")', '{}', true)
+              AND provenance->'receivedKeys' @> jsonb_build_array(%1$s::text)
+              AND jsonb_typeof(payload->%1$s::text) = 'number'
+            """;
+
     /**
      * TELEMETRY events of one device whose message carried {@code field} as a number, per valid version 1, not retained
      * provenance. Filtered before ordering and limit. The type tests are as strict as CabinEvent's reader: jsonb alone
@@ -255,14 +265,9 @@ public class CabinEventService implements DeviceEventLookup {
         return jdbc.queryForList("""
             SELECT * FROM cabin_event
             WHERE time >= ? AND device_id = ? AND event_type = 'TELEMETRY'
-              AND jsonb_typeof(provenance->'version') = 'number' AND provenance->>'version' = '1'
-              AND provenance->'retained' = 'false'::jsonb
-              AND jsonb_typeof(provenance->'receivedKeys') = 'array'
-              AND NOT jsonb_path_exists(provenance, 'strict $.receivedKeys[*] ? (@.type() != "string")', '{}', true)
-              AND provenance->'receivedKeys' @> jsonb_build_array(?::text)
-              AND jsonb_typeof(payload->?::text) = 'number'
+              AND (%s)
             ORDER BY time DESC, event_id LIMIT ? OFFSET ?
-            """, java.sql.Timestamp.from(since), deviceId, field, field, limit, offset)
+            """.formatted(RECEIVED_NUMBER.formatted("?")), java.sql.Timestamp.from(since), deviceId, field, field, limit, offset)
             .stream().map(this::fromRow).toList();
     }
 
@@ -404,26 +409,26 @@ public class CabinEventService implements DeviceEventLookup {
      */
     public Map<String, List<String>> reportedFieldsByDevice() {
         String sql = """
-            SELECT device_id, key AS field
+            SELECT device_id, key AS field,
+                   MAX(time) FILTER (WHERE provenance IS NULL OR (%s)) AS observed_at
             FROM cabin_event, jsonb_object_keys(payload) AS key
             WHERE event_type = 'TELEMETRY'
               AND device_id IS NOT NULL
               AND payload ->> key ~ '^-?[0-9]+\\.?[0-9]*$'
             GROUP BY device_id, key
-            """;
+            """.formatted(RECEIVED_NUMBER.formatted("key"));
         Map<String, List<String>> result = new java.util.LinkedHashMap<>();
-        Instant confirmedNow = Instant.now();
         for (Map<String, Object> row : jdbc.queryForList(sql)) {
             String deviceId = (String) row.get("device_id");
             String field = (String) row.get("field");
             result.computeIfAbsent(deviceId, k -> new java.util.ArrayList<>()).add(field);
-            // D7 persistence (issue #31): a field this query already proves is
-            // being reported gets a real, queryable row -- upsert()'s own
-            // priority rule means this can never downgrade an already
-            // vendor_spec- or manually-confirmed fact for the same field.
+            // History includes cached fields. Only advance evidence on a qualifying event.
+            // For HA and legacy rows without provenance this is last logged, not verified receipt.
+            var observedAt = (java.sql.Timestamp) row.get("observed_at");
+            if (observedAt == null) continue;
             D7MeasurementTypes.toMeasurementType(field).ifPresent(measurementType ->
                 reportingRelationshipRepository.upsert(new DeviceReportingRelationship(
-                    deviceId, field, measurementType, ConfirmationSource.EMPIRICAL_OBSERVATION, confirmedNow)));
+                    deviceId, field, measurementType, ConfirmationSource.EMPIRICAL_OBSERVATION, observedAt.toInstant())));
         }
         return result;
     }

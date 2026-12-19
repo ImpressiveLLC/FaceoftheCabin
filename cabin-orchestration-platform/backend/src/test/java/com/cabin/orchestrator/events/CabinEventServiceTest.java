@@ -596,6 +596,7 @@ class CabinEventServiceTest {
         assertThat(picker.reportedFieldsByDevice()).isEqualTo(historical);
         assertThat(relationships.findByDevice(device)).singleElement().satisfies(row -> {
             assertThat(row.semanticField()).isEqualTo("voc_index");
+            assertThat(row.confirmedAt()).isEqualTo(old);
             assertThat(row.confirmationSource()).isEqualTo(ConfirmationSource.EMPIRICAL_OBSERVATION);
         });
         assertThat(service.recent(device, 2, old)).extracting(CabinEvent::timestamp).containsExactly(old);
@@ -604,7 +605,35 @@ class CabinEventServiceTest {
         // Only a separate event changes the time evidence. The picker cannot distinguish the two histories.
         saveTelemetry("later-voc", device, later, Map.of("voc_index", 101));
         assertThat(picker.reportedFieldsByDevice()).isEqualTo(historical);
+        assertThat(relationships.findByDevice(device).get(0).confirmedAt()).isEqualTo(later);
         assertThat(service.recent(device, 2, cutoff)).extracting(CabinEvent::timestamp).containsExactly(later);
+    }
+
+    @Test
+    void pickerKeepsHistoryButOnlyReceivedFieldsAdvanceZigbeeEvidence() {
+        var relationships = new JdbcDeviceReportingRelationshipRepository(jdbc);
+        var picker = new CabinEventService(jdbc, relationships);
+        String id = "z2m-room-b2";
+        Instant start = Instant.parse("2026-01-02T03:04:05Z");
+        var payload = Map.<String, Object>of("humidity", 45, "temperature", 21);
+        var actual = new CabinEvent.Provenance(1, List.of("temperature"), false);
+        service.save(new CabinEvent("first", id, "TELEMETRY", "INFO", start, payload, actual));
+        service.save(new CabinEvent("cached", id, "TELEMETRY", "INFO", start.plusSeconds(1), payload,
+            new CabinEvent.Provenance(1, List.of(), false)));
+        service.save(new CabinEvent("retained", id, "TELEMETRY", "INFO", start.plusSeconds(2), payload,
+            new CabinEvent.Provenance(1, List.of("temperature", "humidity"), true)));
+        service.save(new CabinEvent("invalid", id, "TELEMETRY", "INFO", start.plusSeconds(3), payload,
+            new CabinEvent.Provenance(2, List.of("temperature", "humidity"), false)));
+        assertThat(picker.reportedFieldsByDevice().get(id)).containsExactlyInAnyOrder("temperature", "humidity");
+        assertThat(relationships.findByDevice(id)).singleElement().satisfies(row -> {
+            assertThat(row.semanticField()).isEqualTo("temperature");
+            assertThat(row.confirmedAt()).isEqualTo(start);
+        });
+        Instant later = start.plusSeconds(4);
+        service.save(new CabinEvent("newer", id, "TELEMETRY", "INFO", later, payload, actual));
+        picker.reportedFieldsByDevice();
+        assertThat(relationships.findByDevice(id)).singleElement()
+            .satisfies(row -> assertThat(row.confirmedAt()).isEqualTo(later));
     }
 
     @Test
