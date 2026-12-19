@@ -27,6 +27,26 @@ class JdbcDeviceReportingRelationshipRepositoryIntegrationTest {
     }
 
     @Test
+    void equalOrOlderEmpiricalEvidenceCannotReplaceANewerObservation() {
+        var repository = newRepository();
+        String id = "room-late";
+        Instant time = Instant.parse("2026-01-02T03:04:05Z");
+        var empirical = ConfirmationSource.EMPIRICAL_OBSERVATION;
+        repository.upsert(new DeviceReportingRelationship(id, "temperature", "temperature", empirical, time));
+        repository.setDisplayLabel(id, "temperature", "Room");
+        for (Instant stale : List.of(time, time.minusSeconds(1))) {
+            repository.upsert(new DeviceReportingRelationship(id, "temperature", "other", empirical, stale));
+            var row = repository.findByDevice(id).get(0);
+            assertEquals(time, row.confirmedAt());
+            assertEquals("temperature", row.measurementType());
+            assertEquals("Room", row.displayLabel());
+        }
+        repository.upsert(new DeviceReportingRelationship(
+            id, "temperature", "temperature", ConfirmationSource.VENDOR_SPEC, time.minusSeconds(2)));
+        assertEquals(ConfirmationSource.VENDOR_SPEC, repository.findByDevice(id).get(0).confirmationSource());
+    }
+
+    @Test
     void vendorBatchIsAtomicAndKeepsManualPriorityAndLabels() {
         var repository = newRepository();
         String id = "z2m-batch";

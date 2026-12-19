@@ -80,6 +80,9 @@ public class JdbcDeviceReportingRelationshipRepository implements DeviceReportin
               confirmation_source = EXCLUDED.confirmation_source,
               confirmed_at        = EXCLUDED.confirmed_at
             WHERE %s >= %s
+              AND (EXCLUDED.confirmation_source <> 'empirical_observation'
+                   OR device_reporting_relationship.confirmation_source <> 'empirical_observation'
+                   OR EXCLUDED.confirmed_at > device_reporting_relationship.confirmed_at)
             """.formatted(values,
                 SOURCE_RANK_SQL.formatted("EXCLUDED.confirmation_source"),
                 SOURCE_RANK_SQL.formatted("device_reporting_relationship.confirmation_source")),
