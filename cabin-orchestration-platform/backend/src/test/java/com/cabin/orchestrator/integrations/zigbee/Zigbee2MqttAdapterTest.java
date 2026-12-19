@@ -1417,6 +1417,43 @@ class Zigbee2MqttAdapterTest {
     }
 
     @Test
+    void movedProbeIsDroppedAfterQueueingAndSiblingStillSends() throws Exception {
+        enable("blocker");
+        enable("fixture");
+        enable("sibling");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("blocker", "fixture", "sibling"));
+        var t = transport(Mode.WITHHOLD);
+        adapter.setStateReadWaitMillisForTest(10000);
+        assertTrue(adapter.requestState("z2m-blocker"));
+        waitFor(() -> t.withheld.size() == 1);
+        assertEquals(1, t.withheld.size());
+        assertTrue(adapter.requestState("z2m-fixture"));
+        moveToPoll("z2m-fixture");
+        assertTrue(adapter.requestState("z2m-sibling"));
+        t.mode = Mode.ACK;
+        t.completeWithheld(0);
+        waitFor(() -> t.sent.topics.contains("zigbee2mqtt/sibling/get"));
+        assertEquals(List.of("zigbee2mqtt/blocker/get", "zigbee2mqtt/sibling/get"), t.sent.topics);
+    }
+
+    @Test
+    void movedProbeIsDroppedAfterReservationAndReleasesItsSlot() throws Exception {
+        enable("fixture");
+        enable("sibling");
+        deliver("zigbee2mqtt/bridge/devices", bothListed("fixture", "sibling"));
+        var sent = captureSends();
+        adapter.setAfterReserveHookForTest(() -> {
+            adapter.setAfterReserveHookForTest(null);
+            moveToPoll("z2m-fixture");
+        });
+        assertTrue(adapter.requestState("z2m-fixture"));
+        assertTrue(adapter.requestState("z2m-sibling"));
+        waitFor(() -> sent.topics.contains("zigbee2mqtt/sibling/get"));
+        assertTrue(registry.movedOffZigbeeBridge("z2m-fixture"));
+        assertEquals(List.of("zigbee2mqtt/sibling/get"), sent.topics);
+    }
+
+    @Test
     void aQueuedReadIsDroppedWhenGetAccessIsRevokedBeforeItIsSent() throws Exception {
         enable("blocker");
         enable("main_water_valve");
