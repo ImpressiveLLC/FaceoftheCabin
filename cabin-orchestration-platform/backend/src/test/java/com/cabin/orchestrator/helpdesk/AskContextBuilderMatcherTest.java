@@ -192,12 +192,18 @@ class AskContextBuilderMatcherTest {
     // ---- ties and the document budget -----------------------------------------------------------
 
     @Test
-    void tiedCategoriesShareOneSnapshotAndTheNextQuestionGetsAnother() {
+    void tiedCategoriesShareOneSnapshotAndReadTheGuideOncePerQuestion() {
         var source = org.mockito.Mockito.spy(new ReviewedDocumentSource(docsRoot.toString()));
         var context = new AskContextBuilder(List::of, source, new DefaultResourceLoader(), FIXTURES, 6000);
-        for (int request = 1; request <= 2; request++) {
-            assertThat(documents(context.buildContext("zorbit", null))).hasSize(3);
-            org.mockito.Mockito.verify(source, org.mockito.Mockito.times(request)).snapshot();
+        var guide = docsRoot.resolve("ai-assistant/user-guide/syn.md").toAbsolutePath().normalize();
+        // Count real reads on this thread, including the second question's fresh read.
+        try (var files = org.mockito.Mockito.mockStatic(Files.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            for (int request = 1; request <= 2; request++) {
+                assertThat(documents(context.buildContext("zorbit", null))).hasSize(3);
+                org.mockito.Mockito.verify(source, org.mockito.Mockito.times(request)).snapshot();
+                files.verify(() -> Files.readAllLines(guide, java.nio.charset.StandardCharsets.UTF_8),
+                    org.mockito.Mockito.times(request));
+            }
         }
     }
 
