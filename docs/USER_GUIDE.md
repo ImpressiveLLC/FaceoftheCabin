@@ -309,6 +309,12 @@ Ask can answer setup, removal, reporting, filter reset and freshness questions d
 
 **Is the number current?** A check-in tells you the hub heard from Home Assistant. Even a recent **Last seen** can accompany a cached value. **Source freshness unknown** means the app cannot date the measurement. Treat **Last known** or a reading shown during **Refresh failed** as historical. The app retries automatically. **Unavailable** means no usable reading. A real **0%** still displays as zero.
 
+## When chart fields fail to load
+
+In Monitoring > Sensor History, select **Try again** to reload the field list without
+refreshing the page. You can switch tabs while it loads. An empty list means no
+devices at that location report a field for the selected topic.
+
 ## Sensor History: seeing a spike inside one day
 
 Monitoring > Sensor History has a **Resolution** control: 1 day (the default), 1 hour,

@@ -7130,6 +7130,24 @@ describe("SensorHistoryPanel Alert History link", () => {
     return authedFetch;
   }
 
+  it("retries chart fields once and keeps the selected tab during recovery", async () => {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const fields = vi.fn().mockResolvedValueOnce({ ok: false, status: 500 }).mockReturnValue(pending);
+    renderHistory(fields);
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(retry.tabIndex).toBe(0);
+    fireEvent.click(retry);
+    expect(screen.getByText(/loading chart fields/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(tab(/alert history/i));
+    await act(async () => finish({ ok: true, json: async () => ({ "z2m-humid_mech": ["humidity"] }) }));
+    expect(tab(/alert history/i).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(tab(/comfort & air/i));
+    expect(await screen.findByText("Humidity", { selector: "option" })).toBeTruthy();
+    expect(fields).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the chosen history tab when chart fields arrive after rapid switches", async () => {
     let finish;
     const pending = new Promise(resolve => { finish = resolve; });
