@@ -30,7 +30,7 @@ class RecoveryTests(unittest.TestCase):
         undo = rollback(plan, BASE, ENV)
         expected = ("up", "-d", "--no-build", "--no-deps", "broker", "frigate")
         self.assertEqual(plan.arguments, expected)
-        self.assertEqual(undo.arguments, expected)
+        self.assertFalse(hasattr(undo, "arguments"))
         self.assertEqual(undo.restore_config, BASE.frigate_digest)
         self.assertEqual(undo.pins, (("broker", IMAGE), ("frigate", IMAGE)))
         self.assertEqual(undo.compose_digest, BASE.compose_digest)
@@ -99,3 +99,28 @@ class RecoveryTests(unittest.TestCase):
         for actual in ({}, {"broker": "sha256:" + "8" * 64}, {"broker": IMAGE, "frigate": IMAGE}):
             with self.subTest(actual=actual), self.assertRaisesRegex(Refused, "resolved"):
                 bind_restore(undo, saved, override, lambda *_: actual)
+
+    def test_frigate_needs_matching_bytes_only_when_selected(self):
+        from hashlib import sha256
+        from recovery import bind_restore
+
+        config = b"saved config"
+        compose = b"saved compose"
+        snapshot = replace(BASE, compose_digest=sha256(compose).hexdigest(),
+                           frigate_digest=sha256(config).hexdigest())
+        for name in ("broker", "frigate"):
+            undo = rollback(dispatch([name], STACK, snapshot, ENV), snapshot, ENV)
+            override = {"services": {name: {"image": IMAGE}}}
+            def resolve(*_):
+                return {name: IMAGE}
+            expected = config if name == "frigate" else None
+            bound = bind_restore(undo, compose, override, resolve, saved_frigate=expected)
+            override["services"].clear()
+            self.assertEqual(bound.pins, ((name, IMAGE),))
+            self.assertEqual(bound.compose, compose)
+            self.assertEqual(bound.frigate, expected)
+            self.assertEqual(bound.arguments, ("up", "-d", "--no-build", "--no-deps", name))
+            for bad in ([None, b"changed"] if name == "frigate" else [config]):
+                with self.assertRaisesRegex(Refused, "Frigate"):
+                    bind_restore(undo, compose, {"services": {name: {"image": IMAGE}}},
+                                 resolve, saved_frigate=bad)
