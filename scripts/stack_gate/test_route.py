@@ -3,11 +3,20 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
-from route import INFRA, STACK, classify_push, route, Route
+from decide import decide
+from plan import Refused
+
+from route import INFRA, STACK, changed_paths, route, Route, UnsupportedGit
 
 
 class Routing(unittest.TestCase):
+    @patch("route.git", side_effect=subprocess.CalledProcessError(129, "git"))
+    def test_old_git_refuses_with_reason(self, _git):
+        with self.assertRaisesRegex(UnsupportedGit, "--no-lazy-fetch"):
+            changed_paths(".", "a" * 40, "b" * 40)
+
     def test_isolated_changes_are_hosted_only(self):
         for path in (".github/workflows/deploy-production-stack.yml",
                      INFRA + "homeassistant.image", INFRA + "cabin-security/homeassistant/test/ha-sim/run_sim.py",
@@ -30,6 +39,12 @@ class Routing(unittest.TestCase):
                 self.assertEqual(route(paths), Route.REFUSE)
 
     def test_push_spans_all_commits_and_both_sides_of_moves(self):
+        def classify_push(root, before, after):
+            try:
+                return route(changed_paths(root, before, after))
+            except UnsupportedGit as exc:
+                self.skipTest(str(exc))
+
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
@@ -56,3 +71,15 @@ class Routing(unittest.TestCase):
             for before in ("", "0" * 40, "a" * 40, head, "--help"):
                 self.assertEqual(classify_push(root, before, head), Route.REFUSE)
             self.assertEqual(classify_push(root, head, base), Route.REFUSE)
+            doc = {"services": {"homeassistant": {"image": "core"}, "frigate": {"image": "video"}}}
+            render = Mock(return_value={"fixture": doc})
+            with self.assertRaisesRegex(Refused, "Missing Compose"):
+                decide(root, base, head, render, frozenset({"fixture"}))
+            config.write_text("next committed version")
+            final = commit()
+            config.write_text("uncommitted drift")
+            render.reset_mock()
+            result = decide(root, base, final, render, frozenset({"fixture"}))
+            self.assertEqual(result.route, Route.VALIDATE_SMOKE)
+            self.assertEqual([c.args[0] for c in render.call_args_list],
+                             [b"services: {}", b"next committed version"])

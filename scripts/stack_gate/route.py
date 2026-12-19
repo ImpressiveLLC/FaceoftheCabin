@@ -23,7 +23,7 @@ def route(paths):
         if "\\" in path or any(part in ("", ".", "..") for part in path.split("/")):
             return Route.REFUSE
         if path.startswith(STACK):
-            if path == STACK + "README.md":
+            if path in (STACK + "README.md", STACK + ".env.production-stack.example"):
                 continue
             if path not in (STACK + "docker-compose.yml", STACK + "frigate/config.yml"):
                 return Route.REFUSE
@@ -33,22 +33,30 @@ def route(paths):
     return result
 
 
-def classify_push(root, before, after):
-    """Compare both event endpoints in a local fixture, never just HEAD's parent."""
+class UnsupportedGit(RuntimeError):
+    pass
+
+
+def git(root, *args):
+    return subprocess.check_output(
+        ["git", "--no-lazy-fetch", "--no-replace-objects", "-C", str(root), *args],
+        stderr=subprocess.DEVNULL, timeout=30)
+
+
+def changed_paths(root, before, after):
+    """Return immutable push evidence. Missing or invalid history yields no evidence."""
     if not all(re.fullmatch("[0-9a-f]{40}", sha) and sha != "0" * 40 for sha in (before, after)):
-        return Route.REFUSE
-
-    def git(*args):
-        return subprocess.check_output(
-            ["git", "--no-lazy-fetch", "--no-replace-objects", "-C", str(root), *args],
-            stderr=subprocess.DEVNULL, timeout=30)
-
+        return frozenset()
     try:
-        git("merge-base", "--is-ancestor", before, after)
+        git(root, "--version")
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise UnsupportedGit("Git with --no-lazy-fetch is required") from exc
+    try:
+        git(root, "merge-base", "--is-ancestor", before, after)
         # Disable rename detection so both deleted and added paths are evaluated.
-        raw = git("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", before, after, "--")
-        if not raw.endswith(b"\0"):
-            return Route.REFUSE
-        return route(raw[:-1].decode("utf-8").split("\0"))
+        raw = git(root, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", before, after, "--")
+        if raw.endswith(b"\0"):
+            return frozenset(raw[:-1].decode("utf-8").split("\0"))
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
-        return Route.REFUSE
+        pass
+    return frozenset()
