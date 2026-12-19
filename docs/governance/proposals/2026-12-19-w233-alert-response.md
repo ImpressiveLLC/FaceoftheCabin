@@ -2,7 +2,7 @@
 
 Proposed evidence contract, 2026-12-19. [Report requirements](2026-12-08-evidence-backed-operational-reports.md#w-233-alert-response-chain). No new commands, data collection, access, live testing or report implementation.
 
-**Example:** “Alert at 8:00. Acknowledged at 8:02. Command accepted at 8:04. Device confirmation unavailable.” Show the two-minute acknowledgment time only when both records identify the same alert occurrence and their clocks agree.
+**Example:** “Alert at 8:00. Snoozed at 8:02. Command accepted at 8:04. Device confirmation unavailable.” The two minutes measure time to snooze only when both records identify the same occurrence and their clocks agree. Whether silencing qualifies as acknowledgment or requires a distinct response event is an open policy decision.
 
 ## What the backend records today
 
@@ -34,6 +34,7 @@ Deduplicate by source and immutable event identity. Conflicting duplicates remai
 | Same key raised twice, one acknowledgment explicitly linked to the second | First remains without a linked acknowledgment. |
 | Two people acknowledge one occurrence, two distinct requests follow | Preserve both acknowledgments and both request chains. Label first eligible acknowledgment separately. |
 | Retry after timeout, duplicate delivery of the second receipt | One request, two attempts, one copy of the receipt. Timeout remains visible and does not prove failure. |
+| Timeout followed by a uniquely correlated device confirmation | Keep the timeout and its initially unknown outcome. Show the later confirmation separately. Measure from dispatch only with compatible, ordered timestamps. No retry is implied. |
 | Provider accepts, then unrelated telemetry matches | Accepted, unconfirmed. No time to confirmation. |
 | Skipped action with success flag, or explicit rejection | Show skipped or rejected respectively. Neither counts as device success. |
 | Alert resolves without any action | Resolution only. No invented acknowledgment or command. |
