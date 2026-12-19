@@ -11,6 +11,12 @@ Use `decide.decide` to bind both inputs to one immutable Git diff. The injected 
 
 The example environment file is hosted-only. Older Git versions without `--no-lazy-fetch` are refused. The temporary-repository test reports a skip on those machines, which does not count as full verification.
 
+## Policy source
+
+The A4 fixture uses `policy.base_policy` to read four regular files from a supplied base commit without checking it out. A mixed push replaces a module and adds another, then the fixture changes the working tree again. Only the base versions are returned. The helper treats these bytes as data.
+
+This proves selection only. A trusted external caller must provide the authenticated event base and run its own reviewed loader and dependencies outside the candidate checkout. Never use the head revision to authorize itself. Missing base evidence blocks progression.
+
 ## Manual requests and recovery
 
 Pass a parsed list and a synthetic rendered stack to `recovery.dispatch`. An empty list returns None for validation only, including on first install. An explicit list requires a known-good snapshot. Never pass an empty result to Compose. Unknown, duplicate, coupled, build and Home Assistant targets are refused.

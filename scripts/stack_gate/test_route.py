@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 from decide import decide
 from plan import Refused
+from policy import base_policy
 
 from route import INFRA, STACK, changed_paths, route, Route, UnsupportedGit
 
@@ -61,6 +62,10 @@ class Routing(unittest.TestCase):
             config = root / STACK / "docker-compose.yml"
             config.parent.mkdir(parents=True)
             config.write_text("services: {}")
+            policy = root / "scripts/stack_gate"
+            policy.mkdir(parents=True)
+            for module in ("route.py", "plan.py", "decide.py", "recovery.py"):
+                (policy / module).write_bytes(b"base policy")
             base = commit()
             config.rename(root / "moved.yml")
             middle = commit()
@@ -83,3 +88,21 @@ class Routing(unittest.TestCase):
             self.assertEqual(result.route, Route.VALIDATE_SMOKE)
             self.assertEqual([c.args[0] for c in render.call_args_list],
                              [b"services: {}", b"next committed version"])
+
+            # A4. Extract only base bytes even when the push edits its own policy.
+            (policy / "route.py").write_bytes(b"head policy")
+            (policy / "other.py").write_bytes(b"unexpected module")
+            changed = commit()
+            (policy / "route.py").write_bytes(b"worktree policy")
+            self.assertEqual(classify_push(root, base, changed), Route.REQUIRE_PLAN)
+            bundle = base_policy(root, base)
+            self.assertEqual(bundle["route.py"], b"base policy")
+            self.assertNotIn("other.py", bundle)
+            self.assertEqual(git("rev-parse", "HEAD"), changed)
+            self.assertEqual((policy / "route.py").read_bytes(), b"worktree policy")
+            with self.assertRaises(Refused):
+                base_policy(root, "main")
+            (policy / "route.py").unlink()
+            missing = commit()
+            with self.assertRaises(Refused):
+                base_policy(root, missing)
