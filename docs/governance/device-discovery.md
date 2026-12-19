@@ -1,6 +1,6 @@
 # W-252 • Find devices and follow a service
 
-**Status (2026-12-17).** [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953) shipped the device filters, grouping and personal service display. On 2026-12-18, [#954](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/954) merged internal backend evidence. See the PR for deployment checks. Measurement age remains open.
+**Status (2026-12-17).** [#953](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/953) shipped the device filters, grouping and personal service display. On 2026-12-18, [#954](https://github.com/ImpressiveLLC/FaceoftheCabin/pull/954) merged internal backend evidence. See the PR for deployment checks. Measurement age remains open; the choices are in the [measurement-age decision packet](proposals/2026-12-19-w252-measurement-age-decisions.md).
 
 ## UC-17 acceptance
 
