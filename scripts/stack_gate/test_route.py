@@ -66,6 +66,8 @@ class Routing(unittest.TestCase):
             policy.mkdir(parents=True)
             for module in ("route.py", "plan.py", "decide.py", "recovery.py"):
                 (policy / module).write_bytes(b"base policy")
+            variants = policy / "variants.json"
+            variants.write_text('{"fixture": "SIM_MODE=base"}')
             base = commit()
             config.rename(root / "moved.yml")
             middle = commit()
@@ -79,13 +81,18 @@ class Routing(unittest.TestCase):
             doc = {"services": {"homeassistant": {"image": "core"}, "frigate": {"image": "video"}}}
             render = Mock(return_value={"fixture": doc})
             with self.assertRaisesRegex(Refused, "Missing Compose"):
-                decide(root, base, head, render, frozenset({"fixture"}))
+                decide(root, base, head, render)
             config.write_text("next committed version")
+            variants.write_text('{"head": "SIM_MODE=head"}')
             final = commit()
             config.write_text("uncommitted drift")
             render.reset_mock()
-            result = decide(root, base, final, render, frozenset({"fixture"}))
+            result = decide(root, base, final, render)
             self.assertEqual(result.route, Route.VALIDATE_SMOKE)
+            for call in render.call_args_list:
+                self.assertEqual(dict(call.args[1]), {"fixture": "SIM_MODE=base"})
+                with self.assertRaises(TypeError):
+                    call.args[1]["fixture"] = "changed"
             self.assertEqual([c.args[0] for c in render.call_args_list],
                              [b"services: {}", b"next committed version"])
 
