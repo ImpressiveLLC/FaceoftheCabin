@@ -35,4 +35,4 @@ jobs:
         run: python -m unittest test_cabin_on_the_way -v
       - name: W-25 S4 simulator image contract (offline)
         working-directory: cabin-orchestration-platform/infra/cabin-security/homeassistant/test/ha-sim
-        run: python -m unittest test_image -v
+        run: python -m unittest test_image test_zones -v
