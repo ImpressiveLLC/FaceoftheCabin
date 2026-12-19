@@ -53,6 +53,17 @@ public class JdbcWorkflowExecutionStore {
             CREATE UNIQUE INDEX IF NOT EXISTS workflow_execution_dedup_idx
             ON workflow_execution (workflow_id, triggered_by_event_id)
             WHERE triggered_by_event_id IS NOT NULL""");
+        // W-243: true for a freeze run whose cold sources have been followed from its start. Older runs stay false.
+        jdbc.execute("ALTER TABLE workflow_execution ADD COLUMN IF NOT EXISTS sources_tracked BOOLEAN NOT NULL DEFAULT FALSE");
+    }
+
+    public void markTracked(String executionId) {
+        jdbc.update("UPDATE workflow_execution SET sources_tracked = TRUE WHERE execution_id = ?", executionId);
+    }
+
+    public boolean isTracked(String executionId) {
+        return jdbc.queryForList("SELECT sources_tracked FROM workflow_execution WHERE execution_id = ?",
+            Boolean.class, executionId).contains(Boolean.TRUE);
     }
 
     public void save(WorkflowExecution execution) {

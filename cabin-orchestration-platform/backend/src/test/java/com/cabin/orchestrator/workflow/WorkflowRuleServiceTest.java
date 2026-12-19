@@ -82,7 +82,7 @@ class WorkflowRuleServiceTest {
         registerCommandCapableDevice("z2m-main_water_valve", "Main Water Valve", DeviceType.HOME_ASSISTANT_ENTITY);
         eventPublisher = new RecordingEventPublisher();
         service = new WorkflowRuleService(ruleStore, executionStore, deviceRegistry,
-            new CommandCatalogService(deviceRegistry), eventPublisher);
+            new CommandCatalogService(deviceRegistry), eventPublisher, new JdbcFreezeSourceStore(jdbc));
         // Deliberately far longer than any single test method could ever run,
         // even under full-suite CPU contention -- every OTHER test in this
         // file fires commands against z2m-main_water_valve without ever

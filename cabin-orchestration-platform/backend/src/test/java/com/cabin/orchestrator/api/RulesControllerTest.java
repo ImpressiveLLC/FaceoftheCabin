@@ -83,7 +83,8 @@ class RulesControllerTest {
         deviceRegistry.applyLifecycleAction("z2m-main_water_valve", DeviceLifecycleAction.ACCEPT);
         deviceRegistry.saveConfiguration("z2m-main_water_valve", "Main Water Valve", true);
         WorkflowRuleService workflowRuleService = new WorkflowRuleService(ruleStore, executionStore,
-            deviceRegistry, new CommandCatalogService(deviceRegistry), new EventPublisher());
+            deviceRegistry, new CommandCatalogService(deviceRegistry), new EventPublisher(),
+            new com.cabin.orchestrator.workflow.JdbcFreezeSourceStore(jdbc));
         vocabularyStore = new JdbcWorkflowVocabularyStore(jdbc);
         // No real ontology.yaml mount in this no-Spring-context test --
         // ontologyPath stays null, so listCandidate*() degrades to empty

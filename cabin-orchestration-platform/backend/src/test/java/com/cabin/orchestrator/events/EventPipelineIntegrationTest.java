@@ -90,7 +90,8 @@ class EventPipelineIntegrationTest {
         DeviceRegistry deviceRegistry = new DeviceRegistry(List.of());
         CommandCatalogService commandCatalog = new CommandCatalogService(deviceRegistry);
         WorkflowRuleService workflowRuleService = new WorkflowRuleService(
-            workflowRuleStore, workflowExecutionStore, deviceRegistry, commandCatalog, publisher);
+            workflowRuleStore, workflowExecutionStore, deviceRegistry, commandCatalog, publisher,
+            new com.cabin.orchestrator.workflow.JdbcFreezeSourceStore(jdbc));
         consumer = new EventConsumer(eventService, ntfy, automationRuleService, workflowRuleService,
             new EventStreamBroadcaster());
         ReflectionTestUtils.setField(consumer, "bootstrapServers", kafka.getBootstrapServers());

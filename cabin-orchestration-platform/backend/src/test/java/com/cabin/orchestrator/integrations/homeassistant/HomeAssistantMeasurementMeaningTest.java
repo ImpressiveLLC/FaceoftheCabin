@@ -233,10 +233,11 @@ class HomeAssistantMeasurementMeaningTest {
         when(rules.findByTrigger(anyString(), any())).thenCallRealMethod();
         JdbcWorkflowExecutionStore executions = mock(JdbcWorkflowExecutionStore.class);
         when(executions.findActive(anyString())).thenReturn(active);
+        when(executions.isTracked(anyString())).thenReturn(true);
         List<WorkflowExecution> saved = new ArrayList<>();
         org.mockito.Mockito.doAnswer(call -> saved.add(call.getArgument(0))).when(executions).save(any());
-        new WorkflowRuleService(rules, executions, registry, new CommandCatalogService(registry), new Recording())
-            .evaluate(event);
+        new WorkflowRuleService(rules, executions, registry, new CommandCatalogService(registry), new Recording(),
+            new com.cabin.orchestrator.workflow.InMemoryFreezeSources()).evaluate(event);
         return saved;
     }
 }
