@@ -84,6 +84,8 @@ import java.util.*;
 public class MqttBridgeService implements MqttCallback {
 
     private static final Logger log = LoggerFactory.getLogger(MqttBridgeService.class);
+    private record RejectedSource(String deviceId, String adapter) {}
+    private final Set<RejectedSource> warnedSources = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Value("${cabin.mqtt.brokerUrl:tcp://localhost:1883}")
     private String brokerUrl;
@@ -285,8 +287,7 @@ public class MqttBridgeService implements MqttCallback {
             Map<String, Object> data = mapper.readValue(payload, Map.class);
             if (parts.length >= 3 && "device".equals(parts[1])) {
                 String deviceId = parts[2];
-                String msgType = parts.length >= 4 ? parts[3] : "state";
-                handleDeviceMessage(deviceId, msgType, data);
+                handleDeviceMessage(deviceId, data);
             } else if (parts.length >= 3 && "event".equals(parts[1])) {
                 handleDirectEvent(parts[2], data);
             }
@@ -295,21 +296,41 @@ public class MqttBridgeService implements MqttCallback {
         }
     }
 
-    private void handleDeviceMessage(String deviceId, String msgType, Map<String, Object> data) {
+    private void handleDeviceMessage(String deviceId, Map<String, Object> data) {
+        if (!registry.withDeviceLock(deviceId, () -> applyDeviceReport(deviceId, data))) return;
+
+        // Publish to Kafka for rules engine consumption
+        CabinEvent event = new CabinEvent(
+            UUID.randomUUID().toString(), deviceId, "TELEMETRY",
+            AlertSeverityClassifier.classify(data), Instant.now(), data);
+        eventPublisher.publish(event);
+    }
+
+    // A stale generic topic must not overwrite a configured adapter. Serialize
+    // the snapshot, catalog observation and write with moves, never publication.
+    private boolean applyDeviceReport(String deviceId, Map<String, Object> data) {
         DeviceStatus existing = registry.get(deviceId);
+        var descriptor = registry.descriptor(deviceId).orElse(null);
+        if (descriptor != null && !"mqtt".equals(descriptor.protocolAdapter())) {
+            var source = new RejectedSource(deviceId, descriptor.protocolAdapter());
+            var level = warnedSources.add(source) ? log.atWarn() : log.atDebug();
+            level.log("Ignoring generic MQTT report for {} owned by {}", deviceId, source.adapter());
+            return false;
+        }
         if (existing == null) {
             // Auto-register unknown device — type inferred from payload keys, location from topic prefix
             DeviceType type = inferType(data);
             String loc = deviceId.startsWith("home-") ? "home" : "cabin";
-            DeviceDescriptor descriptor = new DeviceDescriptor(deviceId, deviceId, type,
+            DeviceDescriptor candidate = new DeviceDescriptor(deviceId, deviceId, type,
                 inferCapabilities(data), "mqtt", loc + "/device/" + deviceId, false, loc);
-            registry.registerCandidate(descriptor, Map.of("discoveredFrom", "MQTT topic"));
+            registry.registerCandidate(candidate, Map.of("discoveredFrom", "MQTT topic"));
             existing = registry.get(deviceId);
+            if (existing == null) return false;
             log.info("Auto-registered new device: {} as {} at {}", deviceId, type, loc);
         }
         if (catalogService != null) {
             // S3b: inferType runs only for an unknown device, so an existing device's messages would never be
-            // evaluated. Observe every message: the pure key-presence inferType and the catalog's rules on the same
+            // evaluated. Observe every accepted report: the pure key-presence inferType and the catalog's rules on the same
             // keys. Nothing here reaches the registry; the persisted type and registration are untouched.
             catalogService.observe(deviceId, com.cabin.orchestrator.ontology.CatalogRuleEvaluator.SiteInput.mqtt(data),
                 inferType(data), data.keySet().stream().map(String::valueOf).sorted().toList());
@@ -319,12 +340,7 @@ public class MqttBridgeService implements MqttCallback {
         String state = determineState(data);
         registry.update(new DeviceStatus(deviceId, existing.type(), existing.name(), state,
             Instant.now(), attrs, existing.location()));
-
-        // Publish to Kafka for rules engine consumption
-        CabinEvent event = new CabinEvent(
-            UUID.randomUUID().toString(), deviceId, "TELEMETRY",
-            AlertSeverityClassifier.classify(data), Instant.now(), data);
-        eventPublisher.publish(event);
+        return true;
     }
 
     private Set<DeviceCapability> inferCapabilities(Map<String, Object> data) {
