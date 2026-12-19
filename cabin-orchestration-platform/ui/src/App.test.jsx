@@ -329,8 +329,8 @@ describe("SensorHistoryPanel", () => {
     });
   }
 
-  it("renders nothing when the location has no sensors that report any chartable field", () => {
-    const { container } = render(<SensorHistoryPanel devices={[]} apiBase="http://cabin" tempUnit="F" />);
+  it.each([true, false])("hides reporting for a location with no devices (signedIn=%s)", signedIn => {
+    const { container } = render(<SensorHistoryPanel devices={[]} apiBase="http://cabin" tempUnit="F" signedIn={signedIn} />);
     expect(container.firstChild).toBeNull();
   });
 
@@ -7117,6 +7117,55 @@ describe("SensorHistoryPanel Alert History link", () => {
     if (url.includes("/alerts/active")) return Promise.resolve({ ok: true, json: async () => ({ alerts: [] }) });
     return Promise.resolve({ ok: true, json: async () => ({}) });
   }));
+
+  const tab = name => screen.getByRole("tab", { name });
+  function renderHistory(fields, signedIn = true) {
+    const authedFetch = vi.fn(async url => {
+      if (url.includes("/reported-fields")) return fields();
+      if (url.includes("/presence/activity") || !signedIn) return { ok: false, status: 403 };
+      return { ok: true, json: async () => url.includes("/alerts/history") ? [] : {} };
+    });
+    render(<SensorHistoryPanel devices={devices} apiBase="http://cabin" location="cabin"
+      tempUnit="F" authedFetch={authedFetch} signedIn={signedIn} />);
+    return authedFetch;
+  }
+
+  it("keeps the chosen history tab when chart fields arrive after rapid switches", async () => {
+    let finish;
+    const pending = new Promise(resolve => { finish = resolve; });
+    const fetcher = renderHistory(() => pending);
+    expect(screen.getByText(/loading chart fields/i)).toBeTruthy();
+    expect(fetcher.mock.calls.some(([url]) => url.includes("/alerts/history"))).toBe(false);
+    fireEvent.click(tab(/security & presence/i));
+    fireEvent.click(tab(/alert history/i));
+    expect(screen.getByRole("combobox", { name: /alert history range/i })).toBeTruthy();
+    await act(async () => finish({ ok: true, json: async () => ({ "z2m-humid_mech": ["humidity"] }) }));
+    expect(tab(/alert history/i).getAttribute("aria-selected")).toBe("true");
+    expect(fetcher.mock.calls.some(([url]) => url.includes("/alerts/history"))).toBe(true);
+    fireEvent.click(tab(/comfort & air/i));
+    expect(await screen.findByText("Humidity", { selector: "option" })).toBeTruthy();
+  });
+
+  it.each([
+    ["network failure", () => Promise.reject(new Error("offline")), /could not load chart fields/i],
+    ["HTTP error", () => ({ ok: false, status: 500, json: async () => ({}) }), /could not load chart fields/i],
+    ["invalid fields", () => ({ ok: true, json: async () => ({ "z2m-humid_mech": "bad" }) }), /could not load chart fields/i],
+    ["no fields", () => ({ ok: true, json: async () => ({}) }), /no devices at this location/i],
+  ])("keeps independent tabs and respects presence access with %s", async (_, fields, message) => {
+    renderHistory(fields);
+    expect(await screen.findByText(message)).toBeTruthy();
+    fireEvent.click(tab(/security & presence/i));
+    expect(await screen.findByText(/limited to signed-in adult/i)).toBeTruthy();
+    fireEvent.click(tab(/alert history/i));
+    expect(await screen.findByRole("combobox", { name: /alert history range/i })).toBeTruthy();
+  });
+
+  it("keeps the signed-out alert denial distinct from empty history", async () => {
+    renderHistory(() => ({ ok: true, json: async () => ({ "z2m-humid_mech": ["humidity"] }) }), false);
+    expect(screen.queryByRole("tab", { name: /alert history/i })).toBeNull();
+    fireEvent.click(await screen.findByRole("tab", { name: /alert history/i }));
+    expect(await screen.findByText(/sign in to see the alert history/i)).toBeTruthy();
+  });
 
   it("sends you to Rules & Alerts, where Status Checks lives, and says what that covers", async () => {
     stubFetch();

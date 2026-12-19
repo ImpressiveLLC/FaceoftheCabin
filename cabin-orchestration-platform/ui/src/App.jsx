@@ -6453,14 +6453,22 @@ export function AlertHistoryLog({ devices = [], location, authedFetch = fetch, s
 export const renderProbes = {};
 const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devices, apiBase, location, tempUnit, authedFetch = fetch, signedIn = false, setActivePanel }) {
   renderProbes.sensorHistory?.();
-  const [reportedFields, setReportedFields] = useState({});
+  const [chartFields, setChartFields] = useState({ status: "loading", fields: {} });
   useEffect(() => {
-    if (devices.length === 0) return; // nothing to look up yet
+    if (devices.length === 0) return;
     let cancelled = false;
     authedFetch(`${apiBase}/api/events/reported-fields`)
-      .then(r => r.json())
-      .then(data => { if (!cancelled) setReportedFields(data && typeof data === "object" ? data : {}); })
-      .catch(() => { if (!cancelled) setReportedFields({}); });
+      .then(r => {
+        if (r.ok === false) throw new Error("Reported fields unavailable");
+        return r.json();
+      })
+      .then(fields => {
+        if (!fields || typeof fields !== "object" || Array.isArray(fields) || !Object.values(fields).every(Array.isArray)) {
+          throw new Error("Invalid reported fields");
+        }
+        if (!cancelled) setChartFields({ status: "ready", fields });
+      })
+      .catch(() => { if (!cancelled) setChartFields({ status: "error", fields: {} }); });
     return () => { cancelled = true; };
   }, [apiBase, devices.length, authedFetch]);
 
@@ -6484,7 +6492,7 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
     return () => { cancelled = true; };
   }, [apiBase, devices.length, authedFetch]);
   const realFieldsFor = (device) =>
-    (reportedFields[device.deviceId] || []).filter(f => SENSOR_HISTORY_KNOWN_FIELDS.has(f));
+    (chartFields.fields[device.deviceId] || []).filter(f => SENSOR_HISTORY_KNOWN_FIELDS.has(f));
 
   // Resolves which of the five D16 Topics a given (device, field) pair
   // belongs to. Unconditional fields resolve from the static, ratified
@@ -6696,7 +6704,8 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiBase, days, bucket, selectedIds, authedFetch]);
 
-  if (sensors.length === 0) return null;
+  // Signed-in history tabs have their own endpoints and do not need chart fields.
+  if (sensors.length === 0 && (!signedIn || devices.length === 0)) return null;
 
   const toggleDevice = (deviceId) => setSelectedIds(ids =>
     ids.includes(deviceId) ? ids.filter(id => id !== deviceId) : [...ids, deviceId]);
@@ -6905,7 +6914,9 @@ const SensorHistoryPanelBody = React.memo(function SensorHistoryPanelBody({ devi
 
       {(topic === "comfort_air" || topic === "energy") && (
         availableFields.length === 0 ? (
-          <p className="config-hint">No devices at this location report a field under this Topic yet.</p>
+          <p className="config-hint">{chartFields.status === "loading" ? "Loading chart fields…"
+            : chartFields.status === "error" ? "Could not load chart fields. Try refreshing the page."
+            : "No devices at this location report a field under this Topic yet."}</p>
         ) : (
           <>
             <div className="sensor-history-controls">
