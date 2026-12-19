@@ -6840,6 +6840,16 @@ function applyTheme(id) {
   });
 }
 
+function selectHubTheme(id) {
+  applyTheme(id);
+  // Retire the incoming theme only when the user chooses a theme.
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('theme')) {
+    url.searchParams.delete('theme');
+    window.history.replaceState(window.history.state, '', url);
+  }
+}
+
 function renderThemeGrid() {
   const grid = document.getElementById('theme-grid');
   if (!grid) return;
@@ -6847,7 +6857,7 @@ function renderThemeGrid() {
     const bg = t.vars['--night'];
     const accent = t.vars['--gold'];
     const active = t.id === activeThemeId ? ' active' : '';
-    return `<button class="theme-pill${active}" onclick="applyTheme('${t.id}')">
+    return `<button class="theme-pill${active}" onclick="selectHubTheme('${t.id}')">
       <span class="theme-swatch" style="background:linear-gradient(135deg,${bg} 50%,${accent} 50%)"></span>
       ${t.label}
     </button>`;
