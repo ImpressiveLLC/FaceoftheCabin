@@ -104,7 +104,7 @@ class AskDeliveryHarnessTest {
         policy.forEach((section, audience) -> { if ("administrator".equals(audience)) adminOnly.add(section); });
 
         ReviewedDocumentSource documents = new ReviewedDocumentSource(REPO_DOCS.toString());
-        AskContextBuilder builder = new AskContextBuilder(new NoNodes(), documents, new DefaultResourceLoader(),
+        AskContextBuilder builder = new AskContextBuilder(new NoNodes()::loadAll, documents, new DefaultResourceLoader(),
             "classpath:rag/context-fixtures-r2.json", BUDGET);
 
         List<Map<String, Object>> results = new ArrayList<>();
@@ -253,7 +253,7 @@ class AskDeliveryHarnessTest {
             assertThat(mapped.get(category)).as("routing map section for " + category).containsExactly(section));
 
         ReviewedDocumentSource documents = new ReviewedDocumentSource(REPO_DOCS.toString());
-        AskContextBuilder builder = new AskContextBuilder(new NoNodes(), documents, new DefaultResourceLoader(),
+        AskContextBuilder builder = new AskContextBuilder(new NoNodes()::loadAll, documents, new DefaultResourceLoader(),
             "classpath:rag/context-fixtures-r2.json", BUDGET);
         List<String> notFirst = new ArrayList<>();
         List<String> notSelected = new ArrayList<>();

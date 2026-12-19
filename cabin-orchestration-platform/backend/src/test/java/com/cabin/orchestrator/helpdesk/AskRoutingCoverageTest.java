@@ -38,7 +38,7 @@ class AskRoutingCoverageTest {
     void setUp() {
         assumeTrue(Files.isRegularFile(FIXTURE_COPY) && Files.isDirectory(REPO_DOCS.resolve("ai-assistant/user-guide")),
             "repo docs/ not reachable from the test working directory");
-        builder = new AskContextBuilder(new NoNodes(), new ReviewedDocumentSource(REPO_DOCS.toString()),
+        builder = new AskContextBuilder(new NoNodes()::loadAll, new ReviewedDocumentSource(REPO_DOCS.toString()),
             new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 
@@ -292,7 +292,7 @@ class AskRoutingCoverageTest {
         String leak = source.section("ai-assistant/user-guide/alerts-and-notifications.md",
             LEAK_NOW_SECTION.substring(1)).orElseThrow().text();
         int budget = 5300;
-        AskContextBuilder tight = new AskContextBuilder(new NoNodes(), source, new DefaultResourceLoader(),
+        AskContextBuilder tight = new AskContextBuilder(new NoNodes()::loadAll, source, new DefaultResourceLoader(),
             "classpath:rag/context-fixtures-r2.json", budget);
 
         List<KnowledgeNode> context = tight.buildContext("Emergency, shut off the water! My valve says not responding.");
@@ -372,7 +372,7 @@ class AskRoutingCoverageTest {
         "Why is Source freshness unknown?, cannot verify when the sensor took the reading"
     })
     void exactHouseholdAnswersUseReviewedWords(String question, String expected) {
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> {
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> {
             throw new AssertionError("The reviewed answer needs no model");
         }, builder);
         for (HouseholdRole role : allRolesAndAnonymous()) {
@@ -386,9 +386,9 @@ class AskRoutingCoverageTest {
 
     @Test
     void truncatedSectionsCannotSupplyDirectAnswers() {
-        var small = new AskContextBuilder(new NoNodes(), new ReviewedDocumentSource(REPO_DOCS.toString()),
+        var small = new AskContextBuilder(new NoNodes()::loadAll, new ReviewedDocumentSource(REPO_DOCS.toString()),
             new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 400);
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), small);
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> java.util.Optional.of("model"), small);
         var reply = service.ask("How do I add my phone battery to Monitoring?");
         assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::content).asString()
             .contains("**How do I add my phone battery to Monitoring?**", "[section truncated");
@@ -398,7 +398,7 @@ class AskRoutingCoverageTest {
 
     @Test
     void additionalContextAndPermissionQuestionsKeepTheirNormalRoute() {
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> java.util.Optional.of("model"), builder);
         for (String question : List.of("How do I reset device filters? And my layout?",
                 "Permission denied. How do I reset device filters?", "How can I reset device filters?")) {
             assertThat(service.ask(question).answer()).as(question).isEqualTo("model");
@@ -451,7 +451,7 @@ class AskRoutingCoverageTest {
     @Test
     void restartAnswerExplainsBothStatesWithoutGuessingTheCause() {
         String question = "After a restart my scanned printer lost its description. Why?";
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> java.util.Optional.of("model"), builder);
         var reply = service.ask(question, HouseholdRole.ADMINISTRATOR);
         assertThat(reply.answeredByGuide()).isTrue();
         assertThat(reply.answer()).contains("Use this device", "Run the scan again", "already accepted");
@@ -469,7 +469,7 @@ class AskRoutingCoverageTest {
 
     @Test
     void undecidedPrinterAnswerDoesNotBlameAHostChange() {
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> java.util.Optional.of("model"), builder);
         var reply = service.ask("My undecided printer disappeared after a restart", HouseholdRole.ADMINISTRATOR);
         assertThat(reply.answeredByGuide()).isTrue();
         assertThat(reply.answer()).contains("restart", "Run the scan again").doesNotContain("host");
@@ -493,7 +493,7 @@ class AskRoutingCoverageTest {
     @Test
     void recoverySwitchAndBannerThresholdComeFromTheAdministratorGuide() {
         String question = "How do I turn the backend's recovery check on or off, and how long before the banner says the recovery service is not reporting?";
-        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var service = new TinyHelpdeskService(new NoNodes()::loadAll, prompt -> java.util.Optional.of("model"), builder);
         var reply = service.ask(question, HouseholdRole.ADMINISTRATOR);
         assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::entityRef)
             .asString().endsWith("#recovery-checks-and-notices");

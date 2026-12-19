@@ -22,7 +22,7 @@ class AskStackMapContextTest {
     private AskContextBuilder builder() {
         KnowledgeNodeRepository repository = mock(KnowledgeNodeRepository.class);
         when(repository.loadAll()).thenReturn(List.of());
-        return new AskContextBuilder(repository, new ReviewedDocumentSource(DOCS.toString()),
+        return new AskContextBuilder(repository::loadAll, new ReviewedDocumentSource(DOCS.toString()),
             new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 

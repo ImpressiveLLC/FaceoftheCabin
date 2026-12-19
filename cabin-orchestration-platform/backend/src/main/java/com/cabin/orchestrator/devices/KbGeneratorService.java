@@ -147,7 +147,10 @@ public class KbGeneratorService {
 
     /** Null when nothing's ever been confirmed to report anything -- an empty chunk would be noise, not a fact. */
     private String buildRelationship(String deviceId, DeviceStatus status) {
-        List<DeviceReportingRelationship> relationships = reportingRelationshipRepository.findByDevice(deviceId);
+        return relationshipText(status, reportingRelationshipRepository.findByDevice(deviceId));
+    }
+
+    static String relationshipText(DeviceStatus status, List<DeviceReportingRelationship> relationships) {
         if (relationships.isEmpty()) return null;
         String fields = relationships.stream()
             .map(DeviceReportingRelationship::semanticField)

@@ -55,7 +55,7 @@ class AskContextBuilderTest {
     }
 
     private static AskContextBuilder builder(KnowledgeNodeRepository repo, Path docsRoot, int budget) {
-        return new AskContextBuilder(repo, new ReviewedDocumentSource(docsRoot.toString()),
+        return new AskContextBuilder(repo::loadAll, new ReviewedDocumentSource(docsRoot.toString()),
             new DefaultResourceLoader(), FIXTURES, budget);
     }
 

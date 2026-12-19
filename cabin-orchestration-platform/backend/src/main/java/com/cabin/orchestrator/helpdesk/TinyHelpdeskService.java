@@ -1,6 +1,5 @@
 package com.cabin.orchestrator.helpdesk;
 
-import com.cabin.orchestrator.devices.KnowledgeNodeRepository;
 import com.cabin.orchestrator.devices.model.CredentialPointerRedactor;
 import com.cabin.orchestrator.devices.model.KnowledgeNode;
 import com.cabin.orchestrator.devices.model.KnowledgeSource;
@@ -19,7 +18,7 @@ import java.util.stream.Collectors;
 /**
  * Sprint 2 (docs/ontology/SPRINT-STATUS.md): the Tiny Helpdesk chat
  * endpoint. Retrieval is deliberately a plain word-overlap match over
- * KnowledgeNodeRepository.loadAll(), not an embedding/vector search --
+ * AskNodeSource.loadAll(), not an embedding/vector search --
  * KnowledgeNode's own doc comment already flags embedding_ref as a
  * "future hook," and this platform has ~80 KnowledgeNodes total (one per
  * in-scope device), not thousands. A real vector search is premature
@@ -41,13 +40,13 @@ public class TinyHelpdeskService {
         "where", "when", "why", "how", "does", "do", "did", "this", "that",
         "for", "and", "with", "about", "can", "you", "tell", "me");
 
-    private final KnowledgeNodeRepository knowledgeNodeRepository;
+    private final AskNodeSource askNodes;
     private final OllamaClient ollamaClient;
     private final AskContextBuilder askContextBuilder;
 
-    public TinyHelpdeskService(KnowledgeNodeRepository knowledgeNodeRepository, OllamaClient ollamaClient,
+    public TinyHelpdeskService(AskNodeSource askNodes, OllamaClient ollamaClient,
             AskContextBuilder askContextBuilder) {
-        this.knowledgeNodeRepository = knowledgeNodeRepository;
+        this.askNodes = askNodes;
         this.ollamaClient = ollamaClient;
         this.askContextBuilder = askContextBuilder;
     }
@@ -118,7 +117,7 @@ public class TinyHelpdeskService {
     private List<KnowledgeNode> retrieveRelevant(String question) {
         Set<String> queryWords = wordsOf(question);
         if (queryWords.isEmpty()) return List.of();
-        return knowledgeNodeRepository.loadAll().stream()
+        return askNodes.loadAll().stream()
             .map(node -> Map.entry(node, overlapScore(queryWords, node)))
             .filter(entry -> entry.getValue() > 0)
             .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))

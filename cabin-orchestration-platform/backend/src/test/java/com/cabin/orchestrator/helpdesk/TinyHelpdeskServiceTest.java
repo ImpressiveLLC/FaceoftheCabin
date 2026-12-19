@@ -32,7 +32,7 @@ class TinyHelpdeskServiceTest {
         ollamaClient = new FakeOllamaClient();
         AskContextBuilder noopContextBuilder = mock(AskContextBuilder.class);
         when(noopContextBuilder.buildContext(anyString(), any())).thenReturn(List.of());
-        service = new TinyHelpdeskService(knowledgeNodeRepository, ollamaClient, noopContextBuilder);
+        service = new TinyHelpdeskService(knowledgeNodeRepository::loadAll, ollamaClient, noopContextBuilder);
     }
 
     private void addNode(String entityRef, KnowledgeChunkType chunkType, String content) {
@@ -142,7 +142,7 @@ class TinyHelpdeskServiceTest {
         AskContextBuilder builder = mock(AskContextBuilder.class);
         when(builder.buildContext(anyString(), any())).thenReturn(context);
         captured[0] = builder;
-        return new TinyHelpdeskService(knowledgeNodeRepository, ollamaClient, builder);
+        return new TinyHelpdeskService(knowledgeNodeRepository::loadAll, ollamaClient, builder);
     }
 
     @Test
@@ -213,10 +213,10 @@ class TinyHelpdeskServiceTest {
         java.nio.file.Path docs = java.nio.file.Path.of("../../docs").toAbsolutePath().normalize();
         org.junit.jupiter.api.Assumptions.assumeTrue(
             java.nio.file.Files.isDirectory(docs.resolve("ai-assistant/user-guide")));
-        AskContextBuilder real = new AskContextBuilder(knowledgeNodeRepository,
+        AskContextBuilder real = new AskContextBuilder(knowledgeNodeRepository::loadAll,
             new ReviewedDocumentSource(docs.toString()), new org.springframework.core.io.DefaultResourceLoader(),
             "classpath:rag/context-fixtures-r2.json", 6000);
-        TinyHelpdeskService realService = new TinyHelpdeskService(knowledgeNodeRepository, ollamaClient, real);
+        TinyHelpdeskService realService = new TinyHelpdeskService(knowledgeNodeRepository::loadAll, ollamaClient, real);
         ollamaClient.nextResponse = Optional.of("should never be asked");
 
         TinyHelpdeskAnswer answer = realService.ask(

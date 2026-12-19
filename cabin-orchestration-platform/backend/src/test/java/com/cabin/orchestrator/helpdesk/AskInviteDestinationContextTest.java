@@ -20,7 +20,7 @@ class AskInviteDestinationContextTest {
     private AskContextBuilder builder() {
         KnowledgeNodeRepository repo = mock(KnowledgeNodeRepository.class);
         when(repo.loadAll()).thenReturn(List.of());
-        return new AskContextBuilder(repo, source, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
+        return new AskContextBuilder(repo::loadAll, source, new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 
     private void containsWhole(List<KnowledgeNode> nodes, String section) {

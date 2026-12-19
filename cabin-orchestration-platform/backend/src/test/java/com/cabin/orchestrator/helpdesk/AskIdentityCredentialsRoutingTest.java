@@ -32,7 +32,7 @@ class AskIdentityCredentialsRoutingTest {
     void setUp() {
         assumeTrue(Files.isDirectory(REPO_DOCS.resolve("ai-assistant/user-guide")),
             "repo docs/ not reachable from the test working directory");
-        builder = new AskContextBuilder(new NoNodes(), new ReviewedDocumentSource(REPO_DOCS.toString()),
+        builder = new AskContextBuilder(new NoNodes()::loadAll, new ReviewedDocumentSource(REPO_DOCS.toString()),
             new DefaultResourceLoader(), "classpath:rag/context-fixtures-r2.json", 6000);
     }
 
