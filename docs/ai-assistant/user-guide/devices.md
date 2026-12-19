@@ -96,6 +96,14 @@ Audience: household.
 
 **What does Not reporting mean?** This filter shows enabled devices and services that are offline, unavailable, waiting for a first report or late for a check-in. An unknown state or missing schedule alone does not qualify.
 
+## Sensor History chart fields
+
+Audience: household.
+
+**What does “Could not load chart fields” mean?** Sensor History could not load the list of readings you can chart. In **Monitoring > Sensor History**, select **Try again** to reload the list without refreshing the page. You can switch tabs while it loads.
+
+An empty list means no device at this location reports a field for the selected topic.
+
 ## Source freshness unknown
 
 Audience: household.
