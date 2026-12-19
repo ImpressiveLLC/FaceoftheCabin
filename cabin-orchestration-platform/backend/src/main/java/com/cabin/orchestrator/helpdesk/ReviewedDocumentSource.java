@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -59,7 +58,6 @@ public class ReviewedDocumentSource {
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]*)]\\([^)]*\\)");
 
     private final Path root;
-    private final Map<String, CachedDocument> cache = new ConcurrentHashMap<>();
 
     public ReviewedDocumentSource(@Value("${ask.context.docs-root:/app/docs}") String docsRoot) {
         this.root = Path.of(docsRoot).toAbsolutePath().normalize();
@@ -83,6 +81,32 @@ public class ReviewedDocumentSource {
     }
 
     public Optional<DocumentSection> section(String relativePath, String anchor) {
+        return snapshot().section(relativePath, anchor);
+    }
+
+    Snapshot snapshot() {
+        return new Snapshot();
+    }
+
+    /** One context build. Pin each file (including misses) on first use across all selected categories. */
+    final class Snapshot {
+        private final Map<String, Optional<ParsedDocument>> documents = new HashMap<>();
+
+        Optional<DocumentSection> section(String relativePath, String anchor) {
+            var loaded = documents.computeIfAbsent(relativePath, ReviewedDocumentSource.this::load);
+            if (loaded.isEmpty()) return Optional.empty();
+            var document = loaded.get();
+            ParsedSection parsed = document.sections().get(anchor);
+            if (parsed == null) {
+                log.warn("ReviewedDocumentSource: no section '#{}' in {}", anchor, relativePath);
+                return Optional.empty();
+            }
+            return Optional.of(new DocumentSection(relativePath, anchor, parsed.heading(), parsed.text(),
+                document.lastModified()));
+        }
+    }
+
+    private Optional<ParsedDocument> load(String relativePath) {
         if (!isAllowed(relativePath)) {
             log.warn("ReviewedDocumentSource: refusing non-allowlisted path '{}'", relativePath);
             return Optional.empty();
@@ -97,31 +121,12 @@ public class ReviewedDocumentSource {
                 log.warn("ReviewedDocumentSource: {} resolves outside the docs root", relativePath);
                 return Optional.empty();
             }
-            CachedDocument document = load(relativePath, file);
-            ParsedSection parsed = document.sections().get(anchor);
-            if (parsed == null) {
-                log.warn("ReviewedDocumentSource: no section '#{}' in {}", anchor, relativePath);
-                return Optional.empty();
-            }
-            return Optional.of(new DocumentSection(relativePath, anchor, parsed.heading(), parsed.text(),
-                document.lastModified()));
+            return Optional.of(new ParsedDocument(Files.getLastModifiedTime(file).toInstant(),
+                parse(Files.readAllLines(file, StandardCharsets.UTF_8))));
         } catch (IOException e) {
             log.warn("ReviewedDocumentSource: could not read {}: {}", relativePath, e.getMessage());
             return Optional.empty();
         }
-    }
-
-    private CachedDocument load(String relativePath, Path file) throws IOException {
-        Instant modified = Files.getLastModifiedTime(file).toInstant();
-        long size = Files.size(file);
-        CachedDocument cached = cache.get(relativePath);
-        if (cached != null && cached.lastModified().equals(modified) && cached.size() == size) {
-            return cached;
-        }
-        CachedDocument parsed = new CachedDocument(modified, size,
-            parse(Files.readAllLines(file, StandardCharsets.UTF_8)));
-        cache.put(relativePath, parsed);
-        return parsed;
     }
 
     /** GitHub-style heading anchor: lowercase, punctuation dropped, spaces to hyphens, repeats get -1, -2. */
@@ -175,5 +180,5 @@ public class ReviewedDocumentSource {
 
     record ParsedSection(String heading, String text) {}
 
-    private record CachedDocument(Instant lastModified, long size, Map<String, ParsedSection> sections) {}
+    private record ParsedDocument(Instant lastModified, Map<String, ParsedSection> sections) {}
 }

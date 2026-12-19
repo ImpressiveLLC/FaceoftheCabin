@@ -192,6 +192,16 @@ class AskContextBuilderMatcherTest {
     // ---- ties and the document budget -----------------------------------------------------------
 
     @Test
+    void tiedCategoriesShareOneSnapshotAndTheNextQuestionGetsAnother() {
+        var source = org.mockito.Mockito.spy(new ReviewedDocumentSource(docsRoot.toString()));
+        var context = new AskContextBuilder(List::of, source, new DefaultResourceLoader(), FIXTURES, 6000);
+        for (int request = 1; request <= 2; request++) {
+            assertThat(documents(context.buildContext("zorbit", null))).hasSize(3);
+            org.mockito.Mockito.verify(source, org.mockito.Mockito.times(request)).snapshot();
+        }
+    }
+
+    @Test
     void aLaterTiedCategoryAddsOnlySectionsThatFitWhole_andNeverRepeatsOne() {
         // Budget 1000: alpha-part (about 715) goes first. beta repeats alpha-part (dropped) and its own
         // beta-part (about 715) does not fit whole in the ~285 left, so it is skipped, not truncated.
