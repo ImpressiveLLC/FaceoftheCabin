@@ -546,21 +546,22 @@ public class Zigbee2MqttAdapter implements MqttCallback {
                     // would retain its stale 26-hour battery grace window.
                     discovery.put("expectedCheckinMinutes", null);
                 }
-                boolean firstSeen = registry.registerCandidate(desc, discovery);
-                if (registry.movedOffZigbeeBridge(deviceId)) continue;
-                if (firstSeen) log.info("Z2M discovered new device: {} ({})", friendlyName, type);
-                else log.debug("Z2M refreshed device: {} ({})", friendlyName, type);
-                // D7 persistence (issue #31): vendor_spec is the highest-trust
-                // ConfirmationSource short of a manual override, so this never
-                // needs to check what's already there -- upsert()'s own
-                // priority rule handles that. measurement_type == semanticField
-                // here because D7MeasurementTypes is already the exact
-                // vocabulary this schema's measurement_type enum uses.
-                Instant confirmedNow = Instant.now();
-                for (String field : vendorReportedFields) {
-                    reportingRelationshipRepository.upsert(new DeviceReportingRelationship(
-                        deviceId, field, field, ConfirmationSource.VENDOR_SPEC, confirmedNow));
-                }
+                // #965: a configuration move must wait until this device's evidence is committed.
+                // Reuse the registry monitor, then take the database write, never the reverse.
+                registry.withDeviceLock(deviceId, () -> {
+                    boolean firstSeen = registry.registerCandidate(desc, discovery);
+                    if (registry.movedOffZigbeeBridge(deviceId)) return null;
+                    if (firstSeen) log.info("Z2M discovered new device: {} ({})", friendlyName, type);
+                    else log.debug("Z2M refreshed device: {} ({})", friendlyName, type);
+
+                    // Composite exposes can repeat a field. PostgreSQL may update each key only once.
+                    Instant now = Instant.now();
+                    reportingRelationshipRepository.upsertAll(vendorReportedFields.stream().distinct()
+                        .map(field -> new DeviceReportingRelationship(
+                            deviceId, field, field, ConfirmationSource.VENDOR_SPEC, now))
+                        .toList());
+                    return null;
+                });
             }
             // A device this list no longer carries loses state-read eligibility at once (fails closed).
             bridge.stateReadNameByDeviceId.keySet().retainAll(listedIds);

@@ -55,21 +55,35 @@ public class JdbcDeviceReportingRelationshipRepository implements DeviceReportin
 
     @Override
     public void upsert(DeviceReportingRelationship relationship) {
+        upsertAll(List.of(relationship));
+    }
+
+    @Override
+    public void upsertAll(List<DeviceReportingRelationship> rows) {
+        if (rows.isEmpty()) return;
+        // A single PostgreSQL statement keeps a failed field from leaving half a report.
+        String values = String.join(", ", java.util.Collections.nCopies(rows.size(), "(?, ?, ?, ?, ?)"));
+        var args = new java.util.ArrayList<Object>(5 * rows.size());
+        for (var row : rows) {
+            args.add(row.deviceId());
+            args.add(row.semanticField());
+            args.add(row.measurementType());
+            args.add(row.confirmationSource().dbValue());
+            args.add(row.confirmedAt().atOffset(ZoneOffset.UTC));
+        }
         jdbc.update("""
             INSERT INTO device_reporting_relationship
               (device_id, semantic_field, measurement_type, confirmation_source, confirmed_at)
-            VALUES (?, ?, ?, ?, ?)
+            VALUES %s
             ON CONFLICT (device_id, semantic_field) DO UPDATE SET
               measurement_type    = EXCLUDED.measurement_type,
               confirmation_source = EXCLUDED.confirmation_source,
               confirmed_at        = EXCLUDED.confirmed_at
             WHERE %s >= %s
-            """.formatted(
+            """.formatted(values,
                 SOURCE_RANK_SQL.formatted("EXCLUDED.confirmation_source"),
                 SOURCE_RANK_SQL.formatted("device_reporting_relationship.confirmation_source")),
-            relationship.deviceId(), relationship.semanticField(), relationship.measurementType(),
-            relationship.confirmationSource().dbValue(),
-            relationship.confirmedAt().atOffset(ZoneOffset.UTC));
+            args.toArray());
     }
 
     @Override
