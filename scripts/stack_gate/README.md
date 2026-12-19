@@ -17,6 +17,10 @@ Pass a parsed list and a synthetic rendered stack to `recovery.dispatch`. An emp
 
 The proposal captures the selected image IDs and digests for the saved Compose definition, environment contents and, only when selected, Frigate configuration. A rollback proposal rechecks these values against fresh evidence. Both plans require the same named services with dependency expansion and builds disabled. A rollback proposal leaves the release failed and does not establish that recovery ran.
 
+A new service may appear in a comparison. Without a prior image pin it blocks the entire routine proposal, even when mixed with existing services. Use a separate first-install review.
+
+The offline `bind_restore` check compares saved Compose bytes with the captured digest, requires a scoped image-only override, and verifies every selected image ID returned by an injected fixture resolver. This tests the expected evidence shape. It does not validate real Docker resolution or authorize use of argument tuples as commands.
+
 ## Before integration
 
 The existing workflow still controls releases. No result here permits deployment. Required follow-ups include hosted tests, base-owned workflow policy, actual rendering with unresolved-variable checks, first-install snapshot seeding, verified file and image capture, drift checks against the live environment, bounded execution and post-rollback health verification. Never put real environment contents in fixtures or reports.
