@@ -43,3 +43,19 @@ class ZoneTests(unittest.TestCase):
                                                    {"entity_id": key, "attributes": b}])
                 with self.assertRaises(AssertionError):
                     self.sim.check_zones("YAML", expected, editable=False)
+
+    @patch("run_sim.subprocess.run")
+    def test_no_yaml_if_collection_remains_or_shutdown_failed(self, docker):
+        sim = self.sim
+        sim.container_id = "test-only"
+        sim.check_zones = Mock()
+        for remaining, exit_code in [([{"id": "cabin"}], "0"), ([], "137")]:
+            with self.subTest(remaining=remaining, exit_code=exit_code):
+                docker.reset_mock()
+                docker.return_value.stdout = exit_code
+                sim.zone_commands = Mock(side_effect=[[{"id": "cabin"}, {"id": "house"}], [], [remaining]])
+                with self.assertRaisesRegex(AssertionError, "collection|shutdown"):
+                    sim.migrate_zones()
+                if remaining:
+                    docker.assert_not_called()
+                self.assertFalse(any(c.args[0][1] == "start" for c in docker.call_args_list))

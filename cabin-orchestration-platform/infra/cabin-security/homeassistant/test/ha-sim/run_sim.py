@@ -218,6 +218,10 @@ class Sim:
             raise AssertionError(f"{stage} zone mismatch: {actual} vs {expected}")
         self.check(f"{stage} exact zone IDs and geometry", True)
 
+    def require_empty_collection(self):
+        if self.zone_commands([{"type": "zone/list"}]) != [[]]:
+            raise AssertionError("UI zone collection still populated")
+
     def migrate_zones(self):
         # zone.home belongs to core. Only Cabin and House move to YAML.
         home = {"zone.home": (10.0, 10.0, 100, False)}
@@ -231,7 +235,13 @@ class Sim:
         self.check_zones("UI", expected)
         self.zone_commands([{"type": "zone/delete", "zone_id": z["id"]} for z in created])
         self.check_zones("after UI removal", home)
+        self.require_empty_collection()
         subprocess.run(["docker", "stop", "-t", "45", self.container_id], check=True, capture_output=True)
+        # docker stop can escalate to SIGKILL and still report success.
+        status = subprocess.run(["docker", "inspect", "--format", "{{.State.ExitCode}}", self.container_id],
+                                capture_output=True, text=True, check=True)
+        if status.stdout.strip() != "0":
+            raise AssertionError("Unclean shutdown before YAML migration")
         (self.cfg / "packages" / "sim_support.yaml").write_text(
             YAML_ZONES + SUPPORT, encoding="utf-8", newline="\n")
         subprocess.run(["docker", "start", self.container_id], check=True, capture_output=True)
@@ -239,8 +249,7 @@ class Sim:
         self.verify_version()
         self.wait_automations()
         self.check_zones("YAML after restart", expected, editable=False)
-        if self.zone_commands([{"type": "zone/list"}]) != [[]]:
-            raise AssertionError("UI zone store still populated")
+        self.require_empty_collection()
 
     def register_phone(self):
         # Disposable Companion App fixture. HA computes membership from GPS.
