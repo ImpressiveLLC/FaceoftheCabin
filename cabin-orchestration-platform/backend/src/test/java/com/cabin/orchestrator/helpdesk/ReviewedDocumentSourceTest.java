@@ -30,6 +30,42 @@ class ReviewedDocumentSourceTest {
     }
 
     @Test
+    void snapshotKeepsOneVersionAcrossSectionsAndNextSnapshotSeesReplacement() throws IOException {
+        write(GUIDE, "# One\nold\n# Two\nold\n");
+        var source = source();
+        var first = source.snapshot();
+        assertThat(first.section(GUIDE, "one").orElseThrow().text()).contains("old");
+        Path file = docsRoot.resolve(GUIDE);
+        Path replacement = Files.writeString(docsRoot.resolve("replacement"), "# One\nnew\n# Two\nnew\n");
+        Files.setLastModifiedTime(replacement, Files.getLastModifiedTime(file));
+        Files.move(replacement, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        assertThat(source.snapshot().section(GUIDE, "two").orElseThrow().text()).contains("new");
+        assertThat(first.section(GUIDE, "two").orElseThrow().text()).contains("old");
+    }
+
+    @Test
+    void missingFileIsRetriedOnlyInTheNextSnapshot() throws IOException {
+        var source = source();
+        var first = source.snapshot();
+        assertThat(first.section(GUIDE, "one")).isEmpty();
+        write(GUIDE, "# Two\npresent\n");
+        assertThat(first.section(GUIDE, "two")).isEmpty();
+        assertThat(source.section(GUIDE, "two")).isPresent();
+    }
+
+    @Test
+    void rereadsChangedBytesEvenWhenSizeAndModificationTimeMatch() throws IOException {
+        write(GUIDE, "# Status\nBefore\n");
+        Path file = docsRoot.resolve(GUIDE);
+        var modified = Files.getLastModifiedTime(file);
+        var source = source();
+        assertThat(source.section(GUIDE, "status").orElseThrow().text()).contains("Before");
+        write(GUIDE, "# Status\nAfter!\n");
+        Files.setLastModifiedTime(file, modified);
+        assertThat(source.section(GUIDE, "status").orElseThrow().text()).contains("After!");
+    }
+
+    @Test
     void slug_followsGitHubAnchorRules() {
         assertThat(ReviewedDocumentSource.slug("Users and family data")).isEqualTo("users-and-family-data");
         assertThat(ReviewedDocumentSource.slug("Persistence and replacement-host recovery"))
@@ -101,6 +137,16 @@ class ReviewedDocumentSourceTest {
 
         assertThat(source().section(GUIDE, "absent")).isEmpty();
         assertThat(source().section("ai-assistant/user-guide/missing.md", "only")).isEmpty();
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledOnOs(org.junit.jupiter.api.condition.OS.LINUX)
+    void allowlistedLinkOutsideDocsRootIsRefused(@TempDir Path other) throws IOException {
+        Path outside = Files.writeString(other.resolve("outside.md"), "# Two\nprivate\n");
+        Path link = docsRoot.resolve(GUIDE);
+        Files.createDirectories(link.getParent());
+        Files.createSymbolicLink(link, outside);
+        assertThat(source().snapshot().section(GUIDE, "two")).isEmpty();
     }
 
     @Test

@@ -105,6 +105,7 @@ public class AskContextBuilder {
                 node -> nodeKey(node.entityRef(), node.chunkType()),
                 node -> node,
                 (a, b) -> a)) : Map.of();
+        var snapshot = documentSource.snapshot();
         int remaining = maxDocumentChars;
         for (int i = 0; i < selected.size(); i++) {
             ContextCategory category = selected.get(i).category();
@@ -117,7 +118,7 @@ public class AskContextBuilder {
             // the other tied categories only add sections that fit whole in what is left.
             // Composed: the leak category gives its household steps only, and the status section takes what is left.
             HouseholdRole audience = !composed.isEmpty() && i == 0 ? null : role;
-            List<KnowledgeNode> added = resolveDocuments(category, audience, remaining, seenDocuments,
+            List<KnowledgeNode> added = resolveDocuments(category, audience, remaining, seenDocuments, snapshot,
                 i == 0 || !composed.isEmpty());
             documents.addAll(added);
             remaining -= added.stream().mapToInt(d -> d.content().length()).sum();
@@ -232,7 +233,8 @@ public class AskContextBuilder {
      * @param truncateToFit   false for a secondary tied category: a section that does not fit whole is skipped
      */
     private List<KnowledgeNode> resolveDocuments(ContextCategory category, HouseholdRole role, int remaining,
-                                                 Set<String> seen, boolean truncateToFit) {
+                                                 Set<String> seen, ReviewedDocumentSource.Snapshot snapshot,
+                                                 boolean truncateToFit) {
         if (category.contextDocuments() == null || category.contextDocuments().isEmpty()) {
             return List.of();
         }
@@ -246,7 +248,7 @@ public class AskContextBuilder {
             if (seen.contains(key)) {
                 continue;
             }
-            var section = documentSource.section(ref.path(), ref.section());
+            var section = snapshot.section(ref.path(), ref.section());
             if (section.isEmpty()) {
                 continue;
             }
