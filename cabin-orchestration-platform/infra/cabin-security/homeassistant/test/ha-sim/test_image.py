@@ -54,3 +54,19 @@ class ImageTests(unittest.TestCase):
         self.assertIn(run_sim.IMAGE, create)
         self.assertEqual(start, ["docker", "start", "our-id"])
         self.assertEqual(remove, ["docker", "rm", "-f", "our-id"])
+
+    @patch("run_sim.urllib.request.urlopen", side_effect=AssertionError("default proxy opener"))
+    @patch("run_sim.urllib.request.build_opener")
+    def test_onboarding_uses_bound_ipv4_without_environment_proxy(self, build, default_open):
+        sim = run_sim.Sim(False)
+        self.addCleanup(sim.cfg.rmdir)
+        response = build.return_value.open.return_value.__enter__.return_value
+        response.read.side_effect = [b'{"auth_code":"example"}', b'{"access_token":"fixture"}']
+        sim.onboard()
+        self.assertEqual(build.call_args.args[0].proxies, {})
+        default_open.assert_not_called()
+        user, token = [call.args[0] for call in build.return_value.open.call_args_list]
+        origin = "http://127.0.0.1:18123/"
+        self.assertEqual(user.full_url, origin + "api/onboarding/users")
+        self.assertEqual(token.full_url, origin + "auth/token")
+        self.assertEqual(run_sim.json.loads(user.data)["client_id"], origin)

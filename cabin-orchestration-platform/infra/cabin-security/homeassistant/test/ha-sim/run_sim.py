@@ -35,7 +35,8 @@ def validate_image(value):
 
 
 NAME = "ha-sim-presence"
-PORT = 18123
+LOOPBACK = "127.0.0.1:18123"
+ORIGIN = f"http://{LOOPBACK}"
 HERE = Path(__file__).resolve().parent
 IMAGE = validate_image((HERE.parents[3] / "homeassistant.image").read_text().strip())
 PACKAGE = HERE.parent.parent / "cabin_security_presence.yaml"
@@ -89,6 +90,7 @@ class Sim:
     def __init__(self, full):
         self.full = full
         self.cfg = Path(tempfile.mkdtemp(prefix="ha-sim-"))
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.container_id = None
         self.token = None
         self.results = []
@@ -97,7 +99,7 @@ class Sim:
     def setup(self):
         self.setup_files()
         out = subprocess.run(["docker", "create", "--name", NAME, "-v", f"{self.cfg}:/config",
-                              "-p", f"127.0.0.1:{PORT}:8123", IMAGE], capture_output=True, text=True)
+                              "-p", f"{LOOPBACK}:8123", IMAGE], capture_output=True, text=True)
         if out.returncode:
             sys.exit("docker create failed: " + out.stderr)
         self.container_id = out.stdout.strip()
@@ -134,8 +136,8 @@ class Sim:
                 data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
         if auth and self.token:
             headers["Authorization"] = "Bearer " + self.token
-        req = urllib.request.Request(f"http://localhost:{PORT}{path}", data=data, method=method, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        req = urllib.request.Request(f"{ORIGIN}{path}", data=data, method=method, headers=headers)
+        with self.opener.open(req, timeout=timeout) as r:
             raw = r.read().decode()
             return json.loads(raw) if raw and raw.lstrip()[0] in "[{" else raw
 
@@ -157,7 +159,7 @@ class Sim:
         print(f"Home Assistant version {actual} verified", flush=True)
 
     def onboard(self):
-        client = f"http://localhost:{PORT}/"
+        client = f"{ORIGIN}/"
         code = self.http("POST", "/api/onboarding/users", {"client_id": client, "name": "sim", "username": "sim",
                                                            "password": "sim-only-password", "language": "en"}, auth=False)["auth_code"]
         tok = self.http("POST", "/auth/token", {"grant_type": "authorization_code", "code": code, "client_id": client}, auth=False, form=True)
