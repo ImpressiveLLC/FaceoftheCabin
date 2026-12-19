@@ -490,6 +490,26 @@ class AskRoutingCoverageTest {
         }
     }
 
+    @Test
+    void recoverySwitchAndBannerThresholdComeFromTheAdministratorGuide() {
+        String question = "How do I turn the backend's recovery check on or off, and how long before the banner says the recovery service is not reporting?";
+        var service = new TinyHelpdeskService(new NoNodes(), prompt -> java.util.Optional.of("model"), builder);
+        var reply = service.ask(question, HouseholdRole.ADMINISTRATOR);
+        assertThat(reply.sources()).singleElement().extracting(KnowledgeNode::entityRef)
+            .asString().endsWith("#recovery-checks-and-notices");
+        assertThat(reply.answeredByGuide()).isTrue();
+        assertThat(reply.answer()).contains("CABIN_RECOVERY_ENABLED", "false", "true", "300", "unreadable",
+            "cabin.recovery.staleAfterSeconds", "M920q", "host service");
+        for (var role : allRolesAndAnonymous()) {
+            if (role == HouseholdRole.ADMINISTRATOR) continue;
+            var other = service.ask(question, role);
+            assertThat(other.answeredByGuide()).isFalse();
+            assertThat(other.sources()).noneMatch(n -> n.content().contains("CABIN_RECOVERY_ENABLED"));
+        }
+        assertThat(service.ask(question + " Can I also restore a backup?", HouseholdRole.ADMINISTRATOR)
+            .answeredByGuide()).isFalse();
+    }
+
     private List<String> refs(String question, HouseholdRole role) {
         return builder.buildContext(question, role).stream().map(KnowledgeNode::entityRef).toList();
     }

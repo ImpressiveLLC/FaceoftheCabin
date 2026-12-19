@@ -102,6 +102,7 @@ public class TinyHelpdeskService {
     // Never match a fragment of a longer question or suppress a second source.
     private static final Set<String> FAQ_SECTIONS = Set.of(
         ReviewedDocumentSource.SCAN_SECTION,
+        "doc:ai-assistant/user-guide/operations-recovery-reference.md#recovery-checks-and-notices",
         "doc:ai-assistant/user-guide/devices.md#phone-battery-and-reporting",
         "doc:ai-assistant/user-guide/devices.md#my-services-and-reset-filters",
         "doc:ai-assistant/user-guide/devices.md#source-freshness-unknown");
