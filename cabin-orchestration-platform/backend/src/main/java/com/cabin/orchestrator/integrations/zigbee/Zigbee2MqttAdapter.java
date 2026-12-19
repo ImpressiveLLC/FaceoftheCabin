@@ -1156,21 +1156,25 @@ public class Zigbee2MqttAdapter implements MqttCallback {
     }
 
     private void sendProbe(ZigbeeBridge bridge, String deviceId, String name, String topic, byte[] payload) {
-        if (!stateReadStillAllowed(bridge, deviceId, name)) {
-            log.debug("Z2M state read for {} dropped before sending: no longer allowed", deviceId);
-            return;
-        }
         if (!(client instanceof ProbeClient c)) { log.warn("Z2M state read for {} skipped: no connection", deviceId); return; }
+        MqttMessage message = new MqttMessage(payload);
+        message.setQos(1);
         Probe probe = new Probe(deviceId);
         if (!unresolved.compareAndSet(null, probe)) {
             log.debug("Z2M state read for {} skipped: an earlier probe is unresolved", deviceId);
             return;
         }
-        Runnable hook = afterReserveHookForTest;
-        if (hook != null) hook.run();
-        if (closed) { unresolved.compareAndSet(probe, null); return; } // re-checked after reserving, before submitting
-        MqttMessage message = new MqttMessage(payload);
-        message.setQos(1);
+        // Recheck after reservation. A refusal here is known unsent. Once handed
+        // to Paho, only a definitive refusal or callback may release the slot.
+        boolean allowed = false;
+        try {
+            Runnable hook = afterReserveHookForTest;
+            if (hook != null) hook.run();
+            allowed = stateReadStillAllowed(bridge, deviceId, name);
+        } finally {
+            if (!allowed) unresolved.compareAndSet(probe, null);
+        }
+        if (!allowed) return;
         try {
             c.probePublish(topic, message, new org.eclipse.paho.client.mqttv3.IMqttActionListener() {
                 @Override public void onSuccess(org.eclipse.paho.client.mqttv3.IMqttToken t) {
