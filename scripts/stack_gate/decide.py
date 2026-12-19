@@ -5,6 +5,7 @@ import json
 import subprocess
 
 from plan import Refused, candidates, coupled
+from policy import base_policy, variants_from
 from recovery import Scope, dispatch
 from route import STACK, Route, changed_paths, git, route
 
@@ -16,15 +17,15 @@ class Proposal:
     digest: str
 
 
-def decide(root, before, after, render, variants, *, snapshot=None, current_env=None):
+def decide(root, before, after, render, *, snapshot=None, current_env=None):
     """Render committed Compose bytes using a supplied offline fixture renderer."""
     paths = changed_paths(root, before, after)
     stage = route(paths)
     evidence = [before, after, sorted(paths)]
     scope = None
     if stage == Route.REQUIRE_PLAN:
-        if not variants or not isinstance(variants, frozenset):
-            raise Refused("Expected a frozen variant set")
+        variants = variants_from(base_policy(root, before)["variants.json"])
+        evidence.append(dict(variants))
         compose = STACK + "docker-compose.yml"
         renders = []
         for sha in (before, after):
@@ -33,7 +34,7 @@ def decide(root, before, after, render, variants, *, snapshot=None, current_env=
             except (OSError, subprocess.SubprocessError) as exc:
                 raise Refused("Missing Compose input") from exc
             result = render(source, variants)
-            if not isinstance(result, dict) or result.keys() != variants:
+            if not isinstance(result, dict) or result.keys() != variants.keys():
                 raise Refused("Incomplete or unexpected variant evidence")
             renders.append(result)
         left, right = renders

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from policy import variants_from
 from plan import Refused, candidates
 
 
@@ -20,7 +21,7 @@ TEMPLATE = """services:
     environment:
       MODE: __EXPRESSION__
 """
-VARIANTS = ("", "SIM_MODE=alternate\n")
+VARIANTS = variants_from(Path(__file__).with_name("variants.json").read_bytes())
 
 
 def render(expression, env_file):
@@ -47,7 +48,7 @@ class SyntheticCompose(unittest.TestCase):
         else:
             self.addCleanup(os.environ.pop, "SIM_MODE", None)
         os.environ["SIM_MODE"] = "must-not-leak"
-        pairs = [(render("standard", env), render("${SIM_MODE:-standard}", env)) for env in VARIANTS]
+        pairs = [(render("standard", env), render("${SIM_MODE:-standard}", env)) for env in (VARIANTS["standard"], VARIANTS["alternate"])]
         self.assertEqual(pairs[0][0], pairs[0][1])
         self.assertEqual(pairs[1][1]["services"]["broker"]["environment"]["MODE"], "alternate")
         self.assertEqual(candidates(pairs, frigate_changed=False), ("broker",))
