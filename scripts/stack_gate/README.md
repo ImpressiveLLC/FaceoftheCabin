@@ -1,6 +1,6 @@
 # Offline production stack decision tests
 
-Run `python -m unittest discover -v` in this directory with Python 3.12+ and a recent Git supporting `--no-lazy-fetch`. The tests use a temporary local Git repository and synthetic dictionaries. No Docker, credentials, host access or running services are needed.
+Run `python -m unittest discover -v` in this directory with Python 3.12+ and a recent Git supporting `--no-lazy-fetch`. The tests use a temporary local Git repository and synthetic dictionaries. The B3 integration tests also need Docker CLI with Compose for local configuration rendering. No engine operations, credentials, or running services are needed. A missing CLI skips the integration tests and leaves verification incomplete.
 
 These offline contracts cover #970 push routing, manual dispatch and recovery. It changes no release behavior. No module issues commands to the stack.
 
@@ -19,7 +19,11 @@ The proposal captures the selected image IDs and digests for the saved Compose d
 
 A new service may appear in a comparison. Without a prior image pin it blocks the entire routine proposal, even when mixed with existing services. Use a separate first-install review.
 
-The offline `bind_restore` check compares saved Compose bytes with the captured digest, requires a scoped image-only override, and verifies every selected image ID returned by an injected fixture resolver. This tests the expected evidence shape. It does not validate real Docker resolution or authorize use of argument tuples as commands.
+The offline `bind_restore` check compares saved Compose bytes with the captured digest, requires a scoped image-only override, and verifies every selected image ID returned by an injected fixture resolver. Matching saved Frigate bytes are required only for a Frigate recovery. Only the bound result exposes recovery arguments. This tests the expected evidence shape. It does not validate real Docker resolution or authorize use of argument tuples as commands.
+
+## Interpolation fixtures
+
+The B3 tests run Compose config against fixed synthetic YAML in a temporary directory with isolated environment files and Docker configuration. One variant uses an explicit default and one supplies a different value. An unset variable warning or failed render blocks the comparison. No repository or host Compose files are passed to the CLI.
 
 ## Before integration
 

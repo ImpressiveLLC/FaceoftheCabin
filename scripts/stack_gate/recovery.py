@@ -23,12 +23,11 @@ class Scope:
 
     @property
     def arguments(self):
-        return ("up", "-d", "--no-build", "--no-deps", *(name for name, _ in self.pins))
+        return _arguments(self.pins)
 
 
 @dataclass(frozen=True)
 class Recovery:
-    arguments: tuple[str, ...]
     pins: tuple[tuple[str, str], ...]
     restore_config: str | None
     compose_digest: str
@@ -84,9 +83,26 @@ def rollback(scope, snapshot, current_env):
     checked = _scope({name for name, _ in scope.pins}, snapshot, current_env)
     if checked != scope:
         raise Refused("Recovery evidence changed")
-    return Recovery(checked.arguments, checked.pins, checked.frigate_digest, checked.compose_digest)
+    return Recovery(checked.pins, checked.frigate_digest, checked.compose_digest)
 
-def bind_restore(recovery, saved_compose, override, resolve_selected):
+@dataclass(frozen=True)
+class BoundRestore:
+    compose: bytes
+    pins: tuple[tuple[str, str], ...]
+    frigate: bytes | None
+
+    @property
+    def arguments(self):
+        return _arguments(self.pins)
+
+
+def _arguments(pins):
+    if not pins:
+        raise Refused("Empty service scope")
+    return ("up", "-d", "--no-build", "--no-deps", *(name for name, _ in pins))
+
+
+def bind_restore(recovery, saved_compose, override, resolve_selected, *, saved_frigate=None):
     """Check synthetic restore inputs against the selected snapshot before use.
 
     The resolver receives the saved definition and an image-only override.
@@ -96,8 +112,15 @@ def bind_restore(recovery, saved_compose, override, resolve_selected):
         raise Refused("Missing saved Compose bytes")
     if sha256(saved_compose).hexdigest() != recovery.compose_digest:
         raise Refused("Saved Compose definition changed")
+    if recovery.restore_config is None:
+        if saved_frigate is not None:
+            raise Refused("Unexpected Frigate config")
+    elif (not isinstance(saved_frigate, bytes) or not saved_frigate
+          or sha256(saved_frigate).hexdigest() != recovery.restore_config):
+        raise Refused("Missing or changed Frigate config")
     expected = {"services": {name: {"image": image} for name, image in recovery.pins}}
     if not recovery.pins or override != expected:
         raise Refused("Missing or changed image override")
     if resolve_selected(saved_compose, expected) != dict(recovery.pins):
         raise Refused("Unexpected resolved recovery images")
+    return BoundRestore(saved_compose, recovery.pins, saved_frigate)
