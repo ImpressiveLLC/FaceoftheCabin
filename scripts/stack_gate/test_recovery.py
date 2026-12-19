@@ -66,3 +66,36 @@ class RecoveryTests(unittest.TestCase):
                 dispatch(["broker"], stack, BASE, ENV)
         with self.assertRaisesRegex(Refused, "build"):
             dispatch(["broker"], {"services": {**STACK["services"], "broker": {"build": "."}}}, BASE, ENV)
+
+    def test_new_service_and_mixed_proposal_require_first_install(self):
+        from plan import candidates
+
+        after = {"services": {**STACK["services"], "new": {"image": "added"}}}
+        for external in (False, True):
+            selected = candidates([(STACK, after)], frigate_changed=external)
+            self.assertIn("new", selected)
+            with self.assertRaisesRegex(Refused, "pin"):
+                dispatch(selected, after, BASE, ENV)
+
+    def test_restore_binds_saved_bytes_and_old_images(self):
+        from hashlib import sha256
+        from recovery import bind_restore
+
+        saved = b"saved definition"
+        snapshot = replace(BASE, compose_digest=sha256(saved).hexdigest())
+        scope = dispatch(["broker"], STACK, snapshot, ENV)
+        undo = rollback(scope, snapshot, ENV)
+        override = {"services": {"broker": {"image": IMAGE}}}
+        def resolve(compose, images):
+            self.assertEqual(compose, saved)
+            self.assertEqual(images, override)
+            return {"broker": IMAGE}
+        bind_restore(undo, saved, override, resolve)
+        for data, mapping in [(b"new definition", override), (saved, None),
+                              (saved, {"services": {}}), (saved, STACK),
+                              (saved, {"services": {"broker": {"image": IMAGE, "command": "extra"}}})]:
+            with self.subTest(mapping=mapping), self.assertRaises(Refused):
+                bind_restore(undo, data, mapping, resolve)
+        for actual in ({}, {"broker": "sha256:" + "8" * 64}, {"broker": IMAGE, "frigate": IMAGE}):
+            with self.subTest(actual=actual), self.assertRaisesRegex(Refused, "resolved"):
+                bind_restore(undo, saved, override, lambda *_: actual)

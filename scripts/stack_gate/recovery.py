@@ -1,7 +1,7 @@
 """Offline #970 scope contract. No I/O, runner, or deployment authorization."""
 from dataclasses import dataclass
+from hashlib import sha256
 import re
-
 
 from plan import Refused, coupled, services_of
 
@@ -85,3 +85,19 @@ def rollback(scope, snapshot, current_env):
     if checked != scope:
         raise Refused("Recovery evidence changed")
     return Recovery(checked.arguments, checked.pins, checked.frigate_digest, checked.compose_digest)
+
+def bind_restore(recovery, saved_compose, override, resolve_selected):
+    """Check synthetic restore inputs against the selected snapshot before use.
+
+    The resolver receives the saved definition and an image-only override.
+    Its result must describe exactly the selected services, by local image ID.
+    """
+    if not isinstance(saved_compose, bytes) or not saved_compose:
+        raise Refused("Missing saved Compose bytes")
+    if sha256(saved_compose).hexdigest() != recovery.compose_digest:
+        raise Refused("Saved Compose definition changed")
+    expected = {"services": {name: {"image": image} for name, image in recovery.pins}}
+    if not recovery.pins or override != expected:
+        raise Refused("Missing or changed image override")
+    if resolve_selected(saved_compose, expected) != dict(recovery.pins):
+        raise Refused("Unexpected resolved recovery images")
