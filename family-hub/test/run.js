@@ -253,6 +253,9 @@ function check(label, actual, expected) {
   await page.evaluate(() => toggleSettings());
   await page.waitForTimeout(100);
 
+  check('Cycle Anchor Date labels the schedule start field',
+    await page.getByLabel('Cycle Anchor Date', { exact: true }).and(page.locator('#set-sched-start')).count(), 1);
+
   // Attribution switch: schedule/holiday writes must credit the selected
   // actor (a family_profiles id), not the raw signed-in Google account --
   // an actor is already selected at this point in the suite (re-selected
