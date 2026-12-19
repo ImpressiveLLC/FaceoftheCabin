@@ -6,7 +6,7 @@ class Refused(ValueError):
     """A scoped service set cannot be established from the supplied evidence."""
 
 
-def _services(document):
+def services_of(document):
     if not isinstance(document, dict):
         raise Refused("Missing or failed render")
     services = document.get("services")
@@ -20,6 +20,17 @@ def _services(document):
     return services
 
 
+def coupled(services, selected):
+    for service in services.values():
+        for key in ("network_mode", "pid", "ipc"):
+            value = service.get(key, "")
+            if value.startswith("service:") and value[8:] in selected:
+                return True
+        if any(item.split(":")[0] in selected for item in service.get("volumes_from", [])):
+            return True
+    return False
+
+
 def candidates(pairs, *, frigate_changed):
     """Return sorted review candidates, or an empty tuple for validation only.
 
@@ -31,7 +42,7 @@ def candidates(pairs, *, frigate_changed):
     selected = {"frigate"} if frigate_changed else set()
     inventory = None
     for base, head in pairs:
-        old, new = _services(base), _services(head)
+        old, new = services_of(base), services_of(head)
         if old.keys() - new.keys():
             raise Refused("Service removed or renamed")
         if old["homeassistant"] != new["homeassistant"]:

@@ -4,7 +4,7 @@ import hashlib
 import json
 import subprocess
 
-from plan import Refused, candidates
+from plan import Refused, candidates, coupled
 from route import STACK, Route, changed_paths, git, route
 
 
@@ -13,17 +13,6 @@ class Proposal:
     route: Route
     services: tuple
     digest: str
-
-
-def _coupled(services, selected):
-    for service in services.values():
-        for key in ("network_mode", "pid", "ipc"):
-            value = service.get(key, "")
-            if value.startswith("service:") and value[8:] in selected:
-                return True
-        if any(item.split(":")[0] in selected for item in service.get("volumes_from", [])):
-            return True
-    return False
 
 
 def decide(root, before, after, render, variants):
@@ -51,7 +40,7 @@ def decide(root, before, after, render, variants):
             raise Refused("Render drift without Compose edit")
         pairs = [(left[key], right[key]) for key in sorted(variants)]
         selected = candidates(pairs, frigate_changed=STACK + "frigate/config.yml" in paths)
-        if any(_coupled(doc["services"], selected) for pair in pairs for doc in pair):
+        if any(coupled(doc["services"], selected) for pair in pairs for doc in pair):
             raise Refused("Selected service has coupled consumers")
         evidence.extend(renders)
         if not selected:

@@ -3,8 +3,7 @@ from dataclasses import dataclass
 import re
 
 
-class Blocked(ValueError):
-    pass
+from plan import Refused, coupled, services_of
 
 
 @dataclass(frozen=True)
@@ -38,46 +37,51 @@ class Recovery:
 
 def _scope(names, snapshot, current_env):
     if not names:
-        raise Blocked("Empty service scope")
+        raise Refused("Empty service scope")
     if not isinstance(snapshot, Snapshot):
-        raise Blocked("No last-known-good snapshot")
+        raise Refused("No last-known-good snapshot")
     if not re.fullmatch("[a-f0-9]{64}", snapshot.env_digest or "") or snapshot.env_digest != current_env:
-        raise Blocked("Missing evidence or env drift")
+        raise Refused("Missing evidence or env drift")
     if not re.fullmatch("[a-f0-9]{64}", snapshot.compose_digest or ""):
-        raise Blocked("Missing Compose definition evidence")
+        raise Refused("Missing Compose definition evidence")
     pins = []
     for name in sorted(names):
         if name == "homeassistant" or not re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
-            raise Blocked("Excluded or invalid service")
+            raise Refused("Excluded or invalid service")
         image = snapshot.pins.get(name)
         if not re.fullmatch("sha256:[0-9a-f]{64}", image or ""):
-            raise Blocked("Missing immutable image pin")
+            raise Refused("Missing immutable image pin")
         pins.append((name, image))
     config = None
     if "frigate" in names:
         config = snapshot.frigate_digest
         if not re.fullmatch("[a-f0-9]{64}", config or ""):
-            raise Blocked("Missing Frigate config evidence")
+            raise Refused("Missing Frigate config evidence")
     return Scope(tuple(pins), snapshot.compose_digest, current_env, config)
 
 
-def dispatch(requested, eligible, snapshot, current_env):
-    """Empty list means validation only. Eligibility must already exclude coupled services."""
+def dispatch(requested, rendered, snapshot, current_env):
+    """Empty list means validation only. Validate manual targets against the rendered stack."""
     if not isinstance(requested, (list, tuple)) or not all(isinstance(n, str) for n in requested):
-        raise Blocked("Expected an explicit service list")
+        raise Refused("Expected an explicit service list")
     if not requested:
         return None
+    eligible = services_of(rendered)
     names = set(requested)
     if len(names) != len(requested) or not names.issubset(eligible):
-        raise Blocked("Duplicate or ineligible service")
+        raise Refused("Duplicate or ineligible service")
+    if any("build" in eligible[name] for name in names):
+        raise Refused("Separate build review required")
+    if coupled(eligible, names):
+        raise Refused("Selected service has coupled consumers")
     return _scope(names, snapshot, current_env)
 
 
 def rollback(scope, snapshot, current_env):
     """Recheck the same evidence and preserve the failed release disposition."""
     if not isinstance(scope, Scope):
-        raise Blocked("No prior scoped plan")
+        raise Refused("No prior scoped plan")
     checked = _scope({name for name, _ in scope.pins}, snapshot, current_env)
     if checked != scope:
-        raise Blocked("Recovery evidence changed")
+        raise Refused("Recovery evidence changed")
     return Recovery(checked.arguments, checked.pins, checked.frigate_digest, checked.compose_digest)
