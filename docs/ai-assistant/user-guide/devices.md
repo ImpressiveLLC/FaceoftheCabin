@@ -42,7 +42,7 @@ Audience: administrator. Devices > **Add** > **Scan for devices** > **Start scan
 
 Generic Home candidates only. No setup or control. Refusal is silent. If signed out, sign in and retry.
 
-**After a restart my scanned printer lost its description. Why?** Undecided results are temporary. Run the scan again. In Home, open the printer under **See > All** and choose **Use this device**. If already accepted, saved description, service type and host should survive restart. Check that it is the same device.
+**After a restart my scanned printer lost its description. Why?** Newly accepted printers keep their description, service type and host after restart. Those already accepted before the update may lack details. Run the scan again. Verify the printer. If undecided, choose **Use this device** in Home under **See > All**.
 
 **My undecided printer disappeared after a restart?** A restart clears unsaved scan results. Run the scan again.
 
