@@ -6710,6 +6710,19 @@ describe("HelpdeskPanel", () => {
     expect(screen.queryByText(/Auto-generated/)).toBeNull();
   });
 
+  it("does not report an outage when Ask found no matching information", async () => {
+    const answer = "I don't have any information about that yet.";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ answer, sources: [], answeredByModel: false, answeredByGuide: false }),
+    }));
+    renderPanel();
+    fireEvent.change(screen.getByPlaceholderText("Ask a question…"), { target: { value: "What is the warranty?" } });
+    fireEvent.click(screen.getByRole("button", { name: /Ask/ }));
+    expect(await screen.findByText(answer)).toBeTruthy();
+    expect(screen.queryByText(/wasn't reachable|From the reviewed guide/)).toBeNull();
+  });
+
   it("identifies a direct guide answer without the outage warning", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
