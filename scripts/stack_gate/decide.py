@@ -5,22 +5,23 @@ import json
 import subprocess
 
 from plan import Refused, candidates, coupled
+from recovery import Scope, dispatch
 from route import STACK, Route, changed_paths, git, route
 
 
 @dataclass(frozen=True)
 class Proposal:
     route: Route
-    services: tuple
+    scope: Scope | None
     digest: str
 
 
-def decide(root, before, after, render, variants):
+def decide(root, before, after, render, variants, *, snapshot=None, current_env=None):
     """Render committed Compose bytes using a supplied offline fixture renderer."""
     paths = changed_paths(root, before, after)
     stage = route(paths)
     evidence = [before, after, sorted(paths)]
-    selected = ()
+    scope = None
     if stage == Route.REQUIRE_PLAN:
         if not variants or not isinstance(variants, frozenset):
             raise Refused("Expected a frozen variant set")
@@ -40,10 +41,15 @@ def decide(root, before, after, render, variants):
             raise Refused("Render drift without Compose edit")
         pairs = [(left[key], right[key]) for key in sorted(variants)]
         selected = candidates(pairs, frigate_changed=STACK + "frigate/config.yml" in paths)
-        if any(coupled(doc["services"], selected) for pair in pairs for doc in pair):
-            raise Refused("Selected service has coupled consumers")
+        for old, new in pairs:
+            if set(selected) - old["services"].keys():
+                raise Refused("New service requires separate first install")
+            if coupled(old["services"], selected):
+                raise Refused("Selected service has coupled consumers")
+            # The same snapshot and service set must be eligible in every variant.
+            scope = dispatch(selected, new, snapshot, current_env)
         evidence.extend(renders)
         if not selected:
             stage = Route.VALIDATE_SMOKE
     digest = hashlib.sha256(json.dumps(evidence, sort_keys=True, allow_nan=False).encode()).hexdigest()
-    return Proposal(stage, selected, digest)
+    return Proposal(stage, scope, digest)
