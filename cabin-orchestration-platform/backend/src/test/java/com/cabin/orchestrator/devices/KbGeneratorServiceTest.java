@@ -158,7 +158,7 @@ class KbGeneratorServiceTest {
 
     @Test
     void changingOneFieldInvalidatesTheWholeClaimUntilRegeneration() {
-        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository, deviceRepository);
         String id = "z2m-room";
         confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
         reportingRepository.add(id, "humidity");
@@ -183,7 +183,7 @@ class KbGeneratorServiceTest {
     @Test
     void oneBulkReadForMultipleDevicesAndNoUnverifiedClaimOnFailure() {
         var reporting = org.mockito.Mockito.mock(DeviceReportingRelationshipRepository.class);
-        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reporting);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reporting, deviceRepository);
         var manual = new KnowledgeNode("guide", KnowledgeChunkType.SETUP, "Setup",
             KnowledgeSource.MANUALLY_CURATED, Instant.now());
         knowledgeNodeRepository.upsert(manual);
@@ -210,25 +210,102 @@ class KbGeneratorServiceTest {
         confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
         reportingRepository.add(id, "humidity");
         generator.regenerateFor(id);
+        assertClaimWithdrawn(question, temp, KnowledgeChunkType.RELATIONSHIP, "reports: humidity",
+            () -> reportingRepository.data.remove(id));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"oldworkshop", "syntheticroute"})
+    void obsoleteAreaCannotReachAsk(String question, @TempDir Path temp) throws Exception {
+        String id = "z2m-test";
+        confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
+        deviceRepository.put(id, metadata("oldworkshop"));
+        generator.regenerateFor(id);
+        assertClaimWithdrawn(question, temp, KnowledgeChunkType.DESCRIPTION, "oldworkshop",
+            () -> deviceRepository.put(id, metadata("newworkshop")));
+        generator.regenerateFor(id);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository, deviceRepository);
+        assertTrue(current.loadAll().getFirst().content().contains("newworkshop"));
+    }
+
+    @Test
+    void generatedDescriptionTracksNameTypeAndMetadataWithoutChangingStorage() {
+        String id = "z2m-room";
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository, deviceRepository);
+        confirm(id, "Room", DeviceType.TEMPERATURE_SENSOR, "cabin");
+        generator.regenerateFor(id);
+        var original = knowledgeNodeRepository.loadAll();
+        assertEquals(original, current.loadAll());
+        deviceRepository.put(id, metadata(null));
+        assertEquals(original, current.loadAll());
+        registry.saveConfiguration(id, "Renamed", true);
+        assertTrue(current.loadAll().isEmpty());
+        assertEquals(original, knowledgeNodeRepository.loadAll());
+        generator.regenerateFor(id);
+        assertTrue(current.loadAll().getFirst().content().contains("Renamed"));
+        registry.registerConfiguredDevice(new DeviceDescriptor(id, "Renamed", DeviceType.HUMIDITY_SENSOR,
+            Set.of(DeviceCapability.TELEMETRY), "mqtt", "topic/" + id, true, "cabin"));
+        assertTrue(current.loadAll().isEmpty());
+        generator.regenerateFor(id);
+        assertTrue(current.loadAll().getFirst().content().contains("humidity sensor"));
+        deviceRepository.put(id, metadata(""));
+        assertTrue(current.loadAll().isEmpty());
+        generator.regenerateFor(id);
+        assertEquals(1, current.loadAll().size());
+        var now = Instant.now();
+        deviceRepository.put(id, new DeviceMetadata("Maker", null, "", now, "system", now, "system", now, 2));
+        assertTrue(current.loadAll().isEmpty());
+    }
+
+    @Test
+    void unavailableMetadataWithholdsOnlyGeneratedDescriptionsWithOneBulkRead() {
+        var metadata = org.mockito.Mockito.mock(DeviceRepository.class);
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository, metadata);
+        var manual = new KnowledgeNode("guide", KnowledgeChunkType.DESCRIPTION, "Curated",
+            KnowledgeSource.MANUALLY_CURATED, Instant.now());
+        knowledgeNodeRepository.upsert(manual);
+        assertEquals(List.of(manual), current.loadAll());
+        org.mockito.Mockito.verifyNoInteractions(metadata);
+        for (String id : List.of("a", "b")) {
+            confirm(id, id, DeviceType.TEMPERATURE_SENSOR, "cabin");
+            reportingRepository.add(id, "humidity");
+            generator.regenerateFor(id);
+        }
+        org.mockito.Mockito.when(metadata.loadAll()).thenThrow(new DataAccessResourceFailureException("offline"));
+        var expected = knowledgeNodeRepository.loadAll().stream()
+            .filter(n -> n.equals(manual) || n.chunkType() == KnowledgeChunkType.RELATIONSHIP).toList();
+        assertEquals(3, expected.size());
+        assertEquals(expected, current.loadAll());
+        org.mockito.Mockito.verify(metadata).loadAll();
+        org.mockito.Mockito.verifyNoMoreInteractions(metadata);
+    }
+
+    private static DeviceMetadata metadata(String area) {
+        var now = Instant.now();
+        return new DeviceMetadata(null, null, area, now, "system", now, "system", now, 1);
+    }
+
+    private void assertClaimWithdrawn(String question, Path temp, KnowledgeChunkType type,
+                                      String claim, Runnable change) throws Exception {
         var fixture = Files.writeString(temp.resolve("fixture.json"), """
             {"categories":[{"id":"fixture","keywordPatterns":["syntheticroute"],
-            "contextNodes":[{"entityRef":"z2m-test","chunkType":"RELATIONSHIP"}]}]}
-            """);
-        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository);
+            "contextNodes":[{"entityRef":"z2m-test","chunkType":"%s"}]}]}
+            """.formatted(type));
+        var current = new CurrentAskNodes(knowledgeNodeRepository, registry, reportingRepository, deviceRepository);
         var builder = new AskContextBuilder(current,
             new ReviewedDocumentSource(temp.toString()),
             new DefaultResourceLoader(), fixture.toUri().toString(), 6000);
         var prompts = new ArrayList<String>();
         var ask = new TinyHelpdeskService(current,
             prompt -> { prompts.add(prompt); return Optional.empty(); }, builder);
-        assertTrue(ask.ask(question).answer().contains("reports: humidity"));
+        assertTrue(ask.ask(question).answer().contains(claim));
         prompts.clear();
-        reportingRepository.data.remove(id);
+        change.run();
         var response = ask.ask(question);
         assertAll(
             () -> assertTrue(prompts.isEmpty(), "model saw stale claim"),
             () -> assertTrue(response.sources().isEmpty(), "stale citation"),
-            () -> assertFalse(response.answer().contains("reports: humidity"), "stale fallback"));
+            () -> assertFalse(response.answer().contains(claim), "stale fallback"));
     }
 
     private static final class FakeDeviceRepository implements DeviceRepository {
