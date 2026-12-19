@@ -496,8 +496,13 @@
       "measurementType": "humidity",
       "semanticField": "humidity",
       "unit": "%"
+    },
+    "power_watts": {
+      "measurementType": "power",
+      "semanticField": "power",
+      "unit": "W"
     }
   },
-  "measurementsSha256": "2814db31f0bbadcd261809de1cf841753a6b48052386e07154c322332064763f",
+  "measurementsSha256": "86ff927ecb48c47074e231016192ae7ceb57f031c95badb1589f0e20c38740c3",
   "sourceSha256": "34d46df086e09c85088b8ec52074a910f66721812c77ae6081cfcf44555c00df"
 }

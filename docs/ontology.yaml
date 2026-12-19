@@ -1677,6 +1677,35 @@ elements:
       Freeze risk threshold (3.3°C / 38°F) triggers alert regardless of
       user role — safety-class reading.
 
+  - id: power_watts
+    entity_type: owl:DatatypeProperty
+    layer: protocol
+    primitive: true
+    schema_version: "0.4.0"
+    migration_status: complete
+    lifecycle_status: used
+    data_class: raw
+    data_type: xsd:decimal
+    reported_as:
+      measurement_type: power
+      semantic_field: power
+      unit: "W"
+    ui_display_name: "Power"
+    rendering:
+      semantic: Electrical power
+      systems: Power (W)
+      technical: power (decimal, W)
+      compliance: Electrical measurement
+    definition: >
+      Electrical power at a point in time, expressed in watts (W).
+      Energy accumulated over time is a separate quantity.
+    notes: >
+      W-229 declares the canonical unit for the existing power field.
+      A field name alone cannot establish a source unit. This definition
+      performs no conversion and sets no operating threshold. W-231 requires
+      independent evidence of the device binding, unit and receipt provenance
+      before a reading can support an inference about runtime.
+
   - id: humidity_percent
     entity_type: owl:DatatypeProperty
     layer: protocol
