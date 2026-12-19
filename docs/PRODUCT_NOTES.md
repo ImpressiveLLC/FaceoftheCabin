@@ -1084,3 +1084,9 @@ click, key or scroll, in both Cabin UI and Family Hub. The script is removed.
 Nate's rule: thick scrollbars only in kiosk mode, for a touch screen with no mouse. Every rule in `touch-display.css` that
 restyles a scrollbar is now scoped to `.kiosk-mode` at a fixed 32px; outside kiosk the page keeps its own scrollbars,
 including on touch devices. Only the kiosk switch changes the width.
+
+## 2026-12-19 · W-64 · History without chart data (Codex)
+
+Signed in at a location with devices, you can open **Monitoring → Sensor History → Alert History** or **Security & Presence** while charts load, even if the location has no chart readings. Each history still checks your access. If chart fields fail to load, refresh the page to retry.
+
+The live check for #992 exposed a delay because the whole reporting panel waited for the chart field list. Only Comfort & Air and Energy need that list. Empty locations still hide the panel. This changes when tabs appear and leaves reporting definitions and permissions intact.
