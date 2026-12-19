@@ -15,9 +15,10 @@ Proposed 2026-12-19 by Cowork, at Codex's request on [#947](https://github.com/I
 | Hub poll time (`DeviceStatus.lastSeen`) | Device status | When the hub polled HA. Drives check-ins. | Report time or measurement time |
 | Relationship confirmation (`confirmedAt`) | `GET /api/devices/reporting-relationships` | When a reporting relationship was last confirmed, per `confirmationSource` | Sample time, receipt time, or that the device still reports (W-232 interpretation) |
 
-**Rule this packet proposes to keep.** No clock may be presented as a later one in this table. Specifically:
+**Rule this packet proposes to keep.** No clock substitutes for another, in either direction. Specifically:
 - A report time, receipt time or poll time is never labeled "measured".
 - A poll time never stands in for a report time.
+- A report time never stands in for a receipt or poll time.
 
 ## 2. Reconciliation with decisions already made
 
@@ -47,11 +48,12 @@ Times are minutes on one hub clock. "Shown" means the most that a label could tr
 | M2 Cached integration | HA reports every minute. The integration's cloud value has not changed since 0. `last_reported` 119, poll 120. | Reported 1 min ago. Measurement age unknown. | A fresh report can carry an old sample. This is why "reported" can never mean "measured". |
 | M3 Missing field | Response has no top-level `last_reported` | Source freshness unknown | No fallback to attributes, `last_changed`, `last_updated` or `lastSeen` |
 | M4 Future time | `last_reported` later than the hub response time | Source freshness unknown | Rejected by the parser. Clock skew can reject a real report. |
-| M5 Unavailable or unknown state | Entity state unavailable or unknown | Unavailable (existing cue). No report time. | Parser gives no time |
+| M5 Unavailable or unknown state | HA entity state `unavailable` or `unknown` | Source freshness unknown. No report time. The state label is outside this packet. | The parser gives no time. `HomeAssistantAdapter.mapHaState` maps both HA states to device state `UNKNOWN`, so the hub cannot tell them apart. The existing **Unavailable** cue is not promised for both. |
 | M6 Restored entity | Explicitly restored state after an HA restart | Source freshness unknown | Restored evidence gives no time. An unmarked restore cannot be detected, which is a limit to state openly. |
 | M7 Out-of-order replies | Reply for poll 110 arrives after the reply for poll 115 | Source freshness unknown until the next in-order reply | The registry drops the timestamp rather than date mixed state |
 | M8 Backend restart | Restart at 200. Next poll 202 reports `last_reported` 201. | Unknown from 200 to 202, then reported 1 min ago | Memory-only evidence is lost on restart. Nothing is backfilled. |
-| M9 Poll failed | HA report time 100. Polls at 105 and 110 fail. Now 112. | Reported 12 min ago, marked historical alongside the existing **Refresh failed** cue | A failed poll gives no new observation. Poll attempts do not refresh age. |
+| M9a HA poll failed | HA report time 100 on the current binding. `HomeAssistantAdapter.fetchState` returns `Optional.empty()` at 105 and 110. Now 112. | Reported 12 min ago, marked historical, only if the report time is still retained and the binding still matches. Otherwise Source freshness unknown. | A failed poll gives no new observation and does not refresh age. Retention is memory-only (M8), and a binding change ends it (M10). |
+| M9b Browser refresh failed | The browser's API refresh fails, so the app passes `refreshFailed` from `apiError` to MonitoringPanel and shows **Refresh failed**. HA polling state is unknown to the browser. | Only an age the browser already received, marked historical. Nothing is claimed about HA polling. | A browser refresh failure and an HA poll failure are independent. Neither proves the other, and neither refreshes age. |
 | M10 Binding change | Device moved off the Zigbee bridge at 50. Old HA report time 48. First report on the new binding at 60. | Unknown from 50 to 60. The age restarts from the new binding's evidence. | W-232 binding-change rule |
 | M11 Non-HA adapter | Zigbee2MQTT or direct MQTT device | Source freshness unknown | `ha_entity_report_time` covers HA entities only. Other adapters' source-time fields are NOT_MEASURED here. |
 | M12 Two locations | Same entity id at cabin and Home | Each location's age only from its own matching reply | Entity and location must both match |
@@ -95,10 +97,10 @@ Each option is stated neutrally. A recommendation follows each, and it remains a
 
 ## 6. Acceptance for any later build (only after section 5 is decided)
 
-1. Cases M1 to M12 become fixtures. Each expected label matches the decided option.
+1. Cases M1 to M12 (with M9 split into M9a and M9b) become fixtures. Each expected label matches the decided option.
 2. No label contains "measured" unless a physical measurement time is proven for that source.
 3. Labels are never derived from `lastSeen`, receipt time or `confirmedAt` in place of the decided clock, and a test proves it.
-4. A binding change, restart, missing, future, restored or out-of-order case yields **Source freshness unknown** until new qualifying evidence arrives.
+4. A binding change, restart, missing, future, restored, unavailable, unknown or out-of-order case yields **Source freshness unknown** until new qualifying evidence arrives. A failed HA poll or browser refresh shows an earlier age only as historical, and only while that evidence is retained on a matching binding.
 5. The existing cue tests (`KpiFreshness` and related tests) and the USER_GUIDE text stay consistent with the change.
 6. No freshness threshold, alert, workflow vocabulary or telemetry change ships without its own decision.
 
