@@ -220,7 +220,7 @@ cabin signal.
 - `python -m unittest test_cabin_security_mqtt_publish`: 6 tests for the
   allow-list and heartbeat validation (paho is stubbed, no broker).
 - `test/ha-sim/run_sim.py`: throwaway **offline** Home Assistant (Docker image
-  `ghcr.io/home-assistant/home-assistant:2026.7.4`, fake zones, a logging stand-in
+  pinned in [infra/homeassistant.image](../../homeassistant.image), fake zones, a logging stand-in
   for the publisher and for the WiFi check; nothing connects to the real broker or
   phone). Loads the real package and runs the zone crossings with debounce and
   cancel, startup republish, WiFi backup and suppression, and the heartbeat
@@ -237,3 +237,19 @@ Do not copy the nate block by hand. Add the person to `scripts/host/w38-register
 `gen/presence-people.json`, run `node gen/generate-presence.mjs`, review the diff, and apply it as described in
 `gen/README.md`. The generator refuses anyone who is not primary-role in that seed, so a maintenance-only person can never get a
 check or a publish permission. It cannot see the live registry (see the README for that limit).
+
+### W-25 S4 simulator image
+
+Run `python -m unittest test_image -v` in `test/ha-sim` before running
+`python run_sim.py --check-config` and `python run_sim.py`. The first Docker
+run needs registry access or a cached image. The API binds only to loopback.
+A retained simulator from `--keep` must be stopped and removed by its owner
+before reusing the name and port.
+
+For upgrades, verify the official release tag and OCI index digest with
+`docker buildx imagetools inspect`. Record both on one line in the image
+file and review the change. The simulation checks the reported Core version
+after onboarding. To repeat a prior run, use the image file from the same
+Git revision as the package. This pin affects the simulator only. Compare
+the running deployment digest separately before using results as evidence
+for a migration. A simulator pass does not authorize a live change.

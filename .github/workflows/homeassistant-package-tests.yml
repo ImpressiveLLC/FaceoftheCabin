@@ -2,6 +2,8 @@ name: homeassistant package tests
 on:
   pull_request:
     paths:
+      - 'cabin-orchestration-platform/infra/homeassistant.image'
+      - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/test/ha-sim/**'
       - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/cabin_on_the_way.yaml'
       - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/test_cabin_on_the_way.py'
       - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/ON_THE_WAY.md'
@@ -12,6 +14,8 @@ on:
   push:
     branches: [main]
     paths:
+      - 'cabin-orchestration-platform/infra/homeassistant.image'
+      - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/test/ha-sim/**'
       - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/cabin_on_the_way.yaml'
       - 'cabin-orchestration-platform/infra/cabin-security/homeassistant/test_cabin_on_the_way.py'
       - '.github/workflows/homeassistant-package-tests.yml'
@@ -29,3 +33,6 @@ jobs:
       - name: On the Way package parity and safety tests
         working-directory: cabin-orchestration-platform/infra/cabin-security/homeassistant
         run: python -m unittest test_cabin_on_the_way -v
+      - name: W-25 S4 simulator image contract (offline)
+        working-directory: cabin-orchestration-platform/infra/cabin-security/homeassistant/test/ha-sim
+        run: python -m unittest test_image -v
