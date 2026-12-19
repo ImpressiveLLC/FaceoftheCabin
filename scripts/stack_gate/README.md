@@ -29,7 +29,9 @@ The offline `bind_restore` check compares saved Compose bytes with the captured 
 
 ## Interpolation fixtures
 
-The B3 tests run Compose config against fixed synthetic YAML in a temporary directory with isolated environment files and Docker configuration. One variant uses an explicit default and one supplies a different value. An unset variable warning or failed render blocks the comparison. No repository or host Compose files are passed to the CLI.
+The B3 tests run Compose config against fixed synthetic YAML in a temporary directory with isolated environment files and Docker configuration. One variant uses an explicit default and one supplies a different value. An unset variable warning or failed render blocks the comparison. The parity fixture also renders a temporary copy of the repository stack definition after checking its reviewed content digest. Only synthetic values are written to the temporary .env file. The positive case checks all nine services and the interpolated fields. The negative case omits an expected variable and must fail even if Compose exits successfully with a warning.
+
+When the definition changes, review external file references, build contexts, interpolation and all environment inputs before updating the digest in test_compose_fixture.py. Stop if rendering could read outside the isolated fixture. Never copy a deployed environment file. This check does not establish a trusted CI boundary.
 
 ## Before integration
 
